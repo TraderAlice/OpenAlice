@@ -107,12 +107,17 @@ export function ActivityBar({
   const { t } = useTranslation()
   const { project } = useAliceProject()
   const officeNav = useBetaFeatures((s) => s.office)
+  const autoPredictionNav = useBetaFeatures((s) => s.autoPrediction)
   const { layout } = useUiLayout()
   const navSections = useMemo(
-    () => joinNavLayout(NAV_SECTIONS, layout, { product: project?.product, office: officeNav })
+    () => joinNavLayout(NAV_SECTIONS, layout, {
+      product: project?.product,
+      office: officeNav,
+      autoPrediction: autoPredictionNav,
+    })
       .map(section => ({ ...section, items: section.items.filter(item => item.page !== 'auto-quant' && item.page !== 'prediction') }))
       .filter(section => section.items.length > 0),
-    [layout, officeNav, project?.product],
+    [layout, officeNav, autoPredictionNav, project?.product],
   )
   const selectedSidebar = useWorkspace((state) => state.selectedSidebar)
   const focusedKind = useWorkspace((state) => getFocusedTab(state)?.spec.kind)
@@ -133,7 +138,7 @@ export function ActivityBar({
   const denseRail = desktopStatic && shortRailHeight
   const mobileDrawerRef = useRef<HTMLDivElement>(null)
   const harnesses = (['chat', 'auto-quant', 'prediction'] as const)
-    .filter(mode => mode === 'chat' || !layout.hidden.includes(mode))
+    .filter(mode => mode === 'chat' || ((mode !== 'prediction' || autoPredictionNav) && !layout.hidden.includes(mode)))
   const railContent = (
     <>
         <div className={`oa-activity-brand ${denseRail ? 'h-10 md:h-8' : 'h-10'} flex shrink-0 items-center ${compactRail ? 'justify-center px-0' : narrowRail ? 'gap-1.5 px-2.5' : 'gap-2.5 px-3.5'}`}>

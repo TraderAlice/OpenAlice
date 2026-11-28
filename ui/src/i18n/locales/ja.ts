@@ -1308,6 +1308,8 @@ export const ja: Resources = {
       description: '未完成の画面はオフのままです。オンにした項目だけが表示されます。この設定はこの端末に保存されます。',
       office: 'オフィス',
       officeDescription: 'アクティビティバーにオフィスを表示します。フロアはまだ試作で、今後変わる可能性があります。',
+      autoPrediction: 'Auto Prediction',
+      autoPredictionDescription: 'アクティビティバーとクイックスタートに Auto Prediction を表示します。このワークスペースはまだ実験段階で、今後変わる可能性があります。',
     },
     agentRuntimes: {
       title: 'Agent ランタイム',

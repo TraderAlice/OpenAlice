@@ -1326,6 +1326,8 @@ export const en = {
       description: 'Preview surfaces stay hidden until you turn them on. These preferences stay on this device.',
       office: 'Office',
       officeDescription: 'Show Office in the Activity Bar. The floor is still unfinished and may change.',
+      autoPrediction: 'Auto Prediction',
+      autoPredictionDescription: 'Show Auto Prediction in the Activity Bar and Quick Start. This workspace is still experimental and may change.',
     },
     agentRuntimes: {
       title: 'Agent runtimes',

@@ -1315,6 +1315,8 @@ export const zhHant: Resources = {
       description: '未完成的介面預設隱藏，開啟後才會出現。這些偏好只保存在本機。',
       office: '辦公室',
       officeDescription: '在活動列顯示辦公室入口。樓層畫面仍是半成品，之後可能改。',
+      autoPrediction: 'Auto Prediction',
+      autoPredictionDescription: '在活動列與快速開始中顯示 Auto Prediction。此工作區仍在探索階段，之後可能會調整。',
     },
     agentRuntimes: {
       title: 'Agent 執行環境',
