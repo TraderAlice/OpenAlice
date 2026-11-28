@@ -40,4 +40,17 @@ describe('BetaSettingsPage', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     expect(useBetaFeatures.getState().office).toBe(true)
   })
+
+  it('keeps Auto Prediction off until the switch is turned on', () => {
+    render(<BetaSettingsPage />)
+
+    const toggle = screen.getByRole('switch', { name: 'Auto Prediction' })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(useBetaFeatures.getState().autoPrediction).toBe(false)
+
+    fireEvent.click(toggle)
+
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    expect(useBetaFeatures.getState().autoPrediction).toBe(true)
+  })
 })

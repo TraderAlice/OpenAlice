@@ -1311,6 +1311,8 @@ export const zh: Resources = {
       description: '未完成的界面默认隐藏，打开后才会出现。这些偏好只保存在本机。',
       office: '办公室',
       officeDescription: '在活动栏显示办公室入口。楼层画面仍是半成品，之后可能改。',
+      autoPrediction: 'Auto Prediction',
+      autoPredictionDescription: '在活动栏和快速开始中显示 Auto Prediction。该工作区仍在探索阶段，后续可能会调整。',
     },
     agentRuntimes: {
       title: 'Agent 运行时',

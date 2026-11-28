@@ -66,10 +66,14 @@ export interface EditorNavGroup {
 
 export function filterNavSections(
   sections: readonly NavSection[],
-  flags: { office: boolean },
+  flags: { office: boolean; autoPrediction?: boolean },
 ): NavSection[] {
   return sections.flatMap((section) => {
-    const items = section.items.filter((item) => item.page !== 'office' || flags.office)
+    const items = section.items.filter((item) => {
+      if (item.page === 'office' && !flags.office) return false
+      if (item.page === 'prediction' && !flags.autoPrediction) return false
+      return true
+    })
     return items.length === 0 ? [] : [{ ...section, items }]
   })
 }
@@ -130,12 +134,12 @@ function pageAllowedForProduct(page: Page, product?: string | null): boolean {
 
 /**
  * Join the code catalog with a home-scoped overlay, then apply product and
- * Office-beta gates. Hidden items stay out of the rail.
+ * beta gates. Hidden items stay out of the rail.
  */
 export function joinNavLayout(
   catalog: readonly NavSection[],
   layout: UiLayout,
-  flags: { product?: string | null; office: boolean },
+  flags: { product?: string | null; office: boolean; autoPrediction?: boolean },
 ): NavSection[] {
   const catalogIndex = catalogByPage(catalog)
   const normalized = normalizeUiLayout(layout)
@@ -146,6 +150,7 @@ export function joinNavLayout(
       if (hidden.has(page)) return []
       if (!pageAllowedForProduct(page, flags.product)) return []
       if (page === 'office' && !flags.office) return []
+      if (page === 'prediction' && !flags.autoPrediction) return []
       const leaf = catalogIndex.get(page)
       return leaf ? [leaf] : []
     })
