@@ -42,7 +42,7 @@ export function ChatPageShell({ children, mode = 'chat', spec }: ChatPageShellPr
     <PageSidebarLayout
       storageKey="threads"
       title={threadsTitle}
-      defaultWidth={268}
+      defaultWidth={244}
       desktopMinWidth={desktopMinWidth}
       sidebar={({ closeMobileDrawer }) => <ThreadsSidebar onNavigate={closeMobileDrawer} />}
     >
