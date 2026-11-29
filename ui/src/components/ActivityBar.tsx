@@ -389,7 +389,7 @@ export function ActivityBar({
   )
 
   const railClassName = `
-    w-[280px] ${compactRail ? 'md:w-[50px]' : narrowRail ? 'md:w-[232px]' : 'md:w-[260px]'} h-full flex flex-col shrink-0
+    w-[280px] ${compactRail ? 'md:w-[50px]' : narrowRail ? 'md:w-[184px]' : 'md:w-[200px]'} h-full flex flex-col shrink-0
     bg-sidebar border-r border-sidebar-border/70
   `
 
