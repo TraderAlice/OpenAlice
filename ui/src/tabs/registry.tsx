@@ -40,6 +40,7 @@ import { InboxPage } from '../pages/InboxPage'
 import { InboxPageShell } from '../pages/InboxPageShell'
 import { TrackedPage } from '../pages/TrackedPage'
 import { AutoPredictionLandingPage, AutoQuantLandingPage, ChatLandingPage } from '../pages/ChatLandingPage'
+import { ThreadsEntryPage } from '../pages/ThreadsEntryPage'
 import { CommanderPage } from '../pages/CommanderPage'
 import { PageSidebarShell } from '../pages/PageSidebarShell'
 import { WorkspacePage } from '../pages/WorkspacePage'
@@ -413,6 +414,14 @@ const trackedModule: ViewModule<'tracked'> = {
   ),
 }
 
+const threadsModule: ViewModule<'threads'> = {
+  kind: 'threads',
+  shell: 'chat',
+  title: () => 'Threads',
+  toUrl: () => '/threads',
+  Component: ({ spec, visible }) => <ThreadsEntryPage spec={spec} visible={visible} />,
+}
+
 const chatLandingModule: ViewModule<'chat-landing'> = {
   kind: 'chat-landing',
   shell: 'chat',
@@ -607,6 +616,7 @@ const VIEWS = {
   inbox: inboxModule,
   tracked: trackedModule,
   'quick-start': { kind: 'quick-start', title: () => 'Quick Start', toUrl: () => '/quick-start', Component: QuickStartPage },
+  threads: threadsModule,
   'chat-landing': chatLandingModule,
   'auto-quant-landing': autoQuantLandingModule,
   'auto-prediction-landing': autoPredictionLandingModule,

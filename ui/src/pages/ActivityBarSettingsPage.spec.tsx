@@ -62,6 +62,9 @@ describe('ActivityBarSettingsPage', () => {
 
     expect(screen.queryByRole('switch', { name: /Workspaces/ })).toBeNull()
     expect(screen.queryByRole('switch', { name: /Automation/ })).toBeNull()
+    expect(screen.queryByRole('switch', { name: /Auto Quant/ })).toBeNull()
+    expect(screen.queryByRole('switch', { name: /Auto Prediction/ })).toBeNull()
+    expect(screen.getByRole('switch', { name: 'Hide Threads' }).getAttribute('aria-checked')).toBe('true')
     const toggle = screen.getByRole('switch', { name: 'Hide Inbox' })
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(toggle)

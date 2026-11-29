@@ -289,6 +289,7 @@ export const ja: Resources = {
     harnessLabel: '{{name}} Harness',
     item: {
       commander: 'コマンダー',
+      threads: 'Threads',
       inbox: '受信トレイ',
       tracked: 'トラッキング',
       chat: 'Alice に質問',
@@ -3869,5 +3870,13 @@ export const ja: Resources = {
     add: '作業パネルで開く',
     closeTab: '現在のタブを閉じる',
     collapse: '会話に戻る / パネルを閉じる',
+  },
+  threads: {
+    title: 'Threads',
+    filterAll: 'すべて',
+    searchPlaceholder: 'スレッドを検索…',
+    clearSearch: '検索をクリア',
+    runningCount: '{{count}} 件実行中',
+    noMatchingThreads: '「{{query}}」に一致するスレッドはありません。',
   },
 }

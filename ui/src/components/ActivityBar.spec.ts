@@ -20,12 +20,14 @@ describe('ActivityBar navigation hierarchy', () => {
       'prediction',
       'office',
       'portfolio',
+      'threads',
     ])
     expect(primary?.items.find((item) => item.page === 'portfolio')?.labelKey).toBe('nav.item.trading')
+    expect(primary?.items.find((item) => item.page === 'threads')?.labelKey).toBe('nav.item.threads')
     expect(system?.items).toEqual([])
   })
 
-  it('hides trading and market-data pages on NanoAlice', () => {
+  it('hides trading and market-data pages on NanoAlice while keeping Threads available', () => {
     const pages = navSectionsForProduct('nano').flatMap((section) => section.items.map((item) => item.page))
     expect(pages).toEqual([
       'chat',
@@ -36,9 +38,17 @@ describe('ActivityBar navigation hierarchy', () => {
       'tracked',
       'prediction',
       'office',
+      'threads',
     ])
     expect(pages).not.toContain('market')
     expect(pages).not.toContain('portfolio')
+    expect(pages).toContain('threads')
+
+    const joinedNano = joinNavLayout(NAV_SECTIONS, defaultUiLayout(), { product: 'nano', office: false })
+      .flatMap((section) => section.items.map((item) => item.page))
+    expect(joinedNano).toContain('threads')
+    expect(joinedNano).not.toContain('auto-quant')
+    expect(joinedNano).not.toContain('prediction')
   })
 
   it('does not resurrect retired entries or Connectors from saved layouts or the editor', () => {
@@ -51,6 +61,12 @@ describe('ActivityBar navigation hierarchy', () => {
     expect(editable).not.toContain('automation')
     expect(pages).not.toContain('connectors')
     expect(editable).not.toContain('connectors')
+    expect(pages).not.toContain('auto-quant')
+    expect(pages).not.toContain('prediction')
+    expect(editable).not.toContain('auto-quant')
+    expect(editable).not.toContain('prediction')
+    expect(pages.at(-1)).toBe('threads')
+    expect(editable.at(-1)).toBe('threads')
   })
 
   it('keeps Settings and Dev out of the default joined rail', () => {
@@ -107,9 +123,12 @@ describe('ActivityBar navigation hierarchy', () => {
     expect(rail[0].items.map(item => item.page)).not.toContain('office')
 
     const railWithPrediction = joinNavLayout(NAV_SECTIONS, layout, { office: false, autoPrediction: true })
-    expect(railWithPrediction[0].items.map(item => item.page).slice(-2)).toEqual(['market', 'prediction'])
+    expect(railWithPrediction[0].items.map(item => item.page).slice(-3)).toEqual(['market', 'prediction', 'threads'])
     const editor = editorGroupsFromLayout(NAV_SECTIONS, layout)
     expect(editor.some(group => group.id === 'beta')).toBe(false)
     expect(editor[0].items.find(item => item.page === 'portfolio')?.hidden).toBe(true)
+    expect(editor[0].items.map(item => item.page)).not.toContain('auto-quant')
+    expect(editor[0].items.map(item => item.page)).not.toContain('prediction')
+    expect(editor[0].items.map(item => item.page)).toContain('threads')
   })
 })

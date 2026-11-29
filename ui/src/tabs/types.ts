@@ -59,6 +59,7 @@ export type ViewSpec =
         issue?: string
       }
     }
+  | { kind: 'threads';             params: Record<string, never> }
   | { kind: 'chat-landing';        params: { targetWsId?: string; initialPrompt?: string } }
   | { kind: 'auto-quant-landing';  params: { targetWsId?: string; initialPrompt?: string } }
   | { kind: 'auto-prediction-landing'; params: { targetWsId?: string; initialPrompt?: string } }
@@ -88,6 +89,7 @@ export type ViewKind = ViewSpec['kind']
 export type ActivitySection =
   | 'quick-start'
   | 'commander'
+  | 'threads'
   | 'chat'
   | 'auto-quant'
   | 'prediction'

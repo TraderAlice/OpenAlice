@@ -307,6 +307,7 @@ export const en = {
     harnessLabel: '{{name}} Harness',
     item: {
       commander: 'Commander',
+      threads: 'Threads',
       inbox: 'Inbox',
       tracked: 'Tracked',
       chat: 'Ask Alice',
@@ -3910,6 +3911,14 @@ export const en = {
     add: 'Open in work panel',
     closeTab: 'Close active tab',
     collapse: 'Return to conversation / collapse panel',
+  },
+  threads: {
+    title: 'Threads',
+    filterAll: 'All',
+    searchPlaceholder: 'Search threads…',
+    clearSearch: 'Clear search',
+    runningCount: '{{count}} running',
+    noMatchingThreads: 'No threads match "{{query}}".',
   },
 } as const
 

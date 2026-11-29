@@ -297,6 +297,7 @@ export const zhHant: Resources = {
     harnessLabel: '{{name}} Harness',
     item: {
       commander: '指揮官',
+      threads: 'Threads',
       inbox: '收件匣',
       tracked: '追蹤',
       chat: '問 Alice',
@@ -3876,5 +3877,13 @@ export const zhHant: Resources = {
     add: '在工作面板開啟',
     closeTab: '關閉目前分頁',
     collapse: '返回對話 / 收合面板',
+  },
+  threads: {
+    title: 'Threads',
+    filterAll: '全部',
+    searchPlaceholder: '搜尋執行緒…',
+    clearSearch: '清除搜尋',
+    runningCount: '{{count}} 個執行中',
+    noMatchingThreads: '沒有符合「{{query}}」的執行緒。',
   },
 }

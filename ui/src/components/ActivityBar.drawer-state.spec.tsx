@@ -26,9 +26,6 @@ vi.mock('../live/inbox-read', () => ({
 }))
 
 vi.mock('../tabs/types', () => ({ getFocusedTab: () => ({ spec: { kind: 'issue' } }) }))
-vi.mock('./workspace/ChatWorkspaceSection', () => ({
-  ChatWorkspaceSection: ({ mode }: { mode: string }) => <button className="min-h-10 md:min-h-8">{mode} Harness</button>,
-}))
 
 vi.mock('../live/trading-push', () => ({
   usePendingPushCount: () => 0,
@@ -51,6 +48,7 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => ({
       'nav.quickStart': 'Quick Start',
+      'nav.item.threads': 'Threads',
       'nav.item.issue': 'Issues',
       'nav.item.automation': 'Automation',
       'nav.section.beta': 'Beta',
@@ -110,12 +108,13 @@ describe('ActivityBar mobile drawer state', () => {
     render(<ActivityBar open onClose={vi.fn()} desktopStatic={false} />)
 
     const primaryAction = screen.getByRole('button', { name: 'Quick Start' })
-    const autoQuantAction = screen.getByRole('button', { name: 'auto-quant Harness' })
+    const threadsAction = screen.getByRole('button', { name: 'Threads' })
 
     expect(primaryAction.className).toContain('min-h-10')
     expect(primaryAction.className).toContain('md:min-h-8')
-    expect(autoQuantAction.className).toContain('min-h-10')
-    expect(autoQuantAction.className).toContain('md:min-h-8')
+    expect(threadsAction.className).toContain('min-h-10')
+    expect(threadsAction.className).toContain('md:min-h-8')
+    expect(screen.queryByRole('button', { name: 'auto-quant Harness' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'prediction Harness' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Beta' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'nav.about' })).toBeNull()
