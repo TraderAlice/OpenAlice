@@ -94,12 +94,49 @@ function nextWorkspaceTag(workspaces: readonly Workspace[], base: string): strin
   return `${base}-${suffix}`
 }
 
+function normalizeSearchQuery(value: string | undefined): string {
+  return value ? value.normalize('NFKC').trim().toLocaleLowerCase() : ''
+}
+
+function matchesNormalizedSearch(
+  values: readonly (string | null | undefined)[],
+  normalizedQuery: string,
+): boolean {
+  return values.some((value) =>
+    value ? value.normalize('NFKC').toLocaleLowerCase().includes(normalizedQuery) : false,
+  )
+}
+
+function matchesWorkspaceSearch(workspace: Workspace, normalizedQuery: string): boolean {
+  return matchesNormalizedSearch([workspace.displayName, workspace.tag], normalizedQuery)
+}
+
+function matchesSessionSearch(
+  row: HarnessSession,
+  workspace: Workspace | undefined,
+  normalizedQuery: string,
+): boolean {
+  return matchesNormalizedSearch([
+    row.title,
+    row.session.title,
+    row.session.displayName,
+    row.session.name,
+    row.agent,
+    row.resumeId,
+    row.issueId,
+    row.directory?.latestExecution?.issueId,
+    workspace?.displayName,
+    workspace?.tag,
+  ], normalizedQuery)
+}
+
 export function ChatWorkspaceSection({
   onNavigate = () => undefined,
   mode = 'chat',
   displayMode = 'focused',
   placement = 'sidebar',
   compact = false,
+  searchQuery,
 }: {
   onNavigate?: () => void
   mode?: 'chat' | 'auto-quant' | 'prediction'
@@ -107,6 +144,7 @@ export function ChatWorkspaceSection({
   displayMode?: ChatDisplayMode
   placement?: 'sidebar' | 'navigation'
   compact?: boolean
+  searchQuery?: string
 }): ReactElement | null {
   const { t } = useTranslation()
   const ctx = useWorkspaces()
@@ -170,8 +208,41 @@ export function ChatWorkspaceSection({
     () => flattenHarnessSessions(chatWorkspaces, sessionDirectories.directories, rosterJoin),
     [chatWorkspaces, rosterJoin, sessionDirectories.directories],
   )
+  const normalizedSearchQuery = normalizeSearchQuery(searchQuery)
+  const isSearching = normalizedSearchQuery.length > 0
+  const workspaceById = useMemo(
+    () => new Map(chatWorkspaces.map((workspace) => [workspace.id, workspace])),
+    [chatWorkspaces],
+  )
+  const filteredRosterByWorkspace = useMemo(() => {
+    if (!isSearching) return rosterByWorkspace
+    const next = new Map<string, HarnessSession[]>()
+    for (const workspace of chatWorkspaces) {
+      const rows = rosterByWorkspace.get(workspace.id) ?? []
+      next.set(
+        workspace.id,
+        rows.filter((row) => matchesSessionSearch(row, workspace, normalizedSearchQuery)),
+      )
+    }
+    return next
+  }, [chatWorkspaces, isSearching, normalizedSearchQuery, rosterByWorkspace])
+  const filteredRecentRoster = useMemo(
+    () => isSearching
+      ? recentRoster.filter((row) =>
+          matchesSessionSearch(row, workspaceById.get(row.workspaceId), normalizedSearchQuery))
+      : recentRoster,
+    [isSearching, normalizedSearchQuery, recentRoster, workspaceById],
+  )
+  const visibleChatWorkspaces = useMemo(
+    () => isSearching
+      ? chatWorkspaces.filter((workspace) =>
+          matchesWorkspaceSearch(workspace, normalizedSearchQuery)
+          || (filteredRosterByWorkspace.get(workspace.id)?.length ?? 0) > 0)
+      : chatWorkspaces,
+    [chatWorkspaces, filteredRosterByWorkspace, isSearching, normalizedSearchQuery],
+  )
   const workspaceListRef = useReorderMotion<HTMLUListElement>(
-    chatWorkspaces.map((workspace) => workspace.id),
+    visibleChatWorkspaces.map((workspace) => workspace.id),
   )
   const showListError = Boolean(ctx.listError && ctx.workspaces.length === 0)
 
@@ -413,11 +484,20 @@ export function ChatWorkspaceSection({
       onCreateWorkspace={() => setShowCreate(true)}
     />
   )
-  const navigationSessions = (currentWorkspace ? rosterByWorkspace.get(currentWorkspace.id) ?? [] : []).filter(row => !row.headlessOccupying)
-  const runningSessions = currentWorkspace ? runningWorkspaceSessions(currentWorkspace,
-    sessionDirectories.directories.get(currentWorkspace.id) ?? null) : []
+  const navigationSessions = (currentWorkspace ? filteredRosterByWorkspace.get(currentWorkspace.id) ?? [] : []).filter(row => !row.headlessOccupying)
+  const runningSessions = (currentWorkspace ? runningWorkspaceSessions(currentWorkspace,
+    sessionDirectories.directories.get(currentWorkspace.id) ?? null) : []).filter(
+    (row) => !isSearching || matchesSessionSearch(row, currentWorkspace ?? undefined, normalizedSearchQuery),
+  )
   const runningGroup = <RunningSessionGroup sessions={runningSessions} onSelect={showBusy} />
-  const visibleNavigationSessions = selectRecentSidebarWorkset(navigationSessions, isRosterRowActive, 4)
+  const visibleNavigationSessions = isSearching
+    ? navigationSessions
+    : selectRecentSidebarWorkset(navigationSessions, isRosterRowActive, 4)
+  const noMatchesCopy = mode === 'auto-quant'
+    ? t('autoQuant.noResearchMatches')
+    : mode === 'prediction'
+      ? t('autoPrediction.noResearchMatches')
+      : t('chat.noConversationMatches')
 
   return (
     <div className={navigation ? 'min-w-0' : 'flex h-full min-h-0 flex-col'}>
@@ -512,12 +592,15 @@ export function ChatWorkspaceSection({
         <FocusedChatWorkspace
           harness={mode}
           workspace={focusedWorkspace}
-          sessions={focusedWorkspace ? rosterByWorkspace.get(focusedWorkspace.id) ?? [] : []}
+          sessions={focusedWorkspace ? filteredRosterByWorkspace.get(focusedWorkspace.id) ?? [] : []}
+          filtering={isSearching}
           loading={!ctx.hasLoaded && !showListError}
           unavailable={showListError}
-          emptyCopy={mode === 'auto-quant'
-            ? t('autoQuant.noResearchYet')
-            : mode === 'prediction' ? t('autoPrediction.noResearchYet') : undefined}
+          emptyCopy={isSearching
+            ? noMatchesCopy
+            : mode === 'auto-quant'
+              ? t('autoQuant.noResearchYet')
+              : mode === 'prediction' ? t('autoPrediction.noResearchYet') : undefined}
           isRowActive={isRosterRowActive}
           onOpenSession={activateRosterSession}
           onPauseSession={pauseRosterSession}
@@ -532,7 +615,8 @@ export function ChatWorkspaceSection({
         <AllWorkspaceRecentSessions
           harness={mode}
           workspaces={chatWorkspaces}
-          sessions={recentRoster}
+          sessions={filteredRecentRoster}
+          filtering={isSearching}
           loading={!ctx.hasLoaded && !showListError}
           unavailable={showListError}
           isRowActive={isRosterRowActive}
@@ -572,20 +656,22 @@ export function ChatWorkspaceSection({
             ))}
           </li>
         )}
-        {ctx.hasLoaded && chatWorkspaces.length === 0 && !showListError && (
+        {ctx.hasLoaded && visibleChatWorkspaces.length === 0 && !showListError && (
           <li className="px-3 py-2.5">
             <p className="text-caption text-muted-foreground/60">
-              {mode === 'auto-quant'
-                ? t('autoQuant.noWorkspacesYet')
-                : mode === 'prediction' ? t('autoPrediction.noWorkspacesYet') : t('chat.noChatWorkspacesYet')}
+              {isSearching
+                ? noMatchesCopy
+                : mode === 'auto-quant'
+                  ? t('autoQuant.noWorkspacesYet')
+                  : mode === 'prediction' ? t('autoPrediction.noWorkspacesYet') : t('chat.noChatWorkspacesYet')}
             </p>
           </li>
         )}
-        {chatWorkspaces.map((w) => (
+        {visibleChatWorkspaces.map((w) => (
           <ChatWorkspaceRow
             key={w.id}
             workspace={w}
-            sessions={rosterByWorkspace.get(w.id) ?? []}
+            sessions={filteredRosterByWorkspace.get(w.id) ?? []}
             label={workspaceDisplayName(w)}
             selection={selection}
             isRowActive={isRosterRowActive}
@@ -925,6 +1011,7 @@ interface FocusedChatWorkspaceProps {
   harness: 'chat' | 'auto-quant' | 'prediction'
   workspace: Workspace | null
   sessions: readonly HarnessSession[]
+  filtering?: boolean
   loading: boolean
   unavailable: boolean
   emptyCopy?: string
@@ -943,6 +1030,7 @@ interface AllWorkspaceRecentSessionsProps {
   harness: 'chat' | 'auto-quant' | 'prediction'
   workspaces: readonly Workspace[]
   sessions: readonly HarnessSession[]
+  filtering?: boolean
   loading: boolean
   unavailable: boolean
   isRowActive: (row: HarnessSession) => boolean
@@ -959,6 +1047,7 @@ interface AllWorkspaceRecentSessionsProps {
 interface HarnessSessionRosterProps {
   harness: 'chat' | 'auto-quant' | 'prediction'
   sessions: readonly HarnessSession[]
+  filtering?: boolean
   emptyCopy: string
   keyFor: (row: HarnessSession) => string
   workspaceLabelFor?: (row: HarnessSession) => string | undefined
@@ -977,7 +1066,7 @@ function HarnessSessionRoster(props: HarnessSessionRosterProps): ReactElement {
   const [runningExpanded, setRunningExpanded] = useState(true)
   const running = props.sessions.filter((row) => row.headlessOccupying)
   const recent = props.sessions.filter((row) => !row.headlessOccupying)
-  const visibleRecent = selectRecentSidebarWorkset(recent, props.isRowActive)
+  const visibleRecent = props.filtering ? recent : selectRecentSidebarWorkset(recent, props.isRowActive)
   const runningRef = useReorderMotion<HTMLDivElement>(running.map(props.keyFor))
   const recentRef = useReorderMotion<HTMLDivElement>(visibleRecent.map(props.keyFor))
   const renderRow = (row: HarnessSession) => (
@@ -1107,11 +1196,18 @@ function AllWorkspaceRecentSessions(props: AllWorkspaceRecentSessionsProps): Rea
       <HarnessSessionRoster
         harness={props.harness}
         sessions={sessions}
-        emptyCopy={props.harness === 'auto-quant'
-          ? t('autoQuant.noResearchYet')
-          : props.harness === 'prediction'
-            ? t('autoPrediction.noResearchYet')
-            : t('chat.noRecentConversations')}
+        filtering={props.filtering}
+        emptyCopy={props.filtering
+          ? (props.harness === 'auto-quant'
+              ? t('autoQuant.noResearchMatches')
+              : props.harness === 'prediction'
+                ? t('autoPrediction.noResearchMatches')
+                : t('chat.noConversationMatches'))
+          : props.harness === 'auto-quant'
+            ? t('autoQuant.noResearchYet')
+            : props.harness === 'prediction'
+              ? t('autoPrediction.noResearchYet')
+              : t('chat.noRecentConversations')}
         keyFor={(row) => `${row.workspaceId}:${row.resumeId}`}
         workspaceLabelFor={(row) => workspaceName.get(row.workspaceId)}
         isRowActive={props.isRowActive}
@@ -1183,6 +1279,7 @@ function FocusedChatWorkspace(props: FocusedChatWorkspaceProps): ReactElement {
       <HarnessSessionRoster
         harness={props.harness}
         sessions={sessions}
+        filtering={props.filtering}
         emptyCopy={props.emptyCopy ?? t('chat.noConversationsYet')}
         keyFor={(row) => row.resumeId}
         isRowActive={props.isRowActive}

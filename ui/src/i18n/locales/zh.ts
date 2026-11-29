@@ -293,6 +293,7 @@ export const zh: Resources = {
     harnessLabel: '{{name}} Harness',
     item: {
       commander: '指挥官',
+      threads: 'Threads',
       inbox: '收件箱',
       tracked: '追踪',
       chat: '问 Alice',
@@ -3872,5 +3873,13 @@ export const zh: Resources = {
     add: '在工作面板打开',
     closeTab: '关闭当前标签页',
     collapse: '返回对话 / 折叠面板',
+  },
+  threads: {
+    title: 'Threads',
+    filterAll: '全部',
+    searchPlaceholder: '搜索线程…',
+    clearSearch: '清除搜索',
+    runningCount: '{{count}} 个运行中',
+    noMatchingThreads: '没有匹配「{{query}}」的线程。',
   },
 }

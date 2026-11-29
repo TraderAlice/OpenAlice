@@ -54,6 +54,12 @@ it.each(['/', '/quick-start'])('adopts %s as the independent Quick Start entry',
   expect(mocks.setSidebar).toHaveBeenCalledWith('quick-start')
 })
 
+it('adopts /threads as the unified Threads entry', async () => {
+  render(<MemoryRouter initialEntries={['/threads']}><UrlAdopter /></MemoryRouter>)
+  await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'threads', params: {} }))
+  expect(mocks.setSidebar).toHaveBeenCalledWith('threads')
+})
+
 it('preserves the Chat Harness landing route', async () => {
   render(<MemoryRouter initialEntries={['/chat']}><UrlAdopter /></MemoryRouter>)
   await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'chat-landing', params: {} }))
