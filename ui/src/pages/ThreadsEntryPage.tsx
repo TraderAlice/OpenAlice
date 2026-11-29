@@ -41,11 +41,15 @@ export function pickMostRecentThreadTarget(
 
     for (const session of workspace.sessions) {
       if ((session.presence ?? 'active') !== 'active') continue
+      // Only auto-enter actively running sessions on cold Threads navigation;
+      // paused/connector sessions remain one click away in ThreadsSidebar
+      // without triggering an unexpected connection confirmation modal.
+      if (session.state !== 'running') continue
       const candidate = {
         wsId: workspace.id,
         sessionId: session.id,
         source,
-        running: session.state === 'running',
+        running: true,
         activityAt: Math.max(
           parseTimestamp(session.lastActiveAt),
           parseTimestamp(session.createdAt),

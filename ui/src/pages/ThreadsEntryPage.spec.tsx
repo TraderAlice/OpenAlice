@@ -190,18 +190,18 @@ describe('ThreadsEntryPage', () => {
     })
   })
 
-  it('includes auto-prediction workspaces when Beta is enabled and picks newest lastActiveAt/createdAt', () => {
+  it('includes auto-prediction workspaces when Beta is enabled and picks newest running session', () => {
     useBetaFeatures.setState({ autoPrediction: true })
     const workspaces: Workspace[] = [
       makeWorkspace({
         id: 'chat-ws',
         template: 'chat',
-        sessions: [makeSession({ id: 'chat-1', wsId: 'chat-ws', state: 'paused', lastActiveAt: '2026-08-01T00:00:00.000Z' })],
+        sessions: [makeSession({ id: 'chat-1', wsId: 'chat-ws', state: 'running', lastActiveAt: '2026-08-01T00:00:00.000Z' })],
       }),
       makeWorkspace({
         id: 'pred-ws',
         template: 'auto-prediction',
-        sessions: [makeSession({ id: 'pred-1', wsId: 'pred-ws', state: 'paused', lastActiveAt: '2026-08-15T00:00:00.000Z' })],
+        sessions: [makeSession({ id: 'pred-1', wsId: 'pred-ws', state: 'running', lastActiveAt: '2026-08-15T00:00:00.000Z' })],
       }),
     ]
 
@@ -217,14 +217,15 @@ describe('ThreadsEntryPage', () => {
     })
   })
 
-  it('skips archived sessions when choosing a recent thread target', () => {
+  it('skips archived and paused sessions so clicking Threads never triggers surprise connection prompts', () => {
     const workspaces: Workspace[] = [
       makeWorkspace({
         id: 'chat-ws',
         template: 'chat',
         sessions: [
           makeSession({ id: 'archived-1', wsId: 'chat-ws', state: 'running', presence: 'archived', lastActiveAt: '2026-09-01T00:00:00.000Z' }),
-          makeSession({ id: 'active-1', wsId: 'chat-ws', state: 'paused', lastActiveAt: '2026-07-01T00:00:00.000Z' }),
+          makeSession({ id: 'paused-1', wsId: 'chat-ws', state: 'paused', lastActiveAt: '2026-08-01T00:00:00.000Z' }),
+          makeSession({ id: 'active-1', wsId: 'chat-ws', state: 'running', lastActiveAt: '2026-07-01T00:00:00.000Z' }),
         ],
       }),
     ]
@@ -233,6 +234,15 @@ describe('ThreadsEntryPage', () => {
       kind: 'workspace',
       params: { wsId: 'chat-ws', sessionId: 'active-1', source: 'chat' },
     })
+
+    const pausedOnly: Workspace[] = [
+      makeWorkspace({
+        id: 'chat-ws',
+        template: 'chat',
+        sessions: [makeSession({ id: 'paused-1', wsId: 'chat-ws', state: 'paused', lastActiveAt: '2026-08-01T00:00:00.000Z' })],
+      }),
+    ]
+    expect(pickMostRecentThreadTarget(pausedOnly, false)).toBeNull()
   })
 
   it('falls back to ChatLandingPage cleanly when zero eligible sessions exist', () => {

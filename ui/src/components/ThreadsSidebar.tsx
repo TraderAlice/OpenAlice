@@ -103,18 +103,16 @@ export function ThreadsSidebar({ onNavigate }: { onNavigate?: () => void } = {})
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto border-t border-border/50">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto border-t border-border/50 px-2 py-2">
         {activeModes.map((mode) => (
           <div
             key={mode}
             data-threads-section={mode}
-            className={activeModes.length === 1
-              ? 'flex h-full min-h-0 flex-col'
-              : 'min-w-0 border-b border-border/60 last:border-b-0'}
+            className="min-w-0"
           >
             <ChatWorkspaceSection
               mode={mode}
-              placement="sidebar"
+              placement="navigation"
               searchQuery={searchQuery}
               onNavigate={onNavigate}
             />

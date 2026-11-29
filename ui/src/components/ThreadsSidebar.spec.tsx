@@ -64,8 +64,8 @@ describe('ThreadsSidebar', () => {
     expect(within(group).getByRole('button', { name: 'Auto Quant' }).getAttribute('aria-pressed')).toBe('false')
     expect(within(group).queryByRole('button', { name: 'Auto Prediction' })).toBeNull()
 
-    expect(screen.getByTestId('threads-section-chat').getAttribute('data-placement')).toBe('sidebar')
-    expect(screen.getByTestId('threads-section-auto-quant').getAttribute('data-placement')).toBe('sidebar')
+    expect(screen.getByTestId('threads-section-chat').getAttribute('data-placement')).toBe('navigation')
+    expect(screen.getByTestId('threads-section-auto-quant').getAttribute('data-placement')).toBe('navigation')
     expect(screen.queryByTestId('threads-section-prediction')).toBeNull()
   })
 

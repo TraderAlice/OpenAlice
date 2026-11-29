@@ -18,18 +18,21 @@ import { useWorkspaces } from '../../contexts/workspaces-context'
 import { agentSupportsWeb, workspaceContentHref } from '../workspace/api'
 import { useWorkbenchFile } from '../../hooks/useWorkbenchFile'
 import { HarnessSurfacePage } from '../../pages/HarnessSurfacePage'
-import { PageContentLayout } from '../PageTopBar'
+import { PageContentLayout, useHasPageContentLayout } from '../PageTopBar'
 import { WorkspacePage } from '../../pages/WorkspacePage'
 import type { ViewSpec, WorkspaceSource } from '../../tabs/types'
 import './workbench.css'
 
 export function HarnessWorkbench({ spec, source, children, title = 'Conversation' }: { spec: ViewSpec; source: WorkspaceSource; children: ReactNode; title?: string }) {
+  const hasOuterLayout = useHasPageContentLayout()
   const wsId = 'wsId' in spec.params ? spec.params.wsId : 'targetWsId' in spec.params ? spec.params.targetWsId : undefined
-  if (!wsId) return <PageContentLayout title={title}>{children}</PageContentLayout>
-  return <WorkspaceWorkbench wsId={wsId} spec={spec} source={source} title={title}>{children}</WorkspaceWorkbench>
+  if (!wsId) {
+    return hasOuterLayout ? <>{children}</> : <PageContentLayout title={title}>{children}</PageContentLayout>
+  }
+  return <WorkspaceWorkbench wsId={wsId} spec={spec} source={source} title={title} wrapHeader={!hasOuterLayout}>{children}</WorkspaceWorkbench>
 }
 
-function WorkspaceWorkbench({ wsId, spec, source, children, title }: { wsId: string; spec: ViewSpec; source: WorkspaceSource; children: ReactNode; title: string }) {
+function WorkspaceWorkbench({ wsId, spec, source, children, title, wrapHeader }: { wsId: string; spec: ViewSpec; source: WorkspaceSource; children: ReactNode; title: string; wrapHeader: boolean }) {
   const { t } = useTranslation()
   const states = useHarnessWorkbench((s) => s.workspaces)
   const patch = useHarnessWorkbench((s) => s.patch)
@@ -82,7 +85,7 @@ function WorkspaceWorkbench({ wsId, spec, source, children, title }: { wsId: str
         if (state.open && width && width >= 25 && Math.abs(width - state.width) > 0.2) patch(wsId, { width })
       }}>
         <ResizablePanel id="conversation" minSize="25%" className="harness-conversation">
-          <PageContentLayout title={title}>{conversation}</PageContentLayout>
+          {wrapHeader ? <PageContentLayout title={title}>{conversation}</PageContentLayout> : conversation}
         </ResizablePanel>
         <ResizableHandle className={state.open ? 'harness-divider' : 'hidden'} aria-label={t('workbench.resize', { defaultValue: 'Resize work panel' })} />
         <ResizablePanel id="work" panelRef={panel} collapsible collapsedSize={0} minSize="25%" maxSize="75%" defaultSize={state.open ? `${state.width}%` : 0} className="harness-work" style={{ overflow: 'hidden' }}>
