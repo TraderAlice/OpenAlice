@@ -317,11 +317,11 @@ export function ActivityBar({
                               aria-label={t('threads.runningCount', { count: runningThreadsCount })}
                               className={`flex shrink-0 items-center justify-center rounded-full font-semibold tabular-nums ${
                                 compactRail
-                                  ? 'md:absolute md:-right-1 md:-top-1 md:h-4 md:min-w-4 md:bg-emerald-500/15 md:px-1 md:text-[9px] md:text-emerald-600 dark:md:text-emerald-400'
-                                  : 'h-[18px] min-w-[18px] gap-1 bg-emerald-500/15 px-1.5 text-[10px] leading-[14px] text-emerald-600 dark:text-emerald-400'
+                                  ? 'md:absolute md:-right-1 md:-top-1 md:h-4 md:min-w-4 md:bg-success/15 md:px-1 md:text-[9px] md:text-success'
+                                  : 'h-[18px] min-w-[18px] gap-1 bg-success/15 px-1.5 text-[10px] leading-[14px] text-success'
                               }`}
                             >
-                              <span className={`h-1.5 w-1.5 rounded-full bg-emerald-500 ${compactRail ? 'md:hidden' : ''}`} aria-hidden />
+                              <span className={`h-1.5 w-1.5 rounded-full bg-success ${compactRail ? 'md:hidden' : ''}`} aria-hidden />
                               <span>{runningThreadsCount > 99 ? '99+' : runningThreadsCount}</span>
                             </span>
                           )}
