@@ -290,6 +290,7 @@ export const ja: Resources = {
     harnessLabel: '{{name}} Harness',
     item: {
       commander: 'コマンダー',
+      threads: 'Threads',
       inbox: '受信トレイ',
       tracked: 'トラッキング',
       chat: 'Alice に質問',
@@ -1308,6 +1309,8 @@ export const ja: Resources = {
       description: '未完成の画面はオフのままです。オンにした項目だけが表示されます。この設定はこの端末に保存されます。',
       office: 'オフィス',
       officeDescription: 'アクティビティバーにオフィスを表示します。フロアはまだ試作で、今後変わる可能性があります。',
+      autoPrediction: 'Auto Prediction',
+      autoPredictionDescription: 'アクティビティバーとクイックスタートに Auto Prediction を表示します。このワークスペースはまだ実験段階で、今後変わる可能性があります。',
     },
     agentRuntimes: {
       title: 'Agent ランタイム',
@@ -3880,5 +3883,13 @@ export const ja: Resources = {
     add: '作業パネルで開く',
     closeTab: '現在のタブを閉じる',
     collapse: '会話に戻る / パネルを閉じる',
+  },
+  threads: {
+    title: 'Threads',
+    filterAll: 'すべて',
+    searchPlaceholder: 'スレッドを検索…',
+    clearSearch: '検索をクリア',
+    runningCount: '{{count}} 件実行中',
+    noMatchingThreads: '「{{query}}」に一致するスレッドはありません。',
   },
 }

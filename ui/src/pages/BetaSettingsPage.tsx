@@ -9,12 +9,14 @@ export function BetaSettingsPage() {
   const { t } = useTranslation()
   const office = useBetaFeatures((state) => state.office)
   const setOffice = useBetaFeatures((state) => state.setOffice)
+  const autoPrediction = useBetaFeatures((state) => state.autoPrediction)
+  const setAutoPrediction = useBetaFeatures((state) => state.setAutoPrediction)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t('settings.beta.title')} />
       <SettingsScrollArea>
-        <div className="w-full max-w-[880px]">
+        <div className="flex w-full max-w-[880px] flex-col gap-4">
           <ConfigSection
             title={t('settings.beta.office')}
             help={t('settings.beta.officeDescription')}
@@ -24,6 +26,18 @@ export function BetaSettingsPage() {
                 checked={office}
                 ariaLabel={t('settings.beta.office')}
                 onChange={setOffice}
+              />
+            }
+          />
+          <ConfigSection
+            title={t('settings.beta.autoPrediction')}
+            help={t('settings.beta.autoPredictionDescription')}
+            accessory={
+              <Toggle
+                size="sm"
+                checked={autoPrediction}
+                ariaLabel={t('settings.beta.autoPrediction')}
+                onChange={setAutoPrediction}
               />
             }
           />

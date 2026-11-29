@@ -298,6 +298,7 @@ export const zhHant: Resources = {
     harnessLabel: '{{name}} Harness',
     item: {
       commander: '指揮官',
+      threads: 'Threads',
       inbox: '收件匣',
       tracked: '追蹤',
       chat: '問 Alice',
@@ -1316,6 +1317,8 @@ export const zhHant: Resources = {
       description: '未完成的介面預設隱藏，開啟後才會出現。這些偏好只保存在本機。',
       office: '辦公室',
       officeDescription: '在活動列顯示辦公室入口。樓層畫面仍是半成品，之後可能改。',
+      autoPrediction: 'Auto Prediction',
+      autoPredictionDescription: '在活動列與快速開始中顯示 Auto Prediction。此工作區仍在探索階段，之後可能會調整。',
     },
     agentRuntimes: {
       title: 'Agent 執行環境',
@@ -3888,5 +3891,13 @@ export const zhHant: Resources = {
     add: '在工作面板開啟',
     closeTab: '關閉目前分頁',
     collapse: '返回對話 / 收合面板',
+  },
+  threads: {
+    title: 'Threads',
+    filterAll: '全部',
+    searchPlaceholder: '搜尋執行緒…',
+    clearSearch: '清除搜尋',
+    runningCount: '{{count}} 個執行中',
+    noMatchingThreads: '沒有符合「{{query}}」的執行緒。',
   },
 }

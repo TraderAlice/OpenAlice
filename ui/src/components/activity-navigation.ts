@@ -5,6 +5,7 @@ import {
   Inbox,
   LineChart,
   ListChecks,
+  MessagesSquare,
   SquarePen,
   Microscope,
   Binary,
@@ -26,6 +27,7 @@ import {
 type NavItemKey =
   | 'nav.quickStart'
   | 'nav.item.commander'
+  | 'nav.item.threads'
   | 'nav.item.inbox' | 'nav.item.tracked' | 'nav.item.chat' | 'nav.item.autoQuant' | 'nav.item.autoPrediction' | 'nav.item.workspaces'
   | 'nav.item.market' | 'nav.item.office' | 'nav.item.issue'
   | 'nav.item.trading' | 'nav.item.connectors' | 'nav.item.automation'
@@ -66,10 +68,14 @@ export interface EditorNavGroup {
 
 export function filterNavSections(
   sections: readonly NavSection[],
-  flags: { office: boolean },
+  flags: { office: boolean; autoPrediction?: boolean },
 ): NavSection[] {
   return sections.flatMap((section) => {
-    const items = section.items.filter((item) => item.page !== 'office' || flags.office)
+    const items = section.items.filter((item) => {
+      if (item.page === 'office' && !flags.office) return false
+      if (item.page === 'prediction' && !flags.autoPrediction) return false
+      return true
+    })
     return items.length === 0 ? [] : [{ ...section, items }]
   })
 }
@@ -93,6 +99,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { page: 'office',     labelKey: 'nav.item.office',     icon: Building2, defaultTab: { kind: 'office', params: {} } },
       // Trading as Git and broker accounts are Trading navigator leaves, not rail items.
       { page: 'portfolio',  labelKey: 'nav.item.trading',    icon: LineChart, defaultTab: { kind: 'portfolio', params: {} } },
+      { page: 'threads',    labelKey: 'nav.item.threads',    icon: MessagesSquare, defaultTab: { kind: 'threads', params: {} } },
     ],
   },
   {
@@ -130,12 +137,12 @@ function pageAllowedForProduct(page: Page, product?: string | null): boolean {
 
 /**
  * Join the code catalog with a home-scoped overlay, then apply product and
- * Office-beta gates. Hidden items stay out of the rail.
+ * beta gates. Hidden items stay out of the rail.
  */
 export function joinNavLayout(
   catalog: readonly NavSection[],
   layout: UiLayout,
-  flags: { product?: string | null; office: boolean },
+  flags: { product?: string | null; office: boolean; autoPrediction?: boolean },
 ): NavSection[] {
   const catalogIndex = catalogByPage(catalog)
   const normalized = normalizeUiLayout(layout)
@@ -146,6 +153,7 @@ export function joinNavLayout(
       if (hidden.has(page)) return []
       if (!pageAllowedForProduct(page, flags.product)) return []
       if (page === 'office' && !flags.office) return []
+      if (page === 'prediction' && !flags.autoPrediction) return []
       const leaf = catalogIndex.get(page)
       return leaf ? [leaf] : []
     })
@@ -180,6 +188,7 @@ export function editorGroupsFromLayout(
       label: group.label,
       labelKey: builtin?.labelKey,
       items: group.items.flatMap((page) => {
+        if (page === 'auto-quant' || page === 'prediction') return []
         if (!pageAllowedForProduct(page, flags.product)) return []
         const leaf = catalogIndex.get(page)
         if (!leaf) return []

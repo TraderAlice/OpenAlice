@@ -308,6 +308,7 @@ export const en = {
     harnessLabel: '{{name}} Harness',
     item: {
       commander: 'Commander',
+      threads: 'Threads',
       inbox: 'Inbox',
       tracked: 'Tracked',
       chat: 'Ask Alice',
@@ -1326,6 +1327,8 @@ export const en = {
       description: 'Preview surfaces stay hidden until you turn them on. These preferences stay on this device.',
       office: 'Office',
       officeDescription: 'Show Office in the Activity Bar. The floor is still unfinished and may change.',
+      autoPrediction: 'Auto Prediction',
+      autoPredictionDescription: 'Show Auto Prediction in the Activity Bar and Quick Start. This workspace is still experimental and may change.',
     },
     agentRuntimes: {
       title: 'Agent runtimes',
@@ -3921,6 +3924,14 @@ export const en = {
     add: 'Open in work panel',
     closeTab: 'Close active tab',
     collapse: 'Return to conversation / collapse panel',
+  },
+  threads: {
+    title: 'Threads',
+    filterAll: 'All',
+    searchPlaceholder: 'Search threads…',
+    clearSearch: 'Clear search',
+    runningCount: '{{count}} running',
+    noMatchingThreads: 'No threads match "{{query}}".',
   },
 } as const
 

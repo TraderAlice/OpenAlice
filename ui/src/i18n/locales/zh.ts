@@ -294,6 +294,7 @@ export const zh: Resources = {
     harnessLabel: '{{name}} Harness',
     item: {
       commander: '指挥官',
+      threads: 'Threads',
       inbox: '收件箱',
       tracked: '追踪',
       chat: '问 Alice',
@@ -1312,6 +1313,8 @@ export const zh: Resources = {
       description: '未完成的界面默认隐藏，打开后才会出现。这些偏好只保存在本机。',
       office: '办公室',
       officeDescription: '在活动栏显示办公室入口。楼层画面仍是半成品，之后可能改。',
+      autoPrediction: 'Auto Prediction',
+      autoPredictionDescription: '在活动栏和快速开始中显示 Auto Prediction。该工作区仍在探索阶段，后续可能会调整。',
     },
     agentRuntimes: {
       title: 'Agent 运行时',
@@ -3884,5 +3887,13 @@ export const zh: Resources = {
     add: '在工作面板打开',
     closeTab: '关闭当前标签页',
     collapse: '返回对话 / 折叠面板',
+  },
+  threads: {
+    title: 'Threads',
+    filterAll: '全部',
+    searchPlaceholder: '搜索线程…',
+    clearSearch: '清除搜索',
+    runningCount: '{{count}} 个运行中',
+    noMatchingThreads: '没有匹配「{{query}}」的线程。',
   },
 }

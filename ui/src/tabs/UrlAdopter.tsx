@@ -36,6 +36,7 @@ export function UrlAdopter() {
         <Route path="/design/:project" element={<AdoptDesignProject />} />
 
         {/* Activities */}
+        <Route path="/threads" element={<AdoptStatic spec={{ kind: 'threads', params: {} }} />} />
         {/* /chat → the Chat Harness landing (composer). Legacy
             /chat/:channelId (the retired traditional-chat channels) still
             redirects to Inbox so stale bookmarks land on a live surface. */}
@@ -474,6 +475,7 @@ function specToSection(spec: ViewSpec): ActivitySection {
   switch (spec.kind) {
     case 'quick-start':        return 'quick-start'
     case 'commander':          return 'commander'
+    case 'threads':            return 'threads'
     case 'inbox':              return 'inbox'
     case 'tracked':            return 'tracked'
     case 'tracked-issue-detail': return 'tracked'

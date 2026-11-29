@@ -31,6 +31,10 @@ const HeaderSlot = createContext<{
   claim: () => () => void
 } | null>(null)
 
+export function useHasPageContentLayout(): boolean {
+  return useContext(HeaderSlot) !== null
+}
+
 /** Portals retain the page's React context and handlers. The local claim only
  * hides the fallback; it never copies business callbacks or view state. */
 export function PageTopBar(props: Parameters<typeof TopBar>[0]) {
