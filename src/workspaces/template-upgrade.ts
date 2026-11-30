@@ -1112,7 +1112,7 @@ async function writeCompressedJson(path: string, value: unknown): Promise<void> 
 
 async function readJson<T>(path: string): Promise<T | null> {
   try {
-    return JSON.parse(await readFile(path, 'utf8')) as T;
+    return JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, '')) as T;
   } catch (err) {
     if (isENOENT(err)) return null;
     throw err;
@@ -1122,7 +1122,7 @@ async function readJson<T>(path: string): Promise<T | null> {
 async function readCompressedJson<T>(path: string): Promise<T | null> {
   try {
     const raw = await gunzipAsync(await readFile(path));
-    return JSON.parse(raw.toString('utf8')) as T;
+    return JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, '')) as T;
   } catch (err) {
     if (isENOENT(err)) return null;
     throw err;
