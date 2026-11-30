@@ -74,3 +74,9 @@ it('does not overwrite an active slot claimed concurrently while bootstrap creat
   const prefs = JSON.parse(await readFile(prefsPath, 'utf8'))
   expect(prefs.quickChat.recentChatWorkspaceId).toBe('acceptance-chat')
 })
+it('tolerates a UTF-8 BOM in workspace-setup.json', async () => {
+  const dir = await home(['chat'])
+  await writeFile(join(dir, 'workspace-setup.json'), '\uFEFF' + JSON.stringify({ schemaVersion: 1, pending: ['chat'] }), 'utf8')
+  const setup = await readProjectWorkspaceSetup(dir)
+  expect(setup.pending).toEqual(['chat'])
+})

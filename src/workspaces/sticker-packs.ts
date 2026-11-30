@@ -39,7 +39,7 @@ export class StickerPacks {
     return result
   }
   private async load(dir: string, source: 'builtin' | 'imported') {
-    const manifest = stickerPackSchema.parse(JSON.parse(await readFile(join(dir, 'pack.json'), 'utf8')))
+    const manifest = stickerPackSchema.parse(JSON.parse((await readFile(join(dir, 'pack.json'), 'utf8')).replace(/^\uFEFF/, '')))
     const names = manifest.stickers.map(item => item.file.toLowerCase())
     if (new Set(names).size !== names.length) throw new Error('Duplicate sticker filenames')
     const files: Record<string, Buffer> = {}
@@ -65,7 +65,7 @@ export class StickerPacks {
   async image(id: string, name: string) {
     key.parse(id); filename.parse(name)
     for (const item of await this.sources()) {
-      const manifest = stickerPackSchema.parse(JSON.parse(await readFile(join(item.dir, 'pack.json'), 'utf8')))
+      const manifest = stickerPackSchema.parse(JSON.parse((await readFile(join(item.dir, 'pack.json'), 'utf8')).replace(/^\uFEFF/, '')))
       if (manifest.id !== id) continue
       if (!manifest.stickers.some(sticker => sticker.file === name)) throw new Error('Sticker not found')
       const bytes = await readFile(join(item.dir, name))
@@ -75,7 +75,7 @@ export class StickerPacks {
     throw new Error('Sticker pack not found')
   }
   async defaultPack(): Promise<string> {
-    try { return key.parse(JSON.parse(await readFile(join(this.root, 'settings.json'), 'utf8')).defaultPackId) }
+    try { return key.parse(JSON.parse((await readFile(join(this.root, 'settings.json'), 'utf8')).replace(/^\uFEFF/, '')).defaultPackId) }
     catch (error) { if (isMissing(error)) return 'alice-color'; throw error }
   }
   async setDefault(id: string) {

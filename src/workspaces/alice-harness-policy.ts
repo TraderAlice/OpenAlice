@@ -28,7 +28,8 @@ export function parseAliceHarnessConfig(value: unknown): AliceHarnessConfig {
 }
 export async function readAliceHarnessConfig(dir: string): Promise<AliceHarnessConfig> {
   try {
-    return parseAliceHarnessConfig(JSON.parse(await readFile(join(dir, ALICE_HARNESS_CONFIG_PATH), 'utf8')))
+    const raw = (await readFile(join(dir, ALICE_HARNESS_CONFIG_PATH), 'utf8')).replace(/^\uFEFF/, '')
+    return parseAliceHarnessConfig(JSON.parse(raw))
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return DEFAULT_ALICE_HARNESS_CONFIG
     throw new Error('Invalid .alice/alice-harness-config.json; fix the configuration before using Workspace CLI commands', { cause: error })

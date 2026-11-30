@@ -27,7 +27,7 @@ async function prepareUnlocked(
   const home = options.home ?? userDataHome
   const path = join(home, 'workspace-setup.json')
   let request: z.infer<typeof setupSchema>
-  try { request = setupSchema.parse(JSON.parse(await readFile(path, 'utf8'))) } catch (error) {
+  try { request = setupSchema.parse(JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''))) } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     request = { schemaVersion: 1, pending: [] }
   }
@@ -97,7 +97,7 @@ export function prepareProjectWorkspaces(...args: Parameters<typeof prepareUnloc
 
 export async function readProjectWorkspaceSetup(home = userDataHome, service?: object) {
   try {
-    return { ...setupSchema.parse(JSON.parse(await readFile(join(home, 'workspace-setup.json'), 'utf8'))), phase: service ? phases.get(service) ?? 'idle' : 'complete' }
+    return { ...setupSchema.parse(JSON.parse((await readFile(join(home, 'workspace-setup.json'), 'utf8')).replace(/^\uFEFF/, ''))), phase: service ? phases.get(service) ?? 'idle' : 'complete' }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { schemaVersion: 1, pending: [], errors: {}, phase: service ? phases.get(service) ?? 'idle' : 'complete' }
     throw error
