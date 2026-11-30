@@ -1,4 +1,5 @@
 import { createServer, request as httpRequest, type Server } from 'node:http'
+import type { Socket } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
 
@@ -454,6 +455,89 @@ describe('WebRelay', () => {
     const closed = new Promise<void>((done) => ws.once('close', () => done()))
     await relay.connect('local', 'b')
     await closed
+  })
+
+  it('absorbs abrupt EPIPE and ECONNRESET errors on upgraded sockets without crashing the relay', async () => {
+    let upstreamSocket: Socket | null = null
+    const runtime = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json')
+      if (req.url === '/api/alice-project') res.end(JSON.stringify({ project: { id: 'epipe-id' } }))
+      else if (req.url === '/api/auth/status') res.end(JSON.stringify({ authed: true, tokenConfigured: false }))
+      else if (req.url === '/api/who') res.end(JSON.stringify({ label: 'alive' }))
+      else res.end('{}')
+    })
+    const wss = new WebSocketServer({ noServer: true })
+    runtime.on('upgrade', (req, socket, head) => {
+      upstreamSocket = socket as Socket
+      socket.on('error', () => undefined)
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        ws.on('error', () => undefined)
+        ws.on('message', (data) => {
+          if (String(data) === 'drop-upstream') {
+            ;(socket as Socket).resetAndDestroy?.()
+            socket.destroy()
+            return
+          }
+          ws.send(data)
+        })
+      })
+    })
+    await new Promise<void>((done) => runtime.listen(0, '127.0.0.1', done))
+    openedBackends.push(runtime)
+    const address = runtime.address()
+    if (!address || typeof address === 'string') throw new Error('Missing fixture port')
+
+    const relay = new WebRelay({
+      writeStartup: async () => undefined,
+      readStartup: async () => null,
+      inspectLocal: async () => ({
+        machine: {
+          key: 'local',
+          displayName: 'This computer',
+          projects: [{
+            key: 'a',
+            id: 'epipe-id',
+            displayName: 'A',
+            available: true,
+            runtime: { webEndpoint: `http://127.0.0.1:${address.port}` },
+          }],
+        },
+      }) as never,
+    })
+    const origin = await relay.listen()
+    openedRelays.push(relay)
+    await relay.connect('local', 'a')
+
+    const uncaught: Error[] = []
+    const onUncaught = (error: Error) => { uncaught.push(error) }
+    process.on('uncaughtException', onUncaught)
+    try {
+      const ws = new WebSocket(`${origin.replace('http:', 'ws:')}/api/echo`, { origin })
+      ws.on('error', () => undefined)
+      await new Promise<void>((done, reject) => { ws.once('open', done); ws.once('error', reject) })
+      expect(upstreamSocket).not.toBeNull()
+
+      const closed = new Promise<void>((done) => ws.once('close', () => done()))
+      ws.send('drop-upstream')
+      // Write trailing frames immediately so socket.pipe(peer) races a closed/reset peer.
+      for (let i = 0; i < 8; i += 1) {
+        try { ws.send(`trailing-${i}`) } catch { break }
+      }
+      await closed
+
+      // Also verify client-side abrupt reset while upstream writes back.
+      const wsClientReset = new WebSocket(`${origin.replace('http:', 'ws:')}/api/echo`, { origin })
+      wsClientReset.on('error', () => undefined)
+      await new Promise<void>((done, reject) => { wsClientReset.once('open', done); wsClientReset.once('error', reject) })
+      wsClientReset.send('echo-into-reset-client')
+      wsClientReset.terminate()
+      await new Promise((done) => setTimeout(done, 50))
+
+      expect(uncaught).toEqual([])
+      expect(await (await fetch(`${origin}/api/who`)).json()).toEqual({ label: 'alive' })
+    } finally {
+      process.off('uncaughtException', onUncaught)
+    }
   })
 
   it('namespaces backend cookies so a session from one target is never sent to another', async () => {
