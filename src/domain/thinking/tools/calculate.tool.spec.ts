@@ -69,5 +69,18 @@ describe('calculate tool', () => {
       expect(calculate('0 + 0')).toBe(0);
       expect(calculate('5 * 0')).toBe(0);
     });
+
+    it('should handle unary signs, leading decimals, and nested parentheses', () => {
+      expect(calculate('-5 + 3')).toBe(-2);
+      expect(calculate('-(2 + 3) * .5')).toBe(-2.5);
+      expect(calculate('((1 + 2) * (3 + 4)) / 2')).toBe(10.5);
+    });
+
+    it('should reject malformed expressions and division by zero', () => {
+      expect(() => calculate('1 / 0')).toThrow(/Invalid calculation result/);
+      expect(() => calculate('1.2.3')).toThrow(/Invalid number/);
+      expect(() => calculate('(1 + 2')).toThrow(/Mismatched parentheses/);
+      expect(() => calculate('1 + 2)')).toThrow(/Unexpected token/);
+    });
   });
 });
