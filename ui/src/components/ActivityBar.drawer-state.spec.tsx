@@ -104,16 +104,14 @@ describe('ActivityBar mobile drawer state', () => {
     expect(activityBar.getAttribute('tabindex')).toBeNull()
   })
 
-  it('keeps mobile drawer actions tappable without changing desktop density', () => {
+  it('keeps primary drawer actions on the shared navigation scale', () => {
     render(<ActivityBar open onClose={vi.fn()} desktopStatic={false} />)
 
     const primaryAction = screen.getByRole('button', { name: 'Quick Start' })
     const threadsAction = screen.getByRole('button', { name: 'Threads' })
 
-    expect(primaryAction.className).toContain('min-h-10')
-    expect(primaryAction.className).toContain('md:min-h-8')
-    expect(threadsAction.className).toContain('min-h-10')
-    expect(threadsAction.className).toContain('md:min-h-8')
+    expect(primaryAction.className).toContain('oa-primary-nav-row')
+    expect(threadsAction.className).toContain('oa-primary-nav-row')
     expect(screen.queryByRole('button', { name: 'auto-quant Harness' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'prediction Harness' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Beta' })).toBeNull()
