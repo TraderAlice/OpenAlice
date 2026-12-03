@@ -90,7 +90,7 @@ export function SearchBox() {
         onKeyDown={onKey}
       />
       {open && query.trim() && (
-        <div id={listId} role="listbox" aria-label={t('market.searchInputPlaceholder')} className="oa-popover-enter absolute z-20 mt-1 max-h-[360px] w-full overflow-y-auto rounded-xl border border-border bg-popover py-1 shadow-md">
+        <div id={listId} role="listbox" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} aria-label={t('market.searchInputPlaceholder')} className="oa-popover-enter absolute z-20 mt-1 max-h-[360px] w-full overflow-y-auto rounded-xl border border-border bg-popover py-1 shadow-md">
           {loading && results.length === 0 && (
             <div className="px-3 py-2 text-sm text-muted-foreground">{t('market.searching')}</div>
           )}
@@ -105,7 +105,6 @@ export function SearchBox() {
               role="option"
               aria-selected={i === highlight}
               tabIndex={-1}
-              onMouseDown={(event) => event.preventDefault()}
               onClick={() => handleSelect(r)}
               onMouseEnter={() => setHighlight(i)}
               className={`flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm leading-5 ${
