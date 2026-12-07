@@ -8,7 +8,6 @@ import { PortfolioPage } from '../pages/PortfolioPage'
 import { TradingAsGitPage } from '../pages/TradingAsGitPage'
 import { IssuePage } from '../pages/IssuePage'
 import { IssueSettingsPage } from '../pages/IssueSettingsPage'
-import { SessionVisibilitySettingsPage } from '../pages/SessionVisibilitySettingsPage'
 import { IssueDetailPage } from '../pages/IssueDetailPage'
 import { TrackedIssueDetailPage } from '../pages/TrackedIssueDetailPage'
 import { OfficePage } from '../pages/OfficePage'
@@ -279,7 +278,6 @@ const settingsCategoryTitle: Record<
   tools: 'Tools',
   trading: 'Broker',
   issues: 'Issues',
-  visibility: 'Visibility',
   connectors: 'Connectors',
   mcp: 'MCP Server',
   'market-data': 'Market Data',
@@ -302,7 +300,6 @@ function SettingsRouter({ spec }: ViewProps<'settings'>) {
     case 'tools': return <ToolsSettingsPage />
     case 'trading': return <TradingPage />
     case 'issues': return <IssueSettingsPage />
-    case 'visibility': return <SessionVisibilitySettingsPage />
     case 'connectors': return <ConnectorsPage />
     case 'mcp': return <MCPPage />
     case 'market-data': return <MarketDataPage />

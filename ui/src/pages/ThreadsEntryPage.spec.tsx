@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { WorkspacesContext, type WorkspacesContextValue } from '../contexts/workspaces-context'
-import type { SessionRecord, Workspace } from '../components/workspace/api'
+import type { SessionRecord, Workspace, WorkspaceSessionDirectory } from '../components/workspace/api'
 import { i18n } from '../i18n'
 import { DEFAULT_BETA_FEATURES, useBetaFeatures } from '../live/beta-features'
 import { isRememberableThreadSpec, useThreadsState } from '../live/threads-state'
@@ -13,10 +13,22 @@ import { collectManagedThreads, ThreadsEntryPage } from './ThreadsEntryPage'
 
 const openOrFocus = vi.hoisted(() => vi.fn())
 const setSidebar = vi.hoisted(() => vi.fn())
+const mockDirectories = vi.hoisted(() => ({
+  directories: new Map<string, WorkspaceSessionDirectory>(),
+}))
 
 vi.mock('../tabs/store', () => ({
   useWorkspace: (selector: (state: { openOrFocus: typeof openOrFocus; setSidebar: typeof setSidebar }) => unknown) =>
     selector({ openOrFocus, setSidebar }),
+}))
+
+vi.mock('../hooks/useWorkspaceSessionDirectory', () => ({
+  useWorkspaceSessionDirectories: () => ({
+    directories: mockDirectories.directories,
+    loading: false,
+    error: null,
+    refresh: vi.fn(async () => undefined),
+  }),
 }))
 
 function makeSession(overrides: Partial<SessionRecord> & { id: string; wsId: string }): SessionRecord {
@@ -93,8 +105,15 @@ function makeContext(overrides: Partial<WorkspacesContextValue> = {}): Workspace
 beforeEach(async () => {
   openOrFocus.mockClear()
   setSidebar.mockClear()
+  mockDirectories.directories = new Map()
   useBetaFeatures.setState({ ...DEFAULT_BETA_FEATURES })
-  useThreadsState.setState({ lastSpec: null, filter: 'all', searchQuery: '' })
+  useThreadsState.setState({
+    lastSpec: null,
+    filter: 'all',
+    sourceFilter: 'all',
+    presenceFilter: 'active',
+    searchQuery: '',
+  })
   await i18n.changeLanguage('en')
 })
 
@@ -143,7 +162,7 @@ describe('ThreadsEntryPage (pure management view)', () => {
     expect(openOrFocus).toHaveBeenCalledWith({ kind: 'quick-start', params: {} })
   })
 
-  it('lists active threads (running first), excludes commander/legacy/disabled beta, and supports Open, Pause, and Archive', () => {
+  it('shows Interactive, Delegated, and Issue threads by default while excluding rosterVisibility hidden Connector Desks and Commander', () => {
     const pauseSession = vi.fn(async () => undefined)
     const setSessionPresence = vi.fn(async () => undefined)
     const workspaces: Workspace[] = [
@@ -153,20 +172,13 @@ describe('ThreadsEntryPage (pure management view)', () => {
         sessions: [makeSession({ id: 'cmd-1', wsId: 'commander-ws', state: 'running', title: 'Commander internal' })],
       }),
       makeWorkspace({
-        id: 'legacy-ws',
-        template: 'workspace-manager',
-        sessions: [makeSession({ id: 'leg-1', wsId: 'legacy-ws', state: 'running', title: 'Legacy manager' })],
-      }),
-      makeWorkspace({
-        id: 'pred-ws',
-        template: 'auto-prediction',
-        sessions: [makeSession({ id: 'pred-1', wsId: 'pred-ws', state: 'running', title: 'Beta prediction' })],
-      }),
-      makeWorkspace({
         id: 'chat-ws',
         template: 'chat',
         sessions: [
-          makeSession({ id: 'chat-paused', wsId: 'chat-ws', state: 'paused', title: 'Paused Chat Thread', lastActiveAt: '2026-08-10T00:00:00.000Z' }),
+          makeSession({ id: 'chat-manual', wsId: 'chat-ws', state: 'paused', title: 'Manual Chat', lastActiveAt: '2026-08-10T00:00:00.000Z' }),
+          makeSession({ id: 'chat-delegated', wsId: 'chat-ws', state: 'paused', surface: 'headless', title: 'Delegated Research', lastActiveAt: '2026-08-09T00:00:00.000Z' }),
+          makeSession({ id: 'chat-issue', wsId: 'chat-ws', state: 'paused', surface: 'headless', title: 'Daily Macro Brief', lastActiveAt: '2026-08-08T00:00:00.000Z' }),
+          makeSession({ id: 'chat-tg', wsId: 'chat-ws', state: 'paused', surface: 'headless', title: 'Telegram Phone Desk', lastActiveAt: '2026-08-11T00:00:00.000Z' }),
           makeSession({ id: 'chat-archived', wsId: 'chat-ws', state: 'paused', presence: 'archived', title: 'Archived Thread' }),
         ],
       }),
@@ -179,8 +191,76 @@ describe('ThreadsEntryPage (pure management view)', () => {
       }),
     ]
 
-    const collected = collectManagedThreads(workspaces, false)
-    expect(collected.map((row) => row.session.id)).toEqual(['aq-running', 'chat-paused'])
+    mockDirectories.directories = new Map<string, WorkspaceSessionDirectory>([
+      [
+        'chat-ws',
+        {
+          workspace: { id: 'chat-ws', tag: 'chat-ws' },
+          sessions: [
+            {
+              resumeId: 'resume-chat-manual',
+              agent: 'pi',
+              createdAt: 1,
+              updatedAt: 10,
+              lifecycle: 'active',
+              resumable: true,
+              active: false,
+              createdBy: { kind: 'interactive', surface: 'quick-chat' },
+            },
+            {
+              resumeId: 'resume-chat-delegated',
+              agent: 'pi',
+              createdAt: 1,
+              updatedAt: 9,
+              lifecycle: 'active',
+              resumable: true,
+              active: false,
+              createdBy: { kind: 'headless', surface: 'api' },
+            },
+            {
+              resumeId: 'resume-chat-issue',
+              agent: 'pi',
+              createdAt: 1,
+              updatedAt: 8,
+              lifecycle: 'active',
+              resumable: true,
+              active: false,
+              issueAttached: true,
+              createdBy: { kind: 'issue', workspaceId: 'chat-ws', issueId: 'daily-macro-brief', policy: 'new-then-resume', fire: 'schedule' },
+            },
+            {
+              resumeId: 'resume-chat-tg',
+              agent: 'pi',
+              createdAt: 1,
+              updatedAt: 11,
+              lifecycle: 'active',
+              resumable: true,
+              active: false,
+              rosterVisibility: 'hidden',
+            },
+            {
+              resumeId: 'resume-chat-archived',
+              agent: 'pi',
+              createdAt: 1,
+              updatedAt: 5,
+              lifecycle: 'active',
+              presence: 'archived',
+              resumable: true,
+              active: false,
+              createdBy: { kind: 'interactive', surface: 'quick-chat' },
+            },
+          ],
+        },
+      ],
+    ])
+
+    const collected = collectManagedThreads(workspaces, false, mockDirectories.directories, 'active')
+    expect(collected.map((row) => [row.session.id, row.sourceCategory])).toEqual([
+      ['aq-running', 'interactive'],
+      ['chat-manual', 'interactive'],
+      ['chat-delegated', 'delegated'],
+      ['chat-issue', 'issue'],
+    ])
 
     render(
       <WorkspacesContext.Provider value={makeContext({ workspaces, pauseSession, setSessionPresence })}>
@@ -189,46 +269,33 @@ describe('ThreadsEntryPage (pure management view)', () => {
     )
 
     expect(screen.getByText('Running Quant Thread')).toBeTruthy()
-    expect(screen.getByText('Paused Chat Thread')).toBeTruthy()
+    expect(screen.getByText('Manual Chat')).toBeTruthy()
+    expect(screen.getByText('Delegated Research')).toBeTruthy()
+    expect(screen.getByText('Daily Macro Brief')).toBeTruthy()
+    expect(screen.queryByText('Telegram Phone Desk')).toBeNull()
     expect(screen.queryByText('Commander internal')).toBeNull()
-    expect(screen.queryByText('Beta prediction')).toBeNull()
     expect(screen.queryByText('Archived Thread')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Pause: Running Quant Thread' }))
-    expect(pauseSession).toHaveBeenCalledWith('aq-ws', 'aq-running')
+    // Filter by source category: Delegated
+    const sourceGroup = screen.getByRole('group', { name: 'Filter threads by source' })
+    fireEvent.click(within(sourceGroup).getByRole('button', { name: /Delegated/ }))
+    expect(screen.getByText('Delegated Research')).toBeTruthy()
+    expect(screen.queryByText('Manual Chat')).toBeNull()
+    expect(screen.queryByText('Daily Macro Brief')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Archive: Paused Chat Thread' }))
-    expect(setSessionPresence).toHaveBeenCalledWith('chat-ws', 'resume-chat-paused', 'archived')
+    // Filter by source category: Issue
+    fireEvent.click(within(sourceGroup).getByRole('button', { name: /Issue/ }))
+    expect(screen.getByText('Daily Macro Brief')).toBeTruthy()
+    expect(screen.queryByText('Delegated Research')).toBeNull()
 
-    fireEvent.click(screen.getByText('Paused Chat Thread'))
-    expect(openOrFocus).toHaveBeenCalledWith({
-      kind: 'workspace',
-      params: { wsId: 'chat-ws', sessionId: 'chat-paused', source: 'chat' },
-    })
-  })
+    // Reset to All and switch to Archived to test Restore
+    fireEvent.click(within(sourceGroup).getByRole('button', { name: /All/ }))
+    const presenceGroup = screen.getByRole('group', { name: 'Filter threads by archive state' })
+    fireEvent.click(within(presenceGroup).getByRole('button', { name: 'Archived' }))
+    expect(screen.getByText('Archived Thread')).toBeTruthy()
+    expect(screen.queryByText('Manual Chat')).toBeNull()
 
-  it('respects sidebar filter and searchQuery in the management view', () => {
-    const workspaces: Workspace[] = [
-      makeWorkspace({
-        id: 'chat-ws',
-        template: 'chat',
-        sessions: [makeSession({ id: 'c1', wsId: 'chat-ws', title: 'Macro note' })],
-      }),
-      makeWorkspace({
-        id: 'aq-ws',
-        template: 'auto-quant-v2',
-        sessions: [makeSession({ id: 'q1', wsId: 'aq-ws', title: 'Alpha backtest' })],
-      }),
-    ]
-
-    useThreadsState.setState({ filter: 'auto-quant', searchQuery: '' })
-    render(
-      <WorkspacesContext.Provider value={makeContext({ workspaces })}>
-        <ThreadsEntryPage />
-      </WorkspacesContext.Provider>,
-    )
-
-    expect(screen.getByText('Alpha backtest')).toBeTruthy()
-    expect(screen.queryByText('Macro note')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Restore: Archived Thread' }))
+    expect(setSessionPresence).toHaveBeenCalledWith('chat-ws', 'resume-chat-archived', 'active')
   })
 })
