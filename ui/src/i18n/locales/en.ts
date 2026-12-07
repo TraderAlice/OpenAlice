@@ -3929,6 +3929,16 @@ export const en = {
     openThread: 'Open',
     pauseThread: 'Pause',
     archiveThread: 'Archive',
+    restoreThread: 'Restore',
+    sourceFilterLabel: 'Filter threads by source',
+    sourceInteractive: 'Interactive',
+    sourceDelegated: 'Delegated',
+    sourceIssue: 'Issue',
+    presenceFilterLabel: 'Filter threads by archive state',
+    presenceActive: 'Active',
+    presenceArchived: 'Archived',
+    emptyArchived: 'No archived threads.',
+    emptyFiltered: 'No threads in this category.',
   },
 } as const
 

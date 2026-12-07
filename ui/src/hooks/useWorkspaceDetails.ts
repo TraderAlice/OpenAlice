@@ -3,7 +3,6 @@ import { fetchTemplateReadme, readWorkspaceFile, stripFrontmatter, type ReadFile
 import { useWorkspaces } from '../contexts/workspaces-context'
 import type { WorkspaceSource } from '../tabs/types'
 import { joinWorkspaceHarnessSessions } from '../components/workspace/harness-sessions'
-import { useHarnessPreferences } from './useHarnessPreferences'
 import { useWorkspaceSessionDirectory } from './useWorkspaceSessionDirectory'
 
 const templates: Record<WorkspaceSource, string> = {
@@ -21,11 +20,7 @@ export function useWorkspaceDetails(wsId: string, source: WorkspaceSource) {
   const id = workspace?.id
   const templateName = workspace?.template
   const directory = useWorkspaceSessionDirectory(id ?? null)
-  const { preferences } = useHarnessPreferences()
-  const sessions = workspace ? joinWorkspaceHarnessSessions(workspace, directory.directory, {
-    includeHeadlessBornSessions: preferences.showHeadlessBornSessions,
-    includeIssueAttachedSessions: preferences.showIssueAttachedSessions,
-  }) : []
+  const sessions = workspace ? joinWorkspaceHarnessSessions(workspace, directory.directory) : []
 
   useEffect(() => {
     let cancelled = false

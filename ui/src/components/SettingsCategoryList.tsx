@@ -23,7 +23,6 @@ import {
   PanelsTopLeft,
   Plug,
   ScrollText,
-  Eye,
   Wrench,
 } from 'lucide-react'
 import { useAliceProject } from '../hooks/useAliceProject'
@@ -85,7 +84,6 @@ const CATEGORY_GROUPS = [
     items: [
       { labelKey: 'settings.category.appearance', category: 'appearance', Icon: Palette },
       { labelKey: 'settings.category.activityBar', category: 'activity-bar', Icon: PanelLeft },
-      { labelKey: 'settings.category.visibility', category: 'visibility', Icon: Eye },
     ],
   },
   {

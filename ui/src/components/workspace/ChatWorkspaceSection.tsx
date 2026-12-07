@@ -59,7 +59,6 @@ import { orderSessionsForSidebar, orderWorkspacesForSidebar } from './sidebar-or
 import { useWorkspaceSessionDirectories } from '../../hooks/useWorkspaceSessionDirectory'
 import { useReorderMotion } from './useReorderMotion'
 import { preferencesApi } from '../../api/preferences'
-import { useHarnessPreferences } from '../../hooks/useHarnessPreferences'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -183,14 +182,10 @@ export function ChatWorkspaceSection({
     () => chatWorkspaces.map((workspace) => workspace.id),
     [chatWorkspaces],
   )
-  const { preferences: harnessPreferences } = useHarnessPreferences()
   const rosterJoin = useMemo(() => ({
-    includeHeadlessBornSessions: harnessPreferences.showHeadlessBornSessions,
-    includeIssueAttachedSessions: harnessPreferences.showIssueAttachedSessions,
-  }), [
-    harnessPreferences.showHeadlessBornSessions,
-    harnessPreferences.showIssueAttachedSessions,
-  ])
+    includeHeadlessBornSessions: true,
+    includeIssueAttachedSessions: true,
+  }), [])
   const sessionDirectories = useWorkspaceSessionDirectories(chatWorkspaceIds)
   const rosterByWorkspace = useMemo(() => {
     const next = new Map<string, HarnessSession[]>()
@@ -720,8 +715,8 @@ export function ChatWorkspaceSection({
         open={conversationBrowserOpen}
         workspaces={chatWorkspaces}
         directories={sessionDirectories.directories}
-        includeHeadlessBornSessions={harnessPreferences.showHeadlessBornSessions}
-        includeIssueAttachedSessions={harnessPreferences.showIssueAttachedSessions}
+        includeHeadlessBornSessions
+        includeIssueAttachedSessions
         currentWorkspaceId={conversationWorkspaceId}
         isRowActive={isRosterRowActive}
         restoreFocusRef={dialogRestoreFocusRef}
