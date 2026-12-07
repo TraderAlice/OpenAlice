@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { WorkspacesContext, type WorkspacesContextValue } from '../contexts/workspaces-context'
@@ -9,17 +9,14 @@ import { i18n } from '../i18n'
 import { DEFAULT_BETA_FEATURES, useBetaFeatures } from '../live/beta-features'
 import { isRememberableThreadSpec, useThreadsState } from '../live/threads-state'
 import type { ViewSpec } from '../tabs/types'
-import { pickMostRecentThreadTarget, ThreadsEntryPage } from './ThreadsEntryPage'
+import { collectManagedThreads, ThreadsEntryPage } from './ThreadsEntryPage'
 
 const openOrFocus = vi.hoisted(() => vi.fn())
+const setSidebar = vi.hoisted(() => vi.fn())
 
 vi.mock('../tabs/store', () => ({
-  useWorkspace: (selector: (state: { openOrFocus: typeof openOrFocus }) => unknown) =>
-    selector({ openOrFocus }),
-}))
-
-vi.mock('./ChatLandingPage', () => ({
-  ChatLandingPage: () => <div data-testid="chat-landing-fallback">Chat Landing</div>,
+  useWorkspace: (selector: (state: { openOrFocus: typeof openOrFocus; setSidebar: typeof setSidebar }) => unknown) =>
+    selector({ openOrFocus, setSidebar }),
 }))
 
 function makeSession(overrides: Partial<SessionRecord> & { id: string; wsId: string }): SessionRecord {
@@ -95,6 +92,7 @@ function makeContext(overrides: Partial<WorkspacesContextValue> = {}): Workspace
 
 beforeEach(async () => {
   openOrFocus.mockClear()
+  setSidebar.mockClear()
   useBetaFeatures.setState({ ...DEFAULT_BETA_FEATURES })
   useThreadsState.setState({ lastSpec: null, filter: 'all', searchQuery: '' })
   await i18n.changeLanguage('en')
@@ -105,13 +103,13 @@ afterEach(() => {
 })
 
 describe('isRememberableThreadSpec', () => {
-  it('accepts thread conversation, studio, and landing specs and rejects entry/commander/quick-start', () => {
+  it('accepts thread conversation and studio specs and rejects landing/entry/commander/quick-start', () => {
     expect(isRememberableThreadSpec({ kind: 'workspace', params: { wsId: 'w1', sessionId: 's1', source: 'chat' } })).toBe(true)
     expect(isRememberableThreadSpec({ kind: 'harness-surface', params: { wsId: 'w1', capability: 'studio', source: 'auto-quant' } })).toBe(true)
-    expect(isRememberableThreadSpec({ kind: 'chat-landing', params: {} })).toBe(true)
-    expect(isRememberableThreadSpec({ kind: 'auto-quant-landing', params: {} })).toBe(true)
-    expect(isRememberableThreadSpec({ kind: 'auto-prediction-landing', params: {} })).toBe(true)
 
+    expect(isRememberableThreadSpec({ kind: 'chat-landing', params: {} })).toBe(false)
+    expect(isRememberableThreadSpec({ kind: 'auto-quant-landing', params: {} })).toBe(false)
+    expect(isRememberableThreadSpec({ kind: 'auto-prediction-landing', params: {} })).toBe(false)
     expect(isRememberableThreadSpec({ kind: 'commander', params: {} })).toBe(false)
     expect(isRememberableThreadSpec({ kind: 'quick-start', params: {} })).toBe(false)
     expect(isRememberableThreadSpec({ kind: 'threads', params: {} } as unknown as ViewSpec)).toBe(false)
@@ -119,25 +117,8 @@ describe('isRememberableThreadSpec', () => {
   })
 })
 
-describe('ThreadsEntryPage', () => {
-  it('resumes lastSpec immediately when present', () => {
-    const saved: ViewSpec = {
-      kind: 'harness-surface',
-      params: { wsId: 'aq-1', capability: 'studio', source: 'auto-quant' },
-    }
-    useThreadsState.setState({ lastSpec: saved })
-
-    const { container } = render(
-      <WorkspacesContext.Provider value={makeContext({ hasLoaded: false })}>
-        <ThreadsEntryPage />
-      </WorkspacesContext.Provider>,
-    )
-
-    expect(openOrFocus).toHaveBeenCalledExactlyOnceWith(saved)
-    expect(container.innerHTML).toBe('')
-  })
-
-  it('shows a subtle loading skeleton while workspaces are loading and no lastSpec exists', () => {
+describe('ThreadsEntryPage (pure management view)', () => {
+  it('shows a loading skeleton while workspaces are loading', () => {
     render(
       <WorkspacesContext.Provider value={makeContext({ hasLoaded: false })}>
         <ThreadsEntryPage />
@@ -146,113 +127,108 @@ describe('ThreadsEntryPage', () => {
 
     expect(screen.getByRole('status', { name: 'Loading…' })).toBeTruthy()
     expect(openOrFocus).not.toHaveBeenCalled()
-    expect(screen.queryByTestId('chat-landing-fallback')).toBeNull()
   })
 
-  it('opens the running session over newer paused sessions and ignores commander/legacy/disabled beta workspaces', () => {
+  it('shows a clean management empty state pointing to Quick Start instead of a New chat composer', () => {
+    render(
+      <WorkspacesContext.Provider value={makeContext({ workspaces: [] })}>
+        <ThreadsEntryPage />
+      </WorkspacesContext.Provider>,
+    )
+
+    expect(screen.getByText('No threads yet')).toBeTruthy()
+    expect(screen.queryByText(/What should Alice work on/i)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Quick Start' }))
+    expect(setSidebar).toHaveBeenCalledWith('quick-start')
+    expect(openOrFocus).toHaveBeenCalledWith({ kind: 'quick-start', params: {} })
+  })
+
+  it('lists active threads (running first), excludes commander/legacy/disabled beta, and supports Open, Pause, and Archive', () => {
+    const pauseSession = vi.fn(async () => undefined)
+    const setSessionPresence = vi.fn(async () => undefined)
     const workspaces: Workspace[] = [
       makeWorkspace({
         id: 'commander-ws',
         template: 'commander',
-        sessions: [makeSession({ id: 'cmd-1', wsId: 'commander-ws', state: 'running', lastActiveAt: '2026-09-01T00:00:00.000Z' })],
+        sessions: [makeSession({ id: 'cmd-1', wsId: 'commander-ws', state: 'running', title: 'Commander internal' })],
       }),
       makeWorkspace({
         id: 'legacy-ws',
         template: 'workspace-manager',
-        sessions: [makeSession({ id: 'leg-1', wsId: 'legacy-ws', state: 'running', lastActiveAt: '2026-09-01T00:00:00.000Z' })],
+        sessions: [makeSession({ id: 'leg-1', wsId: 'legacy-ws', state: 'running', title: 'Legacy manager' })],
       }),
       makeWorkspace({
         id: 'pred-ws',
         template: 'auto-prediction',
-        sessions: [makeSession({ id: 'pred-1', wsId: 'pred-ws', state: 'running', lastActiveAt: '2026-09-01T00:00:00.000Z' })],
+        sessions: [makeSession({ id: 'pred-1', wsId: 'pred-ws', state: 'running', title: 'Beta prediction' })],
       }),
-      makeWorkspace({
-        id: 'chat-ws',
-        template: 'chat',
-        sessions: [makeSession({ id: 'chat-newer', wsId: 'chat-ws', state: 'paused', lastActiveAt: '2026-08-10T00:00:00.000Z' })],
-      }),
-      makeWorkspace({
-        id: 'aq-ws',
-        template: 'auto-quant-v2',
-        sessions: [makeSession({ id: 'aq-running', wsId: 'aq-ws', state: 'running', lastActiveAt: '2026-08-01T00:00:00.000Z' })],
-      }),
-    ]
-
-    render(
-      <WorkspacesContext.Provider value={makeContext({ workspaces })}>
-        <ThreadsEntryPage />
-      </WorkspacesContext.Provider>,
-    )
-
-    expect(openOrFocus).toHaveBeenCalledExactlyOnceWith({
-      kind: 'workspace',
-      params: { wsId: 'aq-ws', sessionId: 'aq-running', source: 'auto-quant' },
-    })
-  })
-
-  it('includes auto-prediction workspaces when Beta is enabled and picks newest running session', () => {
-    useBetaFeatures.setState({ autoPrediction: true })
-    const workspaces: Workspace[] = [
-      makeWorkspace({
-        id: 'chat-ws',
-        template: 'chat',
-        sessions: [makeSession({ id: 'chat-1', wsId: 'chat-ws', state: 'running', lastActiveAt: '2026-08-01T00:00:00.000Z' })],
-      }),
-      makeWorkspace({
-        id: 'pred-ws',
-        template: 'auto-prediction',
-        sessions: [makeSession({ id: 'pred-1', wsId: 'pred-ws', state: 'running', lastActiveAt: '2026-08-15T00:00:00.000Z' })],
-      }),
-    ]
-
-    render(
-      <WorkspacesContext.Provider value={makeContext({ workspaces })}>
-        <ThreadsEntryPage />
-      </WorkspacesContext.Provider>,
-    )
-
-    expect(openOrFocus).toHaveBeenCalledExactlyOnceWith({
-      kind: 'workspace',
-      params: { wsId: 'pred-ws', sessionId: 'pred-1', source: 'prediction' },
-    })
-  })
-
-  it('skips archived and paused sessions so clicking Threads never triggers surprise connection prompts', () => {
-    const workspaces: Workspace[] = [
       makeWorkspace({
         id: 'chat-ws',
         template: 'chat',
         sessions: [
-          makeSession({ id: 'archived-1', wsId: 'chat-ws', state: 'running', presence: 'archived', lastActiveAt: '2026-09-01T00:00:00.000Z' }),
-          makeSession({ id: 'paused-1', wsId: 'chat-ws', state: 'paused', lastActiveAt: '2026-08-01T00:00:00.000Z' }),
-          makeSession({ id: 'active-1', wsId: 'chat-ws', state: 'running', lastActiveAt: '2026-07-01T00:00:00.000Z' }),
+          makeSession({ id: 'chat-paused', wsId: 'chat-ws', state: 'paused', title: 'Paused Chat Thread', lastActiveAt: '2026-08-10T00:00:00.000Z' }),
+          makeSession({ id: 'chat-archived', wsId: 'chat-ws', state: 'paused', presence: 'archived', title: 'Archived Thread' }),
+        ],
+      }),
+      makeWorkspace({
+        id: 'aq-ws',
+        template: 'auto-quant-v2',
+        sessions: [
+          makeSession({ id: 'aq-running', wsId: 'aq-ws', state: 'running', title: 'Running Quant Thread', lastActiveAt: '2026-08-01T00:00:00.000Z' }),
         ],
       }),
     ]
 
-    expect(pickMostRecentThreadTarget(workspaces, false)).toEqual({
-      kind: 'workspace',
-      params: { wsId: 'chat-ws', sessionId: 'active-1', source: 'chat' },
-    })
+    const collected = collectManagedThreads(workspaces, false)
+    expect(collected.map((row) => row.session.id)).toEqual(['aq-running', 'chat-paused'])
 
-    const pausedOnly: Workspace[] = [
-      makeWorkspace({
-        id: 'chat-ws',
-        template: 'chat',
-        sessions: [makeSession({ id: 'paused-1', wsId: 'chat-ws', state: 'paused', lastActiveAt: '2026-08-01T00:00:00.000Z' })],
-      }),
-    ]
-    expect(pickMostRecentThreadTarget(pausedOnly, false)).toBeNull()
-  })
-
-  it('falls back to ChatLandingPage cleanly when zero eligible sessions exist', () => {
     render(
-      <WorkspacesContext.Provider value={makeContext({ workspaces: [makeWorkspace({ id: 'chat-empty', template: 'chat', sessions: [] })] })}>
+      <WorkspacesContext.Provider value={makeContext({ workspaces, pauseSession, setSessionPresence })}>
         <ThreadsEntryPage />
       </WorkspacesContext.Provider>,
     )
 
-    expect(openOrFocus).not.toHaveBeenCalled()
-    expect(screen.getByTestId('chat-landing-fallback')).toBeTruthy()
+    expect(screen.getByText('Running Quant Thread')).toBeTruthy()
+    expect(screen.getByText('Paused Chat Thread')).toBeTruthy()
+    expect(screen.queryByText('Commander internal')).toBeNull()
+    expect(screen.queryByText('Beta prediction')).toBeNull()
+    expect(screen.queryByText('Archived Thread')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pause: Running Quant Thread' }))
+    expect(pauseSession).toHaveBeenCalledWith('aq-ws', 'aq-running')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive: Paused Chat Thread' }))
+    expect(setSessionPresence).toHaveBeenCalledWith('chat-ws', 'resume-chat-paused', 'archived')
+
+    fireEvent.click(screen.getByText('Paused Chat Thread'))
+    expect(openOrFocus).toHaveBeenCalledWith({
+      kind: 'workspace',
+      params: { wsId: 'chat-ws', sessionId: 'chat-paused', source: 'chat' },
+    })
+  })
+
+  it('respects sidebar filter and searchQuery in the management view', () => {
+    const workspaces: Workspace[] = [
+      makeWorkspace({
+        id: 'chat-ws',
+        template: 'chat',
+        sessions: [makeSession({ id: 'c1', wsId: 'chat-ws', title: 'Macro note' })],
+      }),
+      makeWorkspace({
+        id: 'aq-ws',
+        template: 'auto-quant-v2',
+        sessions: [makeSession({ id: 'q1', wsId: 'aq-ws', title: 'Alpha backtest' })],
+      }),
+    ]
+
+    useThreadsState.setState({ filter: 'auto-quant', searchQuery: '' })
+    render(
+      <WorkspacesContext.Provider value={makeContext({ workspaces })}>
+        <ThreadsEntryPage />
+      </WorkspacesContext.Provider>,
+    )
+
+    expect(screen.getByText('Alpha backtest')).toBeTruthy()
+    expect(screen.queryByText('Macro note')).toBeNull()
   })
 })

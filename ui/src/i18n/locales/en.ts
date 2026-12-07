@@ -3919,6 +3919,16 @@ export const en = {
     clearSearch: 'Clear search',
     runningCount: '{{count}} running',
     noMatchingThreads: 'No threads match "{{query}}".',
+    managementSubtitle: 'Inspect, resume, pause, or archive workspace execution threads.',
+    emptyTitle: 'No threads yet',
+    emptyDescription: 'Threads appear here as Commander delegates work or when you launch a Harness from Quick Start.',
+    openQuickStart: 'Open Quick Start',
+    totalCount: '{{count}} threads',
+    statusRunning: 'Running',
+    statusPaused: 'Paused',
+    openThread: 'Open',
+    pauseThread: 'Pause',
+    archiveThread: 'Archive',
   },
 } as const
 

@@ -19,10 +19,10 @@ export const ACTIVITY_PAGE_IDS = [
 
 export type ActivityPageId = (typeof ACTIVITY_PAGE_IDS)[number]
 
-// Legacy execution-layer rail items now consolidated under `threads`.
-// Continue accepting them when present in saved layouts without re-inserting
-// them into fresh or normalized layouts that omit them.
-const RETIRED_DEFAULT_RAIL_PAGES = new Set<ActivityPageId>(['auto-quant', 'prediction'])
+// Legacy rail items now consolidated under `Quick Start` (`commander`) or `Threads`
+// (`auto-quant`, `prediction`). Continue accepting them when present in saved layouts
+// without re-inserting them into fresh or normalized layouts that omit them.
+const RETIRED_DEFAULT_RAIL_PAGES = new Set<ActivityPageId>(['commander', 'auto-quant', 'prediction'])
 
 // Continue accepting the retired Beta id in saved version-1 layouts.
 export const BUILTIN_GROUP_IDS = ['primary', 'beta', 'system'] as const
@@ -51,7 +51,7 @@ export function defaultUiLayout(): UiLayout {
   return {
     version: 1,
     groups: [
-      { id: 'primary', items: ['chat', 'commander', 'inbox', 'issue', 'tracked', 'market', 'office', 'portfolio', 'connectors', 'threads'] },
+      { id: 'primary', items: ['chat', 'inbox', 'issue', 'tracked', 'market', 'office', 'portfolio', 'connectors', 'threads'] },
       { id: 'system', items: ['workspaces', 'automation'] },
     ],
     hidden: [],
@@ -133,16 +133,7 @@ export function normalizeUiLayout(input: unknown): UiLayout {
     if (seen.has(page) || RETIRED_DEFAULT_RAIL_PAGES.has(page)) continue
     const targetId = defaultGroupIdForPage(page)
     const target = groups.find((group) => group.id === targetId) ?? groups[0]
-    if (page === 'commander' && target.id === 'primary') {
-      const chatIndex = target.items.indexOf('chat')
-      if (chatIndex >= 0) {
-        target.items.splice(chatIndex + 1, 0, 'commander')
-      } else {
-        target.items.push('commander')
-      }
-    } else {
-      target.items.push(page)
-    }
+    target.items.push(page)
     seen.add(page)
   }
 

@@ -6,15 +6,13 @@ export type ThreadsHarnessFilter = 'all' | 'chat' | 'auto-quant' | 'prediction'
 const REMEMBERABLE_THREAD_KINDS = new Set<string>([
   'workspace',
   'harness-surface',
-  'chat-landing',
-  'auto-quant-landing',
-  'auto-prediction-landing',
 ])
 
 /**
- * Whether a ViewSpec represents a real Threads conversation/studio/landing
+ * Whether a ViewSpec represents a real Threads conversation or studio
  * surface that clicking `Threads` should resume later. Excludes router/entry
- * specs (`threads`), `commander`, `quick-start`, and non-thread surfaces.
+ * specs (`threads`), new-chat landing composers, `commander`, `quick-start`,
+ * and non-thread surfaces.
  */
 export function isRememberableThreadSpec(spec: ViewSpec | null | undefined): spec is ViewSpec {
   return Boolean(spec && REMEMBERABLE_THREAD_KINDS.has(spec.kind))
