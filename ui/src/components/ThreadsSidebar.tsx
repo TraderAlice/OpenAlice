@@ -113,6 +113,7 @@ export function ThreadsSidebar({ onNavigate }: { onNavigate?: () => void } = {})
             <ChatWorkspaceSection
               mode={mode}
               placement="navigation"
+              allowNew={false}
               searchQuery={searchQuery}
               onNavigate={onNavigate}
             />

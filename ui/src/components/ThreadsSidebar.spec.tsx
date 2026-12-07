@@ -18,11 +18,13 @@ vi.mock('./workspace/ChatWorkspaceSection', () => ({
   ChatWorkspaceSection: ({
     mode,
     placement,
+    allowNew,
     searchQuery,
     onNavigate,
   }: {
     mode: string
     placement?: string
+    allowNew?: boolean
     searchQuery?: string
     onNavigate?: () => void
   }) => {
@@ -31,6 +33,7 @@ vi.mock('./workspace/ChatWorkspaceSection', () => ({
       <div
         data-testid={`threads-section-${mode}`}
         data-placement={placement}
+        data-allow-new={String(allowNew)}
         data-search-query={searchQuery ?? ''}
       >
         <button type="button" onClick={() => onNavigate?.()}>
@@ -65,7 +68,9 @@ describe('ThreadsSidebar', () => {
     expect(within(group).queryByRole('button', { name: 'Auto Prediction' })).toBeNull()
 
     expect(screen.getByTestId('threads-section-chat').getAttribute('data-placement')).toBe('navigation')
+    expect(screen.getByTestId('threads-section-chat').getAttribute('data-allow-new')).toBe('false')
     expect(screen.getByTestId('threads-section-auto-quant').getAttribute('data-placement')).toBe('navigation')
+    expect(screen.getByTestId('threads-section-auto-quant').getAttribute('data-allow-new')).toBe('false')
     expect(screen.queryByTestId('threads-section-prediction')).toBeNull()
   })
 

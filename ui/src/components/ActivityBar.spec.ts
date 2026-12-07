@@ -61,6 +61,8 @@ describe('ActivityBar navigation hierarchy', () => {
     expect(editable).not.toContain('automation')
     expect(pages).not.toContain('connectors')
     expect(editable).not.toContain('connectors')
+    expect(pages).not.toContain('commander')
+    expect(editable).not.toContain('commander')
     expect(pages).not.toContain('auto-quant')
     expect(pages).not.toContain('prediction')
     expect(editable).not.toContain('auto-quant')
