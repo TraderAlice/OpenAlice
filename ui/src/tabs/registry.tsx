@@ -620,6 +620,11 @@ const VIEWS = {
   'file-viewer': fileViewerModule,
 } as const satisfies { [K in ViewKind]: ViewModule<K> }
 
+/** Runtime guard for persisted tabs from newer/reverted builds. */
+export function hasView(kind: string): kind is ViewKind {
+  return Object.hasOwn(VIEWS, kind)
+}
+
 /** Untyped lookup — narrow at the call site by inspecting `spec.kind`. */
 export function getView<K extends ViewKind>(kind: K): ViewModule<K> {
   return VIEWS[kind] as unknown as ViewModule<K>
@@ -627,6 +632,7 @@ export function getView<K extends ViewKind>(kind: K): ViewModule<K> {
 
 /** Resolve shared product chrome without leaking per-kind generic narrowing to TabHost. */
 export function getViewShell(spec: ViewSpec): ViewShell | null {
+  if (!hasView(spec.kind)) return null
   const shell = (getView(spec.kind) as unknown as {
     shell?: ViewShell | ((candidate: ViewSpec) => ViewShell | null)
   }).shell

@@ -558,6 +558,7 @@ function UrlSync() {
   useEffect(() => {
     if (!focusedSpec) return
     const view = getView(focusedSpec.kind)
+    if (!view) return
     const target = view.toUrl(focusedSpec as never)
     const current = window.location.pathname + window.location.search + window.location.hash
     if (current === target) return
