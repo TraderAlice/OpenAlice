@@ -18,16 +18,20 @@ export interface BetaFeatures {
   office: boolean
   /** Show Auto Prediction in the Activity Bar and Quick Start. `/prediction` still adopts if opened. */
   autoPrediction: boolean
+  /** Show Commander in the Activity Bar. `/commander` still adopts if opened. */
+  commander: boolean
 }
 
 interface BetaFeaturesStore extends BetaFeatures {
   setOffice: (office: boolean) => void
   setAutoPrediction: (autoPrediction: boolean) => void
+  setCommander: (commander: boolean) => void
 }
 
 export const DEFAULT_BETA_FEATURES: BetaFeatures = {
   office: false,
   autoPrediction: false,
+  commander: false,
 }
 
 export function normalizeBetaFeatures(persisted: unknown): BetaFeatures {
@@ -37,6 +41,7 @@ export function normalizeBetaFeatures(persisted: unknown): BetaFeatures {
   return {
     office: stored.office === true,
     autoPrediction: stored.autoPrediction === true,
+    commander: stored.commander === true,
   }
 }
 
@@ -46,6 +51,7 @@ export const useBetaFeatures = create<BetaFeaturesStore>()(
       ...DEFAULT_BETA_FEATURES,
       setOffice: (office) => set({ office }),
       setAutoPrediction: (autoPrediction) => set({ autoPrediction }),
+      setCommander: (commander) => set({ commander }),
     }),
     {
       name: BETA_FEATURES_STORAGE_KEY,

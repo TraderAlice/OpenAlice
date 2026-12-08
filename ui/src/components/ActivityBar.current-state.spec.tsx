@@ -3,6 +3,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { DEFAULT_BETA_FEATURES, useBetaFeatures } from '../live/beta-features'
 import { ActivityBar } from './ActivityBar'
 
 const mocks = vi.hoisted(() => ({
@@ -182,14 +183,20 @@ describe('ActivityBar current destination', () => {
     expect(screen.getByTestId('activity-bar').getAttribute('data-rail-layout')).toBe('compact')
   })
 
-  it('marks Commander active and opens /commander when clicked', () => {
+  it('hides Commander by default and marks it active when its Beta switch is enabled', () => {
+    useBetaFeatures.setState(DEFAULT_BETA_FEATURES)
+    const { rerender } = render(<ActivityBar open onClose={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'Commander' })).toBeNull()
+
+    useBetaFeatures.setState({ ...DEFAULT_BETA_FEATURES, commander: true })
     mocks.selectedSidebar = 'commander'
     mocks.focusedKind = 'commander'
-    render(<ActivityBar open onClose={vi.fn()} />)
+    rerender(<ActivityBar open onClose={vi.fn()} />)
     const button = screen.getByRole('button', { name: 'Commander' })
     expect(button.getAttribute('aria-current')).toBe('page')
     button.click()
     expect(mocks.setSidebar).toHaveBeenCalledWith('commander')
     expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'commander', params: {} })
+    useBetaFeatures.setState(DEFAULT_BETA_FEATURES)
   })
 })

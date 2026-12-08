@@ -1317,6 +1317,8 @@ export const zhHant: Resources = {
       officeDescription: '在活動列顯示辦公室入口。樓層畫面仍是半成品，之後可能改。',
       autoPrediction: 'Auto Prediction',
       autoPredictionDescription: '在活動列與快速開始中顯示 Auto Prediction。此工作區仍在探索階段，之後可能會調整。',
+      commander: 'Commander',
+      commanderDescription: '在活動列中顯示 Commander。此全域控制面仍在探索階段，之後可能會調整。',
     },
     agentRuntimes: {
       title: 'Agent 執行環境',

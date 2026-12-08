@@ -1310,6 +1310,8 @@ export const ja: Resources = {
       officeDescription: 'アクティビティバーにオフィスを表示します。フロアはまだ試作で、今後変わる可能性があります。',
       autoPrediction: 'Auto Prediction',
       autoPredictionDescription: 'アクティビティバーとクイックスタートに Auto Prediction を表示します。このワークスペースはまだ実験段階で、今後変わる可能性があります。',
+      commander: 'Commander',
+      commanderDescription: 'アクティビティバーに Commander を表示します。このグローバルコントロールプレーンはまだ実験段階で、今後変わる可能性があります。',
     },
     agentRuntimes: {
       title: 'Agent ランタイム',

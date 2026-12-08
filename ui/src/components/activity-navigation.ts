@@ -66,12 +66,13 @@ export interface EditorNavGroup {
 
 export function filterNavSections(
   sections: readonly NavSection[],
-  flags: { office: boolean; autoPrediction?: boolean },
+  flags: { office: boolean; autoPrediction?: boolean; commander?: boolean },
 ): NavSection[] {
   return sections.flatMap((section) => {
     const items = section.items.filter((item) => {
       if (item.page === 'office' && !flags.office) return false
       if (item.page === 'prediction' && !flags.autoPrediction) return false
+      if (item.page === 'commander' && !flags.commander) return false
       return true
     })
     return items.length === 0 ? [] : [{ ...section, items }]
@@ -139,7 +140,7 @@ function pageAllowedForProduct(page: Page, product?: string | null): boolean {
 export function joinNavLayout(
   catalog: readonly NavSection[],
   layout: UiLayout,
-  flags: { product?: string | null; office: boolean; autoPrediction?: boolean },
+  flags: { product?: string | null; office: boolean; autoPrediction?: boolean; commander?: boolean },
 ): NavSection[] {
   const catalogIndex = catalogByPage(catalog)
   const normalized = normalizeUiLayout(layout)
@@ -151,6 +152,7 @@ export function joinNavLayout(
       if (!pageAllowedForProduct(page, flags.product)) return []
       if (page === 'office' && !flags.office) return []
       if (page === 'prediction' && !flags.autoPrediction) return []
+      if (page === 'commander' && !flags.commander) return []
       const leaf = catalogIndex.get(page)
       return leaf ? [leaf] : []
     })

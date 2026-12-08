@@ -53,4 +53,17 @@ describe('BetaSettingsPage', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     expect(useBetaFeatures.getState().autoPrediction).toBe(true)
   })
+
+  it('keeps Commander off until the switch is turned on', () => {
+    render(<BetaSettingsPage />)
+
+    const toggle = screen.getByRole('switch', { name: 'Commander' })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(useBetaFeatures.getState().commander).toBe(false)
+
+    fireEvent.click(toggle)
+
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    expect(useBetaFeatures.getState().commander).toBe(true)
+  })
 })

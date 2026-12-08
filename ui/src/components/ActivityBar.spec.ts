@@ -78,17 +78,19 @@ describe('ActivityBar navigation hierarchy', () => {
     expect(nano.flatMap((section) => section.items.map((item) => item.page))).not.toContain('market')
   })
 
-  it('hides Office and Auto Prediction unless their beta flags are on', () => {
-    const hidden = filterNavSections(NAV_SECTIONS, { office: false, autoPrediction: false })
-    const shown = filterNavSections(NAV_SECTIONS, { office: true, autoPrediction: true })
+  it('hides Office, Auto Prediction, and Commander unless their beta flags are on', () => {
+    const hidden = filterNavSections(NAV_SECTIONS, { office: false, autoPrediction: false, commander: false })
+    const shown = filterNavSections(NAV_SECTIONS, { office: true, autoPrediction: true, commander: true })
     const hiddenPrimary = hidden.find((section) => section.id === 'primary')
     const shownPrimary = shown.find((section) => section.id === 'primary')
 
     expect(hiddenPrimary?.items.map((item) => item.page)).not.toContain('office')
     expect(hiddenPrimary?.items.map((item) => item.page)).not.toContain('prediction')
+    expect(hiddenPrimary?.items.map((item) => item.page)).not.toContain('commander')
     expect(hiddenPrimary?.items.length).toBeGreaterThan(0)
     expect(shownPrimary?.items.map((item) => item.page)).toContain('office')
     expect(shownPrimary?.items.map((item) => item.page)).toContain('prediction')
+    expect(shownPrimary?.items.map((item) => item.page)).toContain('commander')
     expect(shownPrimary?.items[0]?.page).toBe('chat')
   })
 

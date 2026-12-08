@@ -11,6 +11,8 @@ export function BetaSettingsPage() {
   const setOffice = useBetaFeatures((state) => state.setOffice)
   const autoPrediction = useBetaFeatures((state) => state.autoPrediction)
   const setAutoPrediction = useBetaFeatures((state) => state.setAutoPrediction)
+  const commander = useBetaFeatures((state) => state.commander)
+  const setCommander = useBetaFeatures((state) => state.setCommander)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -42,6 +44,20 @@ export function BetaSettingsPage() {
                 checked={autoPrediction}
                 ariaLabel={t('settings.beta.autoPrediction')}
                 onChange={setAutoPrediction}
+              />
+            </div>
+          </ConfigSection>
+          <ConfigSection
+            title={t('settings.beta.commander')}
+            description={t('settings.beta.commanderDescription')}
+          >
+            <div className="flex min-h-12 items-center justify-between gap-4">
+              <span className="text-[13px] font-medium text-foreground">{t('settings.beta.commander')}</span>
+              <Toggle
+                size="sm"
+                checked={commander}
+                ariaLabel={t('settings.beta.commander')}
+                onChange={setCommander}
               />
             </div>
           </ConfigSection>

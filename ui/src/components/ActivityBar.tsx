@@ -108,16 +108,18 @@ export function ActivityBar({
   const { project } = useAliceProject()
   const officeNav = useBetaFeatures((s) => s.office)
   const autoPredictionNav = useBetaFeatures((s) => s.autoPrediction)
+  const commanderNav = useBetaFeatures((s) => s.commander)
   const { layout } = useUiLayout()
   const navSections = useMemo(
     () => joinNavLayout(NAV_SECTIONS, layout, {
       product: project?.product,
       office: officeNav,
       autoPrediction: autoPredictionNav,
+      commander: commanderNav,
     })
       .map(section => ({ ...section, items: section.items.filter(item => item.page !== 'auto-quant' && item.page !== 'prediction') }))
       .filter(section => section.items.length > 0),
-    [layout, officeNav, autoPredictionNav, project?.product],
+    [layout, officeNav, autoPredictionNav, commanderNav, project?.product],
   )
   const selectedSidebar = useWorkspace((state) => state.selectedSidebar)
   const focusedKind = useWorkspace((state) => getFocusedTab(state)?.spec.kind)
