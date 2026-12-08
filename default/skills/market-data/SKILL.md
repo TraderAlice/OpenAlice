@@ -55,3 +55,28 @@ not silently switch feeds. There is no need to generate or attach a chart file.
 
 For broker quotes, contracts, positions or orders, use `alice-uta` instead.
 A market reference only displays data; it does not place a trade.
+
+## Custom K-line scrapers (`alice datafeed`)
+
+When an asset has no built-in bar source, needs fresher/alternative K-lines, or
+an existing custom scraper broke upstream, author or repair a Workspace-local
+TypeScript (`.ts`) or Python (`.py`) scraper and bind it to the asset. Read
+`references/custom-datafeed.md` for the exact Stdio JSON v1 protocol and
+minimal TS/Python templates.
+
+Standard 4-step workflow inside the owning Workspace:
+
+```bash
+# 1. Write or edit e.g. datafeeds/<name>.ts (or .py) in THIS Workspace
+# 2. Validate against the deterministic contract verifier
+alice datafeed verify --entry datafeeds/<name>.ts --symbol <nativeSymbol> --resolution 1D
+# 3. Explicitly register this Workspace's script into the Project DatafeedRegistry
+alice datafeed register --id <sourceId> --entry datafeeds/<name>.ts
+# 4. Bind the asset page so Market UI and bar queries use it by default
+alice datafeed bind --asset-class equity --symbol <uiSymbol> --source <sourceId> --native-symbol <nativeSymbol>
+```
+
+Inspect active custom sources and health diagnostics anytime with
+`alice datafeed list`. Edits to an already-registered script take effect
+immediately on the next fetch (no server restart needed); run
+`alice datafeed verify` after every repair to confirm bars pass all contract checks.

@@ -44,6 +44,7 @@ import type {
   TemplateUpgradeResult,
 } from '../workspaces/template-upgrade.js'
 import type { OrchestrationManager } from '../workspaces/orchestration/index.js'
+import type { ScriptDatafeedManager } from '../domain/market-data/datafeed/script-manager.js'
 
 export type WorkspaceConversationTarget =
   | { kind: 'resume'; resumeId: string }
@@ -353,6 +354,8 @@ export interface WorkspaceToolContext {
       readonly clearEffort?: boolean
     }): Promise<Record<string, unknown>>
   }
+  /** Project-scoped custom Workspace Datafeed script manager (alice datafeed CLI). */
+  scriptDatafeedManager?: ScriptDatafeedManager
 }
 
 // ==================== Factory shape ====================

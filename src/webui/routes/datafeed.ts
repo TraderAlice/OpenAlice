@@ -20,6 +20,7 @@ import {
   toUdfHistoryResponse,
   toUdfSymbolInfo,
   type PeriodParams,
+  type ScriptRuntimeKind,
 } from '../../domain/market-data/datafeed/index.js'
 
 const VALID_ASSET_CLASSES = new Set<AssetClass>(['equity', 'crypto', 'currency', 'commodity'])
@@ -30,7 +31,7 @@ function parseAssetClassHint(raw: string | undefined): AssetClass | undefined {
   return VALID_ASSET_CLASSES.has(trimmed) ? trimmed : undefined
 }
 
-export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry'>): Hono {
+export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry' | 'scriptDatafeedManager'>): Hono {
   const app = new Hono()
 
   // GET /api/datafeed/config → TradingView DatafeedConfiguration
@@ -47,7 +48,22 @@ export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry'
   // GET /api/datafeed/sources → OpenAlice active Datafeed inventory
   app.get('/sources', async (c) => {
     const sources = await ctx.datafeedRegistry.listSources()
-    return c.json({ sources, count: sources.length })
+    const customById = new Map(
+      (ctx.scriptDatafeedManager?.getInventory().sources ?? []).map((item) => [item.source.id, item]),
+    )
+    const enriched = sources.map((src) => {
+      const custom = customById.get(src.id)
+      if (!custom) return src
+      return {
+        ...src,
+        workspaceId: custom.source.workspaceId,
+        ...(custom.workspaceTag ? { workspaceTag: custom.workspaceTag } : {}),
+        entry: custom.source.entry,
+        workspaceMissing: custom.workspaceMissing,
+        health: custom.health,
+      }
+    })
+    return c.json({ sources: enriched, count: enriched.length })
   })
 
   // GET /api/datafeed/search?query=&type=&exchange=&limit=
@@ -146,6 +162,171 @@ export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry'
     if (symbols.length === 0) return c.json({ s: 'error', errmsg: 'symbols parameter is required' }, 400)
     const d = await ctx.datafeedRegistry.getQuotes(symbols)
     return c.json({ s: 'ok', d })
+  })
+
+  // ==================== Custom Workspace Script Datafeed Management ====================
+
+  const requireManager = () => {
+    if (!ctx.scriptDatafeedManager) {
+      throw new Error('Custom script datafeed manager is unavailable')
+    }
+    return ctx.scriptDatafeedManager
+  }
+
+  // GET /api/datafeed/custom → registered Workspace scripts (with health) + asset bindings
+  app.get('/custom', (c) => {
+    if (!ctx.scriptDatafeedManager) return c.json({ sources: [], bindings: [] })
+    return c.json(ctx.scriptDatafeedManager.getInventory())
+  })
+
+  // GET /api/datafeed/bindings/resolve?assetClass=&symbol=
+  app.get('/bindings/resolve', (c) => {
+    const assetClass = parseAssetClassHint(c.req.query('assetClass'))
+    const symbol = (c.req.query('symbol') ?? '').trim()
+    if (!assetClass || !symbol) {
+      return c.json({ error: 'assetClass and symbol parameters are required' }, 400)
+    }
+    const resolved = ctx.scriptDatafeedManager?.resolveBinding(assetClass, symbol) ?? null
+    return c.json({ binding: resolved })
+  })
+
+  // POST /api/datafeed/custom/verify → run contract verifier against a Workspace script
+  app.post('/custom/verify', async (c) => {
+    try {
+      const manager = requireManager()
+      const body = await c.req.json<{
+        workspaceId?: string
+        entry?: string
+        symbol?: string
+        resolution?: string
+        from?: number
+        to?: number
+        countBack?: number
+        runtime?: ScriptRuntimeKind
+        timeoutMs?: number
+        allowEmpty?: boolean
+        checkQuotes?: boolean
+        checkDepth?: boolean
+      }>()
+      if (!body.workspaceId?.trim() || !body.entry?.trim() || !body.symbol?.trim()) {
+        return c.json({ error: 'workspaceId, entry, and symbol are required' }, 400)
+      }
+      const report = await manager.verifyScript(body.workspaceId.trim(), {
+        entry: body.entry.trim(),
+        symbol: body.symbol.trim(),
+        ...(body.resolution ? { resolution: body.resolution } : {}),
+        ...(body.from !== undefined ? { from: body.from } : {}),
+        ...(body.to !== undefined ? { to: body.to } : {}),
+        ...(body.countBack !== undefined ? { countBack: body.countBack } : {}),
+        ...(body.runtime ? { runtime: body.runtime } : {}),
+        ...(body.timeoutMs !== undefined ? { timeoutMs: body.timeoutMs } : {}),
+        ...(body.allowEmpty ? { allowEmpty: true } : {}),
+        ...(body.checkQuotes ? { checkQuotes: true } : {}),
+        ...(body.checkDepth ? { checkDepth: true } : {}),
+      })
+      return c.json({ ok: report.passed, report })
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400)
+    }
+  })
+
+  // POST /api/datafeed/custom/sources → register or update a custom Workspace script source
+  app.post('/custom/sources', async (c) => {
+    try {
+      const manager = requireManager()
+      const body = await c.req.json<{
+        id?: string
+        workspaceId?: string
+        entry?: string
+        displayName?: string
+        runtime?: ScriptRuntimeKind
+        timeoutMs?: number
+        override?: boolean
+        enabled?: boolean
+      }>()
+      if (!body.id?.trim() || !body.workspaceId?.trim() || !body.entry?.trim()) {
+        return c.json({ error: 'id, workspaceId, and entry are required' }, 400)
+      }
+      const source = await manager.registerSource({
+        id: body.id.trim(),
+        workspaceId: body.workspaceId.trim(),
+        entry: body.entry.trim(),
+        ...(body.displayName ? { displayName: body.displayName } : {}),
+        ...(body.runtime ? { runtime: body.runtime } : {}),
+        ...(body.timeoutMs !== undefined ? { timeoutMs: body.timeoutMs } : {}),
+        ...(body.override !== undefined ? { override: body.override } : {}),
+        ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
+      })
+      return c.json({ ok: true, source })
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400)
+    }
+  })
+
+  // DELETE /api/datafeed/custom/sources/:id?removeBindings=true
+  app.delete('/custom/sources/:id', async (c) => {
+    try {
+      const manager = requireManager()
+      const id = c.req.param('id')
+      const removeBindings = c.req.query('removeBindings') === 'true' || c.req.query('removeBindings') === '1'
+      const result = await manager.unregisterSource(id, { removeBindings })
+      return c.json({ ok: true, id, ...result })
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400)
+    }
+  })
+
+  // POST /api/datafeed/custom/reload → reload store from disk & refresh DatafeedRegistry
+  app.post('/custom/reload', async (c) => {
+    try {
+      const manager = requireManager()
+      const summary = await manager.reload()
+      return c.json({ ok: true, ...summary })
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500)
+    }
+  })
+
+  // PUT /api/datafeed/bindings → bind an asset to a sourceId + nativeSymbol
+  app.put('/bindings', async (c) => {
+    try {
+      const manager = requireManager()
+      const body = await c.req.json<{
+        assetClass?: string
+        symbol?: string
+        sourceId?: string
+        nativeSymbol?: string
+      }>()
+      const assetClass = parseAssetClassHint(body.assetClass)
+      if (!assetClass || !body.symbol?.trim() || !body.sourceId?.trim()) {
+        return c.json({ error: 'assetClass, symbol, and sourceId are required' }, 400)
+      }
+      const binding = await manager.bindAsset({
+        assetClass,
+        symbol: body.symbol.trim(),
+        sourceId: body.sourceId.trim(),
+        ...(body.nativeSymbol?.trim() ? { nativeSymbol: body.nativeSymbol.trim() } : {}),
+      })
+      return c.json({ ok: true, binding, barId: `${binding.sourceId}|${binding.nativeSymbol}` })
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400)
+    }
+  })
+
+  // DELETE /api/datafeed/bindings?assetClass=&symbol=
+  app.delete('/bindings', async (c) => {
+    try {
+      const manager = requireManager()
+      const assetClass = parseAssetClassHint(c.req.query('assetClass'))
+      const symbol = (c.req.query('symbol') ?? '').trim()
+      if (!assetClass || !symbol) {
+        return c.json({ error: 'assetClass and symbol parameters are required' }, 400)
+      }
+      const removed = await manager.unbindAsset(assetClass, symbol)
+      return c.json({ ok: true, assetClass, symbol, removed })
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400)
+    }
   })
 
   return app

@@ -197,9 +197,16 @@ export function createBarService(deps: BarServiceDeps): BarService {
 
       let targetBarId: string
       let assetClassHint = ref.assetClass
+      let resolvedViaBinding = false
       if ('symbol' in ref) {
-        const provider = deps.vendorProviders[ref.assetClass]
-        targetBarId = formatBarId(provider, ref.symbol)
+        const bound = deps.resolveBinding?.(ref.assetClass, ref.symbol) ?? null
+        if (bound) {
+          targetBarId = formatBarId(bound.sourceId, bound.nativeSymbol)
+          resolvedViaBinding = true
+        } else {
+          const provider = deps.vendorProviders[ref.assetClass]
+          targetBarId = formatBarId(provider, ref.symbol)
+        }
       } else {
         const parsed = parseBarId(ref.barId)
         if (!parsed) throw new Error(`Invalid barId "${ref.barId}" (expected "sourceId|nativeSymbol")`)
@@ -250,6 +257,7 @@ export function createBarService(deps: BarServiceDeps): BarService {
           barId: symbolInfo.full_name,
           ...(symbolInfo.sourceKind !== 'uta' ? { provider: symbolInfo.sourceId } : {}),
           ...(cap ? { barCapability: cap } : {}),
+          ...(resolvedViaBinding ? { bound: true } : {}),
           ...computeFreshness(
             filtered[filtered.length - 1]?.date ?? '',
             opts,
