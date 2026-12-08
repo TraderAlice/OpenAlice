@@ -54,12 +54,6 @@ it.each(['/', '/quick-start'])('adopts %s as the independent Quick Start entry',
   expect(mocks.setSidebar).toHaveBeenCalledWith('quick-start')
 })
 
-it('adopts /threads as the unified Threads entry', async () => {
-  render(<MemoryRouter initialEntries={['/threads']}><UrlAdopter /></MemoryRouter>)
-  await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'threads', params: {} }))
-  expect(mocks.setSidebar).toHaveBeenCalledWith('threads')
-})
-
 it('preserves the Chat Harness landing route', async () => {
   render(<MemoryRouter initialEntries={['/chat']}><UrlAdopter /></MemoryRouter>)
   await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'chat-landing', params: {} }))
@@ -189,23 +183,20 @@ describe('UrlAdopter Auto Prediction', () => {
   })
 })
 
-describe('UrlAdopter Settings visibility retirement', () => {
-  it.each(['/settings/harness', '/settings/visibility'])(
-    'redirects retired %s path to /threads',
-    async (path) => {
-      render(
-        <MemoryRouter initialEntries={[path]}>
-          <UrlAdopter />
-        </MemoryRouter>,
-      )
+describe('UrlAdopter Settings visibility', () => {
+  it('redirects the former Harness path to visibility settings', async () => {
+    render(
+      <MemoryRouter initialEntries={['/settings/harness']}>
+        <UrlAdopter />
+      </MemoryRouter>,
+    )
 
-      await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({
-        kind: 'threads',
-        params: {},
-      }))
-      expect(mocks.setSidebar).toHaveBeenCalledWith('threads')
-    },
-  )
+    await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({
+      kind: 'settings',
+      params: { category: 'visibility' },
+    }))
+    expect(mocks.setSidebar).toHaveBeenCalledWith('settings')
+  })
 })
 
 describe('UrlAdopter Settings Agent runtimes', () => {

@@ -106,7 +106,7 @@ describe('harness session titles', () => {
 })
 
 describe('joinWorkspaceHarnessSessions', () => {
-  it('includes Issue-attached Sessions by default and supports explicit opt-out', () => {
+  it('keeps Issue-attached Sessions off the shared roster unless explicitly enabled', () => {
     const issueOwner = session({ resumeId: 'resume-issue-owner' })
     const directory = {
       workspace: { id: 'ws-1', tag: 'chat-aug1' },
@@ -121,11 +121,10 @@ describe('joinWorkspaceHarnessSessions', () => {
       })],
     }
 
-    expect(joinWorkspaceHarnessSessions(workspace([issueOwner]), directory).map((row) => row.resumeId))
-      .toEqual(['resume-issue-owner'])
+    expect(joinWorkspaceHarnessSessions(workspace([issueOwner]), directory)).toEqual([])
     expect(joinWorkspaceHarnessSessions(workspace([issueOwner]), directory, {
-      includeIssueAttachedSessions: false,
-    })).toEqual([])
+      includeIssueAttachedSessions: true,
+    }).map((row) => row.resumeId)).toEqual(['resume-issue-owner'])
   })
 
   it('uses the persistent Session roster until Directory arrives', () => {
@@ -310,7 +309,7 @@ describe('joinWorkspaceHarnessSessions', () => {
       },
     }))).toBe(false)
 
-    const directory = {
+    const rows = joinWorkspaceHarnessSessions(workspace([session(), bornHeadless, openedLater]), {
       workspace: { id: 'ws-1', tag: 'chat-aug1' },
       sessions: [
         entry({ resumeId: 'resume-interactive' }),
@@ -324,17 +323,8 @@ describe('joinWorkspaceHarnessSessions', () => {
           },
         }),
       ],
-    }
-    const defaultRows = joinWorkspaceHarnessSessions(workspace([session(), bornHeadless, openedLater]), directory)
-    expect(defaultRows.map((row) => row.resumeId)).toEqual([
-      'resume-opened',
-      'resume-headless-only',
-      'resume-interactive',
-    ])
-    const filteredRows = joinWorkspaceHarnessSessions(workspace([session(), bornHeadless, openedLater]), directory, {
-      includeHeadlessBornSessions: false,
     })
-    expect(filteredRows.map((row) => row.resumeId)).toEqual([
+    expect(rows.map((row) => row.resumeId)).toEqual([
       'resume-opened',
       'resume-interactive',
     ])

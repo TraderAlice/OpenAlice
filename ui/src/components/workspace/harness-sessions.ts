@@ -119,33 +119,11 @@ export function isHeadlessBornWithoutInteractive(
   return Boolean(session.sourceRunId)
 }
 
-export type ThreadSourceCategory = 'interactive' | 'delegated' | 'issue'
-
-export function classifyThreadSource(row: Pick<HarnessSession, 'sourceKind' | 'session' | 'directory'>): ThreadSourceCategory {
-  if (
-    row.directory?.issueAttached
-    || row.sourceKind === 'issue'
-    || row.directory?.createdBy?.kind === 'issue'
-  ) {
-    return 'issue'
-  }
-  if (
-    row.sourceKind === 'headless'
-    || row.sourceKind === 'conversation'
-    || row.directory?.createdBy?.kind === 'headless'
-    || row.directory?.createdBy?.kind === 'conversation'
-    || isHeadlessBornWithoutInteractive(row.session, row.directory)
-  ) {
-    return 'delegated'
-  }
-  return 'interactive'
-}
-
 export interface HarnessSessionJoinOptions {
   readonly presence?: SessionPresence
-  /** Defaults to true under the unified Threads management model; callers may explicitly pass false. */
+  /** When false (Ask Alice / Auto Quant default), hide headless-born never-TUI rows. */
   readonly includeHeadlessBornSessions?: boolean
-  /** Defaults to true under the unified Threads management model; callers may explicitly pass false. */
+  /** When false (shared Harness default), keep current Issue owners/workers on Issue surfaces. */
   readonly includeIssueAttachedSessions?: boolean
 }
 
@@ -175,8 +153,8 @@ export function joinWorkspaceHarnessSessions(
   opts: HarnessSessionJoinOptions = {},
 ): HarnessSession[] {
   const wanted = opts.presence ?? 'active'
-  const includeHeadlessBorn = opts.includeHeadlessBornSessions !== false
-  const includeIssueAttached = opts.includeIssueAttachedSessions !== false
+  const includeHeadlessBorn = opts.includeHeadlessBornSessions === true
+  const includeIssueAttached = opts.includeIssueAttachedSessions === true
   if (!directory) {
     if (wanted !== 'active') return []
     return orderHarnessSessions(

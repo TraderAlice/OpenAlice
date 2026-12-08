@@ -20,29 +20,18 @@ describe('ui-layout document', () => {
     // Persisted layout validation stays compatible; the navigation catalog
     // decides which accepted ids can actually appear or be configured.
     expect(new Set(catalogPages)).toEqual(new Set(ACTIVITY_PAGE_IDS.filter(page => page !== 'workspaces' && page !== 'automation' && page !== 'connectors')))
-    const defaults = defaultUiLayout()
-    const primaryItems = defaults.groups.find((group) => group.id === 'primary')?.items ?? []
-    expect(primaryItems.at(-1)).toBe('threads')
-    expect(primaryItems.indexOf('threads')).toBeGreaterThan(primaryItems.indexOf('portfolio'))
-    expect(primaryItems).not.toContain('auto-quant')
-    expect(primaryItems).not.toContain('prediction')
-    expect(defaults.hidden).toEqual([])
-    expect(defaults.hidden).not.toContain(PINNED_ACTIVITY_PAGE)
+    expect(defaultUiLayout().hidden).toEqual([])
+    expect(defaultUiLayout().hidden).not.toContain(PINNED_ACTIVITY_PAGE)
   })
 
-  it('keeps Chat visible, drops retired Settings and Dev state, and restores missing default pages', () => {
+  it('keeps Chat visible, drops retired Settings and Dev state, and restores missing catalog pages', () => {
     const layout = normalizeUiLayout({
       version: 1,
       groups: [{ id: 'primary', items: ['chat'] }],
       hidden: ['settings', 'dev'],
     })
     expect(layout.hidden).toEqual([])
-    const defaultPages = defaultUiLayout().groups.flatMap((group) => group.items)
-    const items = layout.groups.flatMap((group) => group.items)
-    expect(items).toEqual(expect.arrayContaining(defaultPages))
-    expect(items).toContain('threads')
-    expect(items).not.toContain('auto-quant')
-    expect(items).not.toContain('prediction')
+    expect(layout.groups.flatMap((group) => group.items)).toEqual(expect.arrayContaining([...ACTIVITY_PAGE_IDS]))
   })
 
   it('moves pages and groups, and returns custom-group items to primary on delete', () => {
@@ -106,7 +95,7 @@ describe('ui-layout document', () => {
     expect(layout.groups.map(group => group.id)).toEqual(['custom:desk', 'primary', 'system'])
     expect(layout.groups[0]).toEqual(saved.groups[1])
     expect(layout.groups[1].items).toEqual([
-      'market', 'chat', 'inbox', 'issue', 'auto-quant', 'tracked', 'connectors', 'prediction', 'threads',
+      'market', 'chat', 'commander', 'inbox', 'issue', 'auto-quant', 'tracked', 'connectors', 'prediction',
     ])
     expect(layout.hidden).toEqual(['prediction'])
     expect(normalizeUiLayout(layout)).toEqual(layout)
@@ -115,7 +104,7 @@ describe('ui-layout document', () => {
     expect(reordered.groups[1].items.slice(0, 3)).toEqual(['market', 'prediction', 'chat'])
   })
 
-  it('does not re-insert retired commander into existing saved layouts that omit it', () => {
+  it('splices unseen commander immediately after chat inside primary for existing saved layouts', () => {
     const saved = {
       version: 1,
       groups: [
@@ -126,8 +115,21 @@ describe('ui-layout document', () => {
     }
     const layout = normalizeUiLayout(saved)
     const primary = layout.groups.find((group) => group.id === 'primary')
-    expect(primary?.items).not.toContain('commander')
-    expect(primary?.items.slice(0, 2)).toEqual(['chat', 'inbox'])
-    expect(primary?.items.at(-1)).toBe('threads')
+    expect(primary?.items.slice(0, 3)).toEqual(['chat', 'commander', 'inbox'])
+  })
+
+  it('appends unseen commander to primary when chat lives in a custom group', () => {
+    const saved = {
+      version: 1,
+      groups: [
+        { id: 'custom:pinned', label: 'Pinned', items: ['chat'] },
+        { id: 'primary', items: ['inbox', 'issue'] },
+      ],
+      hidden: [],
+    }
+    const layout = normalizeUiLayout(saved)
+    const primary = layout.groups.find((group) => group.id === 'primary')
+    expect(primary?.items).toContain('commander')
+    expect(primary?.items.indexOf('commander')).toBe(2)
   })
 })

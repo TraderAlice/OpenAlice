@@ -2,7 +2,7 @@ import { ChevronDown, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { type Page } from '../App'
 import { useWorkspace } from '../tabs/store'
-import type { ActivitySection, ViewKind } from '../tabs/types'
+import type { ActivitySection } from '../tabs/types'
 import { getFocusedTab } from '../tabs/types'
 import { useUnreadInboxCount } from '../live/inbox-read'
 import { usePendingPushCount } from '../live/trading-push'
@@ -22,34 +22,10 @@ import {
 } from '@/components/ui/tooltip'
 import { SelectionIndicator } from './SelectionIndicator'
 import { Button } from '@/components/ui/button'
-import { COMMANDER_WORKSPACE_ID } from './workspace/api'
+import { ChatWorkspaceSection } from './workspace/ChatWorkspaceSection'
 import { useOptionalWorkspaces } from '../contexts/workspaces-context'
 import { useUpdateLifecycle } from '../hooks/useUpdateLifecycle'
 import { focusVersionOverviewAfterNavigation } from '../lib/updates/focusVersionOverview'
-
-const THREADS_SIDEBAR_SECTIONS = new Set<ActivitySection>([
-  'threads',
-  'chat',
-  'auto-quant',
-  'prediction',
-])
-
-const THREADS_FOCUSED_KINDS = new Set<ViewKind>([
-  'threads',
-  'chat-landing',
-  'auto-quant-landing',
-  'auto-prediction-landing',
-  'workspace',
-  'harness-surface',
-  'workspace-details',
-  'file-viewer',
-])
-
-const EXCLUDED_THREAD_WORKSPACE_IDS = new Set([
-  COMMANDER_WORKSPACE_ID,
-  'workspace-manager',
-  'manager',
-])
 
 /**
  * Map ActivityBar page enum (visual layout grouping) to the ActivitySection
@@ -59,7 +35,6 @@ function activitySectionFor(page: Page): ActivitySection {
   switch (page) {
     case 'chat':                 return 'chat'
     case 'commander':            return 'commander'
-    case 'threads':              return 'threads'
     case 'auto-quant':           return 'auto-quant'
     case 'prediction':           return 'prediction'
     case 'inbox':                return 'inbox'
@@ -140,12 +115,7 @@ export function ActivityBar({
       office: officeNav,
       autoPrediction: autoPredictionNav,
     })
-      .map(section => ({
-        ...section,
-        items: section.items.filter(
-          item => item.page !== 'commander' && item.page !== 'auto-quant' && item.page !== 'prediction',
-        ),
-      }))
+      .map(section => ({ ...section, items: section.items.filter(item => item.page !== 'auto-quant' && item.page !== 'prediction') }))
       .filter(section => section.items.length > 0),
     [layout, officeNav, autoPredictionNav, project?.product],
   )
@@ -156,26 +126,7 @@ export function ActivityBar({
   const unreadInbox = useUnreadInboxCount()
   const pendingPush = usePendingPushCount()
   const connectorWarnings = useConnectorWarningCount()
-  const workspacesCtx = useOptionalWorkspaces()
-  const commanderUnreadReports = workspacesCtx?.commander?.unreadReports ?? 0
-  const runningThreadsCount = useMemo(() => {
-    const workspaces = workspacesCtx?.workspaces
-    if (!workspaces) return 0
-    let count = 0
-    for (const workspace of workspaces) {
-      if (
-        EXCLUDED_THREAD_WORKSPACE_IDS.has(workspace.id)
-        || workspace.template === 'commander'
-        || workspace.template === 'workspace-manager'
-      ) {
-        continue
-      }
-      for (const session of workspace.sessions) {
-        if (session.state === 'running') count += 1
-      }
-    }
-    return count
-  }, [workspacesCtx?.workspaces])
+  const commanderUnreadReports = useOptionalWorkspaces()?.commander?.unreadReports ?? 0
   const updateGuidance = useUpdateLifecycle({ optional: true })?.guidance
   const updateGuidanceCount = (updateGuidance?.availableCount ?? 0) + (updateGuidance?.needsAttentionCount ?? 0) + (updateGuidance?.setupCount ?? 0)
   const collapsedSections = useActivityBarCollapse((s) => s.collapsedSections)
@@ -186,16 +137,8 @@ export function ActivityBar({
   const narrowRail = desktopStatic && railMode !== 'full' && !compactRail
   const denseRail = desktopStatic && shortRailHeight
   const mobileDrawerRef = useRef<HTMLDivElement>(null)
-  const isQuickStartOrCommander =
-    focusedKind === 'quick-start'
-    || focusedKind === 'commander'
-    || selectedSidebar === 'quick-start'
-    || selectedSidebar === 'commander'
-  const isTrackedFileViewer = focusedKind === 'file-viewer' && selectedSidebar === 'tracked'
-  const isThreadsActive = !isQuickStartOrCommander && !isTrackedFileViewer && (
-    (selectedSidebar != null && THREADS_SIDEBAR_SECTIONS.has(selectedSidebar))
-    || (focusedKind != null && THREADS_FOCUSED_KINDS.has(focusedKind))
-  )
+  const harnesses = (['chat', 'auto-quant', 'prediction'] as const)
+    .filter(mode => mode === 'chat' || ((mode !== 'prediction' || autoPredictionNav) && !layout.hidden.includes(mode)))
   const railContent = (
     <>
         <div className={`oa-activity-brand ${denseRail ? 'h-10 md:h-8' : 'h-10'} flex shrink-0 items-center ${compactRail ? 'justify-center px-0' : narrowRail ? 'gap-1.5 px-2.5' : 'gap-2.5 px-3.5'}`}>
@@ -257,16 +200,16 @@ export function ActivityBar({
                 )}
                 {showItems && (
                   <div className={`flex flex-col ${denseRail ? 'gap-1 md:gap-px' : 'gap-px'}`} id={`activity-section-${section.id}`}>
-                    {section.items.map((item, itemIndex) => {
+                    {section.items.map((item) => {
                       const sec = activitySectionFor(item.page)
                       const isActive = item.page === 'chat'
-                        ? isQuickStartOrCommander
-                        : item.page === 'threads'
-                          ? isThreadsActive
+                        ? focusedKind === 'quick-start'
+                        : item.page === 'commander'
+                          ? focusedKind === 'commander' || selectedSidebar === 'commander'
                           : selectedSidebar === sec
                       const Icon = item.icon
                       let badge: { count: number; label: string; tone: string } | null = null
-                      if (item.page === 'chat' && commanderUnreadReports > 0) {
+                      if (item.page === 'commander' && commanderUnreadReports > 0) {
                         badge = {
                           count: commanderUnreadReports,
                           label: t('commander.pendingReports', { count: commanderUnreadReports }),
@@ -291,11 +234,9 @@ export function ActivityBar({
                         onClose()
                       }
                       const label = t(item.labelKey)
-                      const isSeparatedThreads =
-                        item.page === 'threads' && section.id === 'primary' && itemIndex > 0
                       const control = (
                         <button
-                          key={isSeparatedThreads ? undefined : item.page}
+                          key={item.page}
                           type="button"
                           onClick={handleClick}
                           aria-label={label}
@@ -319,19 +260,6 @@ export function ActivityBar({
                             <Icon size={denseRail ? 14 : 15} strokeWidth={1.75} />
                           </span>
                           <span className={`flex-1 truncate ${compactRail ? 'md:hidden' : ''}`}>{label}</span>
-                          {item.page === 'threads' && runningThreadsCount > 0 && (
-                            <span
-                              aria-label={t('threads.runningCount', { count: runningThreadsCount })}
-                              className={`flex shrink-0 items-center justify-center rounded-full font-semibold tabular-nums ${
-                                compactRail
-                                  ? 'md:absolute md:-right-1 md:-top-1 md:h-4 md:min-w-4 md:bg-emerald-500/15 md:px-1 md:text-[9px] md:text-emerald-600 dark:md:text-emerald-400'
-                                  : 'h-[18px] min-w-[18px] gap-1 bg-emerald-500/15 px-1.5 text-[10px] leading-[14px] text-emerald-600 dark:text-emerald-400'
-                              }`}
-                            >
-                              <span className={`h-1.5 w-1.5 rounded-full bg-emerald-500 ${compactRail ? 'md:hidden' : ''}`} aria-hidden />
-                              <span>{runningThreadsCount > 99 ? '99+' : runningThreadsCount}</span>
-                            </span>
-                          )}
                           {badge !== null && (
                             <span
                               aria-label={badge.label}
@@ -344,21 +272,12 @@ export function ActivityBar({
                           )}
                         </button>
                       )
-                      const rendered = !compactRail || !desktopStatic ? control : (
-                        <Tooltip key={isSeparatedThreads ? undefined : item.page}>
+                      if (!compactRail || !desktopStatic) return control
+                      return (
+                        <Tooltip key={item.page}>
                           <TooltipTrigger render={control} />
                           <TooltipContent side="right" sideOffset={8}>{label}</TooltipContent>
                         </Tooltip>
-                      )
-                      if (!isSeparatedThreads) return rendered
-                      return (
-                        <div
-                          key={item.page}
-                          data-testid="activity-threads-divider"
-                          className="mt-2 flex flex-col border-t border-sidebar-border/60 pt-2"
-                        >
-                          {rendered}
-                        </div>
                       )
                     })}
                   </div>
@@ -366,6 +285,11 @@ export function ActivityBar({
               </div>
             )
           })}
+          <div className={compactRail ? 'mt-4 flex flex-col gap-1 border-t border-sidebar-border/70 pt-3' : 'mt-5 space-y-1'}>
+            {harnesses.map(mode => (
+              <ChatWorkspaceSection key={mode} mode={mode} placement="navigation" compact={compactRail} onNavigate={onClose} />
+            ))}
+          </div>
         </nav>
 
         {/* Application controls pinned to the bottom of the rail. */}
@@ -392,7 +316,7 @@ export function ActivityBar({
   )
 
   const railClassName = `
-    w-[280px] ${compactRail ? 'md:w-[50px]' : narrowRail ? 'md:w-[184px]' : 'md:w-[200px]'} h-full flex flex-col shrink-0
+    w-[280px] ${compactRail ? 'md:w-[50px]' : narrowRail ? 'md:w-[232px]' : 'md:w-[260px]'} h-full flex flex-col shrink-0
     bg-sidebar border-r border-sidebar-border/70
   `
 

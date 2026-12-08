@@ -2,12 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import { getView, getViewShell } from './registry'
 
-it('keeps Quick Start, Commander, Threads, and Chat as separate URL identities', () => {
+it('keeps Quick Start, Commander, and Chat as separate URL identities', () => {
   expect(getView('quick-start').toUrl({ kind: 'quick-start', params: {} })).toBe('/quick-start')
   expect(getView('commander').toUrl({ kind: 'commander', params: {} })).toBe('/commander')
-  expect(getView('threads').toUrl({ kind: 'threads', params: {} })).toBe('/threads')
-  expect(getView('threads').title({ kind: 'threads', params: {} }, {})).toBe('Threads')
-  expect(getViewShell({ kind: 'threads', params: {} })).toBe('chat')
   expect(getView('chat-landing').toUrl({ kind: 'chat-landing', params: {} })).toBe('/chat')
 })
 
