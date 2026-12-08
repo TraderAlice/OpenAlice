@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   setRailCollapsed: vi.fn(),
   railCollapsed: false as boolean | null,
   connectorWarnings: 0,
-  workspaces: [] as Array<{ id: string; template?: string; sessions: Array<{ id: string; state: string }> }>,
 }))
 
 vi.mock('../tabs/store', () => ({
@@ -30,11 +29,8 @@ vi.mock('../live/inbox-read', () => ({
 }))
 
 vi.mock('../tabs/types', () => ({ getFocusedTab: () => ({ spec: { kind: mocks.focusedKind } }) }))
-vi.mock('../contexts/workspaces-context', () => ({
-  useOptionalWorkspaces: () => ({
-    workspaces: mocks.workspaces,
-    commander: null,
-  }),
+vi.mock('./workspace/ChatWorkspaceSection', () => ({
+  ChatWorkspaceSection: ({ mode }: { mode: string }) => <div data-testid={`harness-${mode}`} />,
 }))
 
 vi.mock('../live/trading-push', () => ({
@@ -59,12 +55,9 @@ vi.mock('react-i18next', () => ({
     t: (key: string, params?: { count?: number }) => ({
       'nav.quickStart': 'Quick Start',
       'nav.item.commander': 'Commander',
-      'nav.item.threads': 'Threads',
       'nav.item.issue': 'Issues',
-      'nav.item.tracked': 'Tracked',
       'nav.item.connectors': 'Connectors',
       'commander.pendingReports': `${params?.count ?? 0} pending reports`,
-      'threads.runningCount': `${params?.count ?? 0} running`,
       'nav.connectorNeedsAttention': '1 connector needs attention',
       'nav.collapseRail': 'Collapse activity bar',
       'nav.expandRail': 'Expand activity bar',
@@ -90,7 +83,6 @@ beforeEach(() => {
   mocks.focusedKind = 'issue'
   mocks.connectorWarnings = 0
   mocks.railCollapsed = false
-  mocks.workspaces = []
   vi.stubGlobal('matchMedia', vi.fn(() => ({
     matches: false,
     addEventListener: vi.fn(),
@@ -147,52 +139,14 @@ describe('ActivityBar current destination', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it.each([
-    ['threads', 'threads'],
-    ['chat', 'chat-landing'],
-    ['chat', 'workspace'],
-    ['auto-quant', 'auto-quant-landing'],
-    ['auto-quant', 'harness-surface'],
-    ['prediction', 'auto-prediction-landing'],
-    ['prediction', 'workspace-details'],
-    ['chat', 'file-viewer'],
-  ])('highlights Threads instead of Quick Start or Commander for (%s, %s)', (selectedSidebar, focusedKind) => {
-    mocks.selectedSidebar = selectedSidebar
+  it.each(['workspace', 'chat-landing'])('keeps Quick Start separate from the Chat Harness (%s)', focusedKind => {
+    mocks.selectedSidebar = 'chat'
     mocks.focusedKind = focusedKind
     render(<ActivityBar open onClose={vi.fn()} />)
-    expect(screen.getByRole('button', { name: 'Threads' }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('button', { name: 'Quick Start' }).hasAttribute('aria-current')).toBe(false)
-    expect(screen.queryByRole('button', { name: 'Commander' })).toBeNull()
-    expect(document.querySelectorAll('nav [aria-current="page"]')).toHaveLength(1)
-    expect(screen.getByTestId('activity-threads-divider')).toBeTruthy()
-  })
-
-  it('does not highlight Threads when viewing a Tracked file artifact', () => {
-    mocks.selectedSidebar = 'tracked'
-    mocks.focusedKind = 'file-viewer'
-    render(<ActivityBar open onClose={vi.fn()} />)
-    expect(screen.getByRole('button', { name: 'Tracked' }).getAttribute('aria-current')).toBe('page')
-    expect(screen.getByRole('button', { name: 'Threads' }).hasAttribute('aria-current')).toBe(false)
-    expect(document.querySelectorAll('nav [aria-current="page"]')).toHaveLength(1)
-  })
-
-  it('opens /threads when clicking Threads and displays running count excluding commander and legacy manager', () => {
-    mocks.workspaces = [
-      { id: 'commander', template: 'commander', sessions: [{ id: 'c1', state: 'running' }] },
-      { id: 'workspace-manager', sessions: [{ id: 'm1', state: 'running' }] },
-      { id: 'chat-1', template: 'chat', sessions: [{ id: 's1', state: 'running' }, { id: 's2', state: 'paused' }] },
-      { id: 'aq-1', template: 'auto-quant-v2', sessions: [{ id: 's3', state: 'running' }] },
-    ]
-    const onClose = vi.fn()
-    render(<ActivityBar open onClose={onClose} />)
-
-    const runningPill = screen.getByLabelText('2 running')
-    expect(runningPill.textContent).toBe('2')
-
-    screen.getByRole('button', { name: 'Threads' }).click()
-    expect(mocks.setSidebar).toHaveBeenCalledWith('threads')
-    expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'threads', params: {} })
-    expect(onClose).toHaveBeenCalledOnce()
+    expect(screen.getAllByTestId(/^harness-/).map(node => node.dataset.testid)).toEqual(['harness-chat', 'harness-auto-quant'])
+    const tools = document.getElementById('activity-section-primary')!
+    expect(tools.contains(screen.getByTestId('harness-auto-quant'))).toBe(false)
   })
 
   it('opens Settings from the application utility menu', () => {
@@ -228,15 +182,14 @@ describe('ActivityBar current destination', () => {
     expect(screen.getByTestId('activity-bar').getAttribute('data-rail-layout')).toBe('compact')
   })
 
-  it('omits standalone Commander from the rail and marks Quick Start active when viewing /commander', () => {
+  it('marks Commander active and opens /commander when clicked', () => {
     mocks.selectedSidebar = 'commander'
     mocks.focusedKind = 'commander'
     render(<ActivityBar open onClose={vi.fn()} />)
-    expect(screen.queryByRole('button', { name: 'Commander' })).toBeNull()
-    const quickStart = screen.getByRole('button', { name: 'Quick Start' })
-    expect(quickStart.getAttribute('aria-current')).toBe('page')
-    quickStart.click()
-    expect(mocks.setSidebar).toHaveBeenCalledWith('quick-start')
-    expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'quick-start', params: {} })
+    const button = screen.getByRole('button', { name: 'Commander' })
+    expect(button.getAttribute('aria-current')).toBe('page')
+    button.click()
+    expect(mocks.setSidebar).toHaveBeenCalledWith('commander')
+    expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'commander', params: {} })
   })
 })

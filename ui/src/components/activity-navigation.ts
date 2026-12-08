@@ -5,7 +5,6 @@ import {
   Inbox,
   LineChart,
   ListChecks,
-  MessagesSquare,
   SquarePen,
   Microscope,
   Binary,
@@ -27,7 +26,6 @@ import {
 type NavItemKey =
   | 'nav.quickStart'
   | 'nav.item.commander'
-  | 'nav.item.threads'
   | 'nav.item.inbox' | 'nav.item.tracked' | 'nav.item.chat' | 'nav.item.autoQuant' | 'nav.item.autoPrediction' | 'nav.item.workspaces'
   | 'nav.item.market' | 'nav.item.office' | 'nav.item.issue'
   | 'nav.item.trading' | 'nav.item.connectors' | 'nav.item.automation'
@@ -99,7 +97,6 @@ export const NAV_SECTIONS: NavSection[] = [
       { page: 'office',     labelKey: 'nav.item.office',     icon: Building2, defaultTab: { kind: 'office', params: {} } },
       // Trading as Git and broker accounts are Trading navigator leaves, not rail items.
       { page: 'portfolio',  labelKey: 'nav.item.trading',    icon: LineChart, defaultTab: { kind: 'portfolio', params: {} } },
-      { page: 'threads',    labelKey: 'nav.item.threads',    icon: MessagesSquare, defaultTab: { kind: 'threads', params: {} } },
     ],
   },
   {
@@ -188,7 +185,6 @@ export function editorGroupsFromLayout(
       label: group.label,
       labelKey: builtin?.labelKey,
       items: group.items.flatMap((page) => {
-        if (page === 'commander' || page === 'auto-quant' || page === 'prediction') return []
         if (!pageAllowedForProduct(page, flags.product)) return []
         const leaf = catalogIndex.get(page)
         if (!leaf) return []

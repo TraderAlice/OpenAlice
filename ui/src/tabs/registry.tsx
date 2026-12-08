@@ -8,6 +8,7 @@ import { PortfolioPage } from '../pages/PortfolioPage'
 import { TradingAsGitPage } from '../pages/TradingAsGitPage'
 import { IssuePage } from '../pages/IssuePage'
 import { IssueSettingsPage } from '../pages/IssueSettingsPage'
+import { SessionVisibilitySettingsPage } from '../pages/SessionVisibilitySettingsPage'
 import { IssueDetailPage } from '../pages/IssueDetailPage'
 import { TrackedIssueDetailPage } from '../pages/TrackedIssueDetailPage'
 import { OfficePage } from '../pages/OfficePage'
@@ -39,7 +40,6 @@ import { InboxPage } from '../pages/InboxPage'
 import { InboxPageShell } from '../pages/InboxPageShell'
 import { TrackedPage } from '../pages/TrackedPage'
 import { AutoPredictionLandingPage, AutoQuantLandingPage, ChatLandingPage } from '../pages/ChatLandingPage'
-import { ThreadsEntryPage } from '../pages/ThreadsEntryPage'
 import { CommanderPage } from '../pages/CommanderPage'
 import { PageSidebarShell } from '../pages/PageSidebarShell'
 import { WorkspacePage } from '../pages/WorkspacePage'
@@ -278,6 +278,7 @@ const settingsCategoryTitle: Record<
   tools: 'Tools',
   trading: 'Broker',
   issues: 'Issues',
+  visibility: 'Visibility',
   connectors: 'Connectors',
   mcp: 'MCP Server',
   'market-data': 'Market Data',
@@ -300,6 +301,7 @@ function SettingsRouter({ spec }: ViewProps<'settings'>) {
     case 'tools': return <ToolsSettingsPage />
     case 'trading': return <TradingPage />
     case 'issues': return <IssueSettingsPage />
+    case 'visibility': return <SessionVisibilitySettingsPage />
     case 'connectors': return <ConnectorsPage />
     case 'mcp': return <MCPPage />
     case 'market-data': return <MarketDataPage />
@@ -409,14 +411,6 @@ const trackedModule: ViewModule<'tracked'> = {
       <TrackedPage />
     </PageSidebarShell>
   ),
-}
-
-const threadsModule: ViewModule<'threads'> = {
-  kind: 'threads',
-  shell: 'chat',
-  title: () => 'Threads',
-  toUrl: () => '/threads',
-  Component: ({ spec, visible }) => <ThreadsEntryPage spec={spec} visible={visible} />,
 }
 
 const chatLandingModule: ViewModule<'chat-landing'> = {
@@ -613,7 +607,6 @@ const VIEWS = {
   inbox: inboxModule,
   tracked: trackedModule,
   'quick-start': { kind: 'quick-start', title: () => 'Quick Start', toUrl: () => '/quick-start', Component: QuickStartPage },
-  threads: threadsModule,
   'chat-landing': chatLandingModule,
   'auto-quant-landing': autoQuantLandingModule,
   'auto-prediction-landing': autoPredictionLandingModule,

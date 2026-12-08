@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowUp,
@@ -35,8 +35,6 @@ import { useWorkspace } from '../tabs/store'
 
 interface CommanderPageProps {
   readonly visible?: boolean
-  readonly headerActions?: ReactNode
-  readonly topNotice?: ReactNode
 }
 
 const STARTER_SPECS = [
@@ -60,7 +58,7 @@ const STARTER_SPECS = [
   },
 ] as const
 
-export function CommanderPage({ visible = true, headerActions, topNotice }: CommanderPageProps) {
+export function CommanderPage({ visible = true }: CommanderPageProps) {
   const { t } = useTranslation()
   const promptId = useId()
   const primaryNavigation = useContext(PrimaryNavigationContext)
@@ -262,7 +260,6 @@ export function CommanderPage({ visible = true, headerActions, topNotice }: Comm
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {headerActions}
           <Button
             type="button"
             variant="ghost"
@@ -289,8 +286,6 @@ export function CommanderPage({ visible = true, headerActions, topNotice }: Comm
           <SessionTakeoverBubble />
         </div>
       </header>
-
-      {topNotice}
 
       {!commanderLoaded && !commander && !commanderError ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">

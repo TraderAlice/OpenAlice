@@ -888,8 +888,9 @@ describe('ChatWorkspaceSection actions', () => {
     )
   })
 
-  it('shows headless-born Sessions by default under the unified Threads visibility model while still hiding rosterVisibility hidden entries', () => {
-    const visibleWorkspace = {
+  it('hides headless-born Sessions that never opened a TUI unless the harness preference is on', () => {
+    harnessPreference.showHeadlessBornSessions = false
+    const hiddenWorkspace = {
       ...chatWorkspace,
       sessions: [
         { ...chatSession(1), title: 'Interactive thesis' },
@@ -902,34 +903,11 @@ describe('ChatWorkspaceSection actions', () => {
           surface: 'headless' as const,
           title: null,
         },
-        {
-          ...chatSession(21),
-          id: 'session-hidden-desk',
-          resumeId: 'resume-hidden-desk',
-          agent: 'codex',
-          name: 'x2',
-          surface: 'headless' as const,
-          title: 'Telegram Phone Desk',
-        },
       ],
     }
-    directoryState.directories = new Map([[chatWorkspace.id, {
-      workspace: { id: chatWorkspace.id, tag: chatWorkspace.tag },
-      sessions: [{
-        resumeId: 'resume-hidden-desk',
-        agent: 'codex',
-        createdAt: Date.parse('2026-08-03T00:00:00.000Z'),
-        updatedAt: Date.parse('2026-08-03T01:00:00.000Z'),
-        lifecycle: 'active',
-        resumable: true,
-        active: false,
-        rosterVisibility: 'hidden',
-      }],
-    }]])
-    renderSection([visibleWorkspace], undefined, 'focused')
+    renderSection([hiddenWorkspace], undefined, 'focused')
     expect(screen.getByRole('button', { name: 'Interactive thesis' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'x1' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Telegram Phone Desk' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'x1' })).toBeNull()
   })
 
   it('keeps headless occupancy inside Browse Running without a Headless filter', () => {
@@ -1159,115 +1137,5 @@ describe('ChatWorkspaceSection actions', () => {
     expect(browser.getByRole('button', { name: longCjk })).toBeTruthy()
     expect(browser.getAllByText('Issue')).toHaveLength(2)
     expect(browser.getByText('Conversation')).toBeTruthy()
-  })
-
-  it('filters sessions case-insensitively with NFKC normalization across title, agent, resumeId, issueId, and workspace metadata', () => {
-    directoryState.directories = new Map([[chatWorkspace.id, {
-      workspace: { id: chatWorkspace.id, tag: chatWorkspace.tag },
-      sessions: [
-        {
-          resumeId: 'resume-issue-alpha',
-          agent: 'codex',
-          createdAt: Date.parse('2026-08-01T00:00:00.000Z'),
-          updatedAt: Date.parse('2026-08-02T00:00:00.000Z'),
-          lifecycle: 'active',
-          resumable: true,
-          active: false,
-          latestExecution: {
-            taskId: 'task-1',
-            status: 'done',
-            startedAt: Date.parse('2026-08-02T00:00:00.000Z'),
-            issueId: 'macro-rates-watch',
-          },
-        },
-      ],
-    }]])
-
-    const namedWorkspace: Workspace = {
-      ...chatWorkspace,
-      displayName: 'Rates Desk',
-      sessions: [
-        {
-          ...chatSession(1),
-          id: 'session-1',
-          resumeId: 'resume-issue-alpha',
-          agent: 'codex',
-          title: 'Daily Yield Check',
-        },
-        {
-          ...chatSession(2),
-          id: 'session-2',
-          resumeId: 'resume-beta-99',
-          agent: 'claude',
-          title: 'Semiconductor Earnings',
-        },
-      ],
-    }
-
-    const renderWithQuery = (searchQuery?: string) => render(
-      <WorkspacesContext.Provider value={workspaceContext([namedWorkspace])}>
-        <ChatWorkspaceSection displayMode="focused" placement="sidebar" searchQuery={searchQuery} />
-      </WorkspacesContext.Provider>,
-    )
-
-    // Omitted / whitespace-only keeps all rows identically.
-    const view = renderWithQuery('   ')
-    expect(screen.getByRole('button', { name: 'Daily Yield Check' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Semiconductor Earnings' })).toBeTruthy()
-
-    // Full-width NFKC query matching title case-insensitively.
-    view.rerender(
-      <WorkspacesContext.Provider value={workspaceContext([namedWorkspace])}>
-        <ChatWorkspaceSection displayMode="focused" placement="sidebar" searchQuery="ＳＥＭＩ" />
-      </WorkspacesContext.Provider>,
-    )
-    expect(screen.getByRole('button', { name: 'Semiconductor Earnings' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Daily Yield Check' })).toBeNull()
-
-    // Filter by agent.
-    view.rerender(
-      <WorkspacesContext.Provider value={workspaceContext([namedWorkspace])}>
-        <ChatWorkspaceSection displayMode="focused" placement="sidebar" searchQuery="codex" />
-      </WorkspacesContext.Provider>,
-    )
-    expect(screen.getByRole('button', { name: 'Daily Yield Check' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Semiconductor Earnings' })).toBeNull()
-
-    // Filter by resumeId.
-    view.rerender(
-      <WorkspacesContext.Provider value={workspaceContext([namedWorkspace])}>
-        <ChatWorkspaceSection displayMode="focused" placement="sidebar" searchQuery="beta-99" />
-      </WorkspacesContext.Provider>,
-    )
-    expect(screen.getByRole('button', { name: 'Semiconductor Earnings' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Daily Yield Check' })).toBeNull()
-
-    // Filter by issueId.
-    view.rerender(
-      <WorkspacesContext.Provider value={workspaceContext([namedWorkspace])}>
-        <ChatWorkspaceSection displayMode="focused" placement="sidebar" searchQuery="macro-rates-watch" />
-      </WorkspacesContext.Provider>,
-    )
-    expect(screen.getByRole('button', { name: 'Daily Yield Check' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Semiconductor Earnings' })).toBeNull()
-
-    // Filter by workspace display name.
-    view.rerender(
-      <WorkspacesContext.Provider value={workspaceContext([namedWorkspace])}>
-        <ChatWorkspaceSection displayMode="focused" placement="sidebar" searchQuery="rates desk" />
-      </WorkspacesContext.Provider>,
-    )
-    expect(screen.getByRole('button', { name: 'Daily Yield Check' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Semiconductor Earnings' })).toBeTruthy()
-
-    // Non-matching query shows empty matches state.
-    view.rerender(
-      <WorkspacesContext.Provider value={workspaceContext([namedWorkspace])}>
-        <ChatWorkspaceSection displayMode="focused" placement="sidebar" searchQuery="no-such-thread" />
-      </WorkspacesContext.Provider>,
-    )
-    expect(screen.queryByRole('button', { name: 'Daily Yield Check' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Semiconductor Earnings' })).toBeNull()
-    expect(screen.getByText(i18n.t('chat.noConversationMatches'))).toBeTruthy()
   })
 })

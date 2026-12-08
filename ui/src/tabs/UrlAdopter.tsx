@@ -36,7 +36,6 @@ export function UrlAdopter() {
         <Route path="/design/:project" element={<AdoptDesignProject />} />
 
         {/* Activities */}
-        <Route path="/threads" element={<AdoptStatic spec={{ kind: 'threads', params: {} }} />} />
         {/* /chat → the Chat Harness landing (composer). Legacy
             /chat/:channelId (the retired traditional-chat channels) still
             redirects to Inbox so stale bookmarks land on a live surface. */}
@@ -91,7 +90,7 @@ export function UrlAdopter() {
         <Route path="/settings/language" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'language' } }} />} />
         <Route path="/settings/appearance" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'appearance' } }} />} />
         <Route path="/settings/activity-bar" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'activity-bar' } }} />} />
-        <Route path="/settings/visibility" element={<Navigate to="/threads" replace />} />
+        <Route path="/settings/visibility" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'visibility' } }} />} />
         <Route path="/settings/pet" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'pet' } }} />} />
         <Route path="/settings/ai-provider" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'ai-provider' } }} />} />
         <Route path="/settings/agent-runtimes" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'agent-runtimes' } }} />} />
@@ -99,7 +98,7 @@ export function UrlAdopter() {
         <Route path="/settings/tools" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'tools' } }} />} />
         <Route path="/settings/trading" element={<AdoptTraderSettings category="trading" />} />
         <Route path="/settings/issues" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'issues' } }} />} />
-        <Route path="/settings/harness" element={<Navigate to="/threads" replace />} />
+        <Route path="/settings/harness" element={<Navigate to="/settings/visibility" replace />} />
         <Route path="/settings/mcp" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'mcp' } }} />} />
         <Route path="/settings/market-data" element={<AdoptTraderSettings category="market-data" />} />
         <Route path="/settings/news-collector" element={<AdoptTraderSettings category="news-collector" />} />
@@ -475,7 +474,6 @@ function specToSection(spec: ViewSpec): ActivitySection {
   switch (spec.kind) {
     case 'quick-start':        return 'quick-start'
     case 'commander':          return 'commander'
-    case 'threads':            return 'threads'
     case 'inbox':              return 'inbox'
     case 'tracked':            return 'tracked'
     case 'tracked-issue-detail': return 'tracked'

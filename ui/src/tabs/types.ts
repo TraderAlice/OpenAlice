@@ -44,7 +44,7 @@ export type ViewSpec =
   | { kind: 'market-rotation'; params: Record<string, never> }
   | { kind: 'market-board';   params: { board: 'movers' | 'calendar' | 'macro' | 'term-structure' | 'global-macro' | 'shipping' | 'fed' } }
   | { kind: 'market-detail';  params: { assetClass: 'equity' | 'crypto' | 'currency' | 'commodity'; symbol: string; source?: string } }
-  | { kind: 'settings';       params: { category: 'general' | 'machines' | 'language' | 'appearance' | 'pet' | 'activity-bar' | 'ai-provider' | 'workspace-injection' | 'agent-runtimes' | 'agent-permissions' | 'tools' | 'trading' | 'issues' | 'connectors' | 'mcp' | 'market-data' | 'news-collector' | 'beta' } }
+  | { kind: 'settings';       params: { category: 'general' | 'machines' | 'language' | 'appearance' | 'pet' | 'activity-bar' | 'visibility' | 'ai-provider' | 'workspace-injection' | 'agent-runtimes' | 'agent-permissions' | 'tools' | 'trading' | 'issues' | 'connectors' | 'mcp' | 'market-data' | 'news-collector' | 'beta' } }
   | { kind: 'uta-detail';     params: { id: string } }
   | { kind: 'design-project'; params: { project: string } }
   | { kind: 'dev';            params: { tab: DevTab } }
@@ -59,7 +59,6 @@ export type ViewSpec =
         issue?: string
       }
     }
-  | { kind: 'threads';             params: Record<string, never> }
   | { kind: 'chat-landing';        params: { targetWsId?: string; initialPrompt?: string } }
   | { kind: 'auto-quant-landing';  params: { targetWsId?: string; initialPrompt?: string } }
   | { kind: 'auto-prediction-landing'; params: { targetWsId?: string; initialPrompt?: string } }
@@ -89,7 +88,6 @@ export type ViewKind = ViewSpec['kind']
 export type ActivitySection =
   | 'quick-start'
   | 'commander'
-  | 'threads'
   | 'chat'
   | 'auto-quant'
   | 'prediction'

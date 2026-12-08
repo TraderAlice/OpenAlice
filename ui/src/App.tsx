@@ -34,7 +34,6 @@ export type Page =
   | 'chat' | 'commander' | 'auto-quant' | 'prediction' | 'inbox' | 'tracked' | 'workspaces' | 'portfolio' | 'office' | 'automation' | 'market'
   | 'issue'
   | 'connectors'
-  | 'threads'
   | 'settings'
 
 /** Subscribe to a CSS media query, SSR-safe (defaults to matched). */
