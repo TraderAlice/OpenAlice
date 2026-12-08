@@ -1,0 +1,281 @@
+/**
+ * TradingView-native Datafeed contract — core types.
+ *
+ * OpenAlice adopts TradingView's Datafeed / UDF primitives (`getConfig`,
+ * `searchSymbols`, `resolveSymbol`, `getBars`, plus optional `getQuotes`,
+ * `getMarks`, `getDepth`, `subscribeBars`) as the primary internal standard
+ * for K-lines and market data feeds.
+ *
+ * Legacy built-in OpenTypeBB vendors (`yfinance`, `fmp`, `eastmoney`, `twse`)
+ * and UTA broker accounts are encapsulated underneath this interface as
+ * special-case adapters. Future external UDF HTTP services or hot-editable
+ * scraper scripts implement this same contract directly with zero translation.
+ *
+ * Cross-source federation uses `sourceId|nativeSymbol` (matching existing
+ * `barId` / `aliceId` conventions so CCXT derivatives containing `:` never
+ * collide). Inside any single `Datafeed`, methods only receive that feed's
+ * own clean `nativeSymbol`.
+ */
+
+import type { AssetClass } from '../aggregate-search.js'
+import type { BarCapability } from '../bars/types.js'
+import type { BarQuality } from '../bars/quality.js'
+
+// ==================== resolutions & source kinds ====================
+
+export type ResolutionString = '1' | '5' | '15' | '30' | '60' | '240' | '1D' | '1W'
+
+export type DatafeedKind = 'vendor' | 'uta' | 'custom'
+
+export type DataStatus = 'streaming' | 'endofday' | 'delayed_streaming'
+
+// ==================== TradingView core payloads ====================
+
+export interface ExchangeDescriptor {
+  value: string
+  name: string
+  desc: string
+}
+
+export interface SymbolTypeDescriptor {
+  name: string
+  value: string
+}
+
+/** TradingView `/config` payload. */
+export interface DatafeedConfiguration {
+  supported_resolutions: ResolutionString[]
+  supports_search: boolean
+  supports_group_request?: boolean
+  supports_marks?: boolean
+  supports_timescale_marks?: boolean
+  supports_time?: boolean
+  supports_quotes?: boolean
+  supports_depth?: boolean
+  exchanges?: ExchangeDescriptor[]
+  symbols_types?: SymbolTypeDescriptor[]
+}
+
+/** TradingView `/search` hit (+ optional OpenAlice federation fields). */
+export interface SearchSymbolResultItem {
+  /** Native symbol understood by the owning Datafeed (e.g. `AAPL`, `1.600519`, `BTC/USDT:USDT`). */
+  symbol: string
+  /** Federated identifier (`sourceId|nativeSymbol`) when returned by DatafeedRegistry. */
+  full_name: string
+  description: string
+  /** Owning feed id (e.g. `yfinance`, `eastmoney`, `alpaca-paper`). */
+  exchange: string
+  ticker: string
+  /** TradingView symbol type (`stock`, `crypto`, `forex`, `commodity`, `futures`, `index`, ...). */
+  type: string
+  /** Optional OpenAlice provenance metadata (non-breaking for UDF clients). */
+  assetClass?: AssetClass | 'unknown'
+  barCapability?: BarCapability
+  sourceKind?: DatafeedKind
+}
+
+/** TradingView `/symbols` (`LibrarySymbolInfo`) payload (+ optional OpenAlice provenance). */
+export interface LibrarySymbolInfo {
+  name: string
+  ticker: string
+  full_name: string
+  description: string
+  type: string
+  exchange: string
+  listed_exchange: string
+  timezone: string
+  session: string
+  minmov: number
+  pricescale: number
+  has_intraday: boolean
+  has_daily: boolean
+  has_weekly_and_monthly: boolean
+  supported_resolutions: ResolutionString[]
+  data_status?: DataStatus
+  /** OpenAlice federation provenance (stripped by `toUdfSymbolInfo` if strict UDF needed). */
+  sourceId: string
+  nativeSymbol: string
+  assetClass?: AssetClass | 'unknown'
+  barCapability?: BarCapability
+  sourceKind?: DatafeedKind
+}
+
+/** Row-shaped OHLCV bar following TradingView JS Datafeed conventions. */
+export interface DatafeedBar {
+  /** Bar timestamp in Unix milliseconds (ascending). */
+  time: number
+  open: number
+  high: number
+  low: number
+  close: number
+  volume?: number | null
+  /** Optional canonical YYYY-MM-DD / ISO date string preserved for calendar daily/weekly bars. */
+  date?: string
+}
+
+/** TradingView `getBars` window parameters. */
+export interface PeriodParams {
+  /** Inclusive lower bound in Unix seconds. */
+  from: number
+  /** Inclusive upper bound in Unix seconds. */
+  to: number
+  /** Maximum number of most-recent bars to return (anchored to `to`). */
+  countBack?: number
+  firstDataRequest?: boolean
+  /**
+   * Optional explicit calendar-day bounds (`YYYY-MM-DD`) when the caller
+   * originated from a date-bounded request (e.g. `/api/bars` or `getMarketBars`).
+   * Lets special-case adapters enforce strict inclusive calendar-day filtering
+   * without losing date-only vs intraday-instant intent.
+   */
+  explicitStartDate?: string
+  explicitEndDate?: string
+}
+
+/** TradingView `getBars` result envelope. */
+export interface HistoryResult {
+  bars: DatafeedBar[]
+  noData: boolean
+  /** Unix seconds of the next available bar prior to `from` when `noData` is true. */
+  nextTime?: number
+  /** Optional quality audit computed before count truncation. */
+  quality?: BarQuality
+}
+
+// ==================== optional extension payloads ====================
+
+export interface QuoteData {
+  s: 'ok' | 'error'
+  /** Symbol name (`sourceId|nativeSymbol` at registry level, `nativeSymbol` inside a feed). */
+  n: string
+  v: Record<string, unknown>
+}
+
+export interface BarMark {
+  id: string | number
+  /** Unix seconds. */
+  time: number
+  color: string
+  text: string
+  label: string
+  labelFontColor: string
+  minSize: number
+}
+
+export interface DepthLevel {
+  price: number
+  volume: number
+}
+
+export interface DepthSnapshot {
+  snapshot: boolean
+  asks: DepthLevel[]
+  bids: DepthLevel[]
+}
+
+// ==================== Datafeed interface ====================
+
+export interface ResolveSymbolHint {
+  assetClass?: AssetClass
+}
+
+export interface SearchSymbolsOpts {
+  symbolType?: string
+  limit?: number
+}
+
+/**
+ * Core TradingView-native Datafeed interface implemented by every bar source.
+ */
+export interface Datafeed {
+  readonly id: string
+  readonly kind: DatafeedKind
+  readonly displayName?: string
+  readonly barCapability?: BarCapability
+
+  getConfig(): Promise<DatafeedConfiguration>
+
+  searchSymbols(
+    userInput: string,
+    opts?: SearchSymbolsOpts,
+  ): Promise<SearchSymbolResultItem[]>
+
+  resolveSymbol(
+    nativeSymbol: string,
+    hint?: ResolveSymbolHint,
+  ): Promise<LibrarySymbolInfo>
+
+  getBars(
+    symbolInfo: LibrarySymbolInfo,
+    resolution: ResolutionString,
+    periodParams: PeriodParams,
+  ): Promise<HistoryResult>
+
+  // Optional extension hooks (feeds opt in via `getConfig()` capability flags)
+  getQuotes?(nativeSymbols: string[]): Promise<QuoteData[]>
+  getMarks?(
+    symbolInfo: LibrarySymbolInfo,
+    from: number,
+    to: number,
+    resolution: ResolutionString,
+  ): Promise<BarMark[]>
+  getDepth?(symbolInfo: LibrarySymbolInfo): Promise<DepthSnapshot>
+  subscribeBars?(
+    symbolInfo: LibrarySymbolInfo,
+    resolution: ResolutionString,
+    onTick: (bar: DatafeedBar) => void,
+    subscriberUID: string,
+  ): (() => void) | Promise<() => void>
+}
+
+/**
+ * Dynamic provider for runtime-mutable Datafeeds (e.g. live UTA broker accounts
+ * that connect/disconnect while the server is running).
+ */
+export interface DynamicDatafeedProvider {
+  readonly id: string
+  listFeeds(): Promise<Datafeed[]>
+  getFeed(sourceId: string): Promise<Datafeed | undefined>
+  /** Optional bulk federated search across all accounts owned by this provider. */
+  searchAll?(userInput: string, opts?: SearchSymbolsOpts): Promise<SearchSymbolResultItem[]>
+}
+
+export interface DatafeedSourceDescriptor {
+  id: string
+  kind: DatafeedKind
+  displayName: string
+  override: boolean
+  barCapability?: BarCapability
+  supported_resolutions: ResolutionString[]
+  supports_search: boolean
+  supports_quotes: boolean
+  supports_marks: boolean
+  supports_depth: boolean
+}
+
+export interface FederatedSearchOpts {
+  type?: string
+  /** Optional owning feed id (`sourceId`) to scope search to a single Datafeed. */
+  exchange?: string
+  limit?: number
+}
+
+export interface DatafeedRegistry {
+  register(feed: Datafeed, opts?: { override?: boolean }): void
+  unregister(id: string): boolean
+  registerDynamicProvider(provider: DynamicDatafeedProvider): void
+  resolveFeed(sourceId: string): Promise<Datafeed | undefined>
+  listSources(): Promise<DatafeedSourceDescriptor[]>
+
+  // Federated TradingView Datafeed API
+  getConfig(): Promise<DatafeedConfiguration>
+  searchSymbols(query: string, opts?: FederatedSearchOpts): Promise<SearchSymbolResultItem[]>
+  resolveSymbol(symbol: string, hint?: ResolveSymbolHint): Promise<LibrarySymbolInfo>
+  getBars(
+    symbolOrInfo: string | LibrarySymbolInfo,
+    resolution: ResolutionString,
+    periodParams: PeriodParams,
+    hint?: ResolveSymbolHint,
+  ): Promise<{ symbolInfo: LibrarySymbolInfo; result: HistoryResult }>
+  getQuotes(symbols: string[]): Promise<QuoteData[]>
+}

@@ -46,7 +46,7 @@ import { createVendorTools } from './tool/market-vendors.js'
 import { createQuantTools } from './tool/quant.js'
 import { createSnapshotTools } from './tool/snapshot.js'
 import { createSimulateTools } from './tool/simulate.js'
-import { createBarService } from './domain/market-data/bars/index.js'
+import { buildDefaultDatafeedRegistry, createBarService } from './domain/market-data/bars/index.js'
 import { createReferenceData } from './domain/market-data/reference/service.js'
 import { createSectorRotationTools } from './tool/sector-rotation.js'
 import { createReferenceBoardTools } from './tool/reference-board.js'
@@ -224,9 +224,8 @@ async function main() {
 
   const marketSearch = { symbolIndex, equityVendors: getEquityVendors, equityClient, cryptoClient, currencyClient, commodityCatalog }
 
-  // Federated bar layer — embedded vendor adapters + broker (UTA) OHLCV behind one
-  // barId-keyed interface. Vendor branch live now; UTA branch lands with Phase 1.
-  const barService = createBarService({
+  // TradingView-native Datafeed registry + backwards-compatible BarService facade.
+  const barDeps = {
     marketSearch,
     equityClient,
     cryptoClient,
@@ -234,7 +233,9 @@ async function main() {
     commodityClient,
     utaManager,
     vendorProviders: config.marketData.providers,
-  })
+  }
+  const datafeedRegistry = buildDefaultDatafeedRegistry(barDeps)
+  const barService = createBarService({ ...barDeps, datafeedRegistry })
 
   // Hub-first calendars: tools, CLI and boards all inherit through the
   // client seam. No-op when the hub is disabled.
@@ -418,6 +419,7 @@ async function main() {
     bbEngine: getSDKExecutor(),
     marketSearch,
     equityClient,
+    datafeedRegistry,
     barService,
     reference,
     utaManager,

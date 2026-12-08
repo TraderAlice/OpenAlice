@@ -4,6 +4,7 @@ import type { INewsProvider } from '../domain/news/types.js'
 import type { MarketSearchDeps } from '../domain/market-data/aggregate-search.js'
 import type { EquityClientLike } from '../domain/market-data/client/types.js'
 import type { BarService } from '../domain/market-data/bars/index.js'
+import type { DatafeedRegistry } from '../domain/market-data/datafeed/index.js'
 import type { ReferenceDataService } from '../domain/market-data/reference/types.js'
 import type { Config, WebChannel } from './config.js'
 import type { TradingModePolicy } from '../services/trading-mode.js'
@@ -49,9 +50,11 @@ export interface EngineContext {
   /** Equity market-data client. Shared between the equity/analysis/sector-rotation
    *  AI tools and the /api/market/* HTTP routes (e.g. sector-rotation). */
   equityClient: EquityClientLike
-  /** Federated K-line / bar layer — unifies embedded vendors + broker (UTA)
-   *  OHLCV behind one barId-keyed interface. Consumed by the analysis tools and
-   *  (Phase 3) the /api/bars chart route. */
+  /** TradingView-native federated Datafeed registry backing `/api/datafeed/*`
+   *  and `barService`. Supports dynamic source registration and override. */
+  datafeedRegistry: DatafeedRegistry
+  /** Federated K-line / bar layer — thin backwards-compatible facade over
+   *  `datafeedRegistry`. Consumed by the analysis tools and `/api/bars/*`. */
   barService: BarService
   /** Reference-data contract (low-frequency boards: movers, macro, calendar,
    *  …). OpenAlice's own standard replacing the OpenBB-compatible
