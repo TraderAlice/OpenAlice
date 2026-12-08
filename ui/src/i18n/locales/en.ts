@@ -1328,6 +1328,8 @@ export const en = {
       officeDescription: 'Show Office in the Activity Bar. The floor is still unfinished and may change.',
       autoPrediction: 'Auto Prediction',
       autoPredictionDescription: 'Show Auto Prediction in the Activity Bar and Quick Start. This workspace is still experimental and may change.',
+      commander: 'Commander',
+      commanderDescription: 'Show Commander in the Activity Bar. This global control plane is still experimental and may change.',
     },
     agentRuntimes: {
       title: 'Agent runtimes',

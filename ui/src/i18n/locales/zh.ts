@@ -1313,6 +1313,8 @@ export const zh: Resources = {
       officeDescription: '在活动栏显示办公室入口。楼层画面仍是半成品，之后可能改。',
       autoPrediction: 'Auto Prediction',
       autoPredictionDescription: '在活动栏和快速开始中显示 Auto Prediction。该工作区仍在探索阶段，后续可能会调整。',
+      commander: 'Commander',
+      commanderDescription: '在活动栏中显示 Commander。该全局控制面仍在探索阶段，后续可能会调整。',
     },
     agentRuntimes: {
       title: 'Agent 运行时',
