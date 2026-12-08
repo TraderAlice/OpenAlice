@@ -83,6 +83,8 @@ export interface BarMeta {
   barId?: string
   provider?: string
   barCapability?: BarCapability
+  /** True when the request resolved through a Project-level asset binding. */
+  bound?: boolean
   /** Requested interval. Sources may reject unsupported intervals. */
   interval?: string
   /** Local response ceiling; not a guarantee of upstream history completeness. */
@@ -176,4 +178,6 @@ export interface BarServiceDeps {
   vendorProviders: Record<AssetClass, string>
   /** Optional shared DatafeedRegistry. When omitted, createBarService builds one from deps. */
   datafeedRegistry?: DatafeedRegistry
+  /** Optional asset-to-source binding resolver (checked before built-in vendor defaults). */
+  resolveBinding?: (assetClass: AssetClass, symbol: string) => { sourceId: string; nativeSymbol: string } | null
 }

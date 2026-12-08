@@ -211,6 +211,7 @@ export class WebPlugin implements Plugin {
         inboxStore: ctx.inboxStore,
         entityStore: ctx.entityStore,
         getWorkspaceService: () => this.workspaceServiceRef?.current ?? this.workspaceService,
+        ...(ctx.scriptDatafeedManager ? { scriptDatafeedManager: ctx.scriptDatafeedManager } : {}),
       })
     }
 
@@ -242,6 +243,7 @@ export class WebPlugin implements Plugin {
       inboxStore: ctx.inboxStore,
       entityStore: ctx.entityStore,
       getWorkspaceService: () => this.workspaceServiceRef?.current ?? this.workspaceService,
+      ...(ctx.scriptDatafeedManager ? { scriptDatafeedManager: ctx.scriptDatafeedManager } : {}),
     }, true)
 
     // ==================== Mount route modules ====================
@@ -317,6 +319,11 @@ export class WebPlugin implements Plugin {
     }))
     this.workspacesIpc = attachWorkspacesIpc(this.workspaceService)
     if (this.workspaceServiceRef) this.workspaceServiceRef.current = this.workspaceService
+    if (ctx.scriptDatafeedManager) {
+      await ctx.scriptDatafeedManager.reload().catch((err: unknown) => {
+        console.warn('[datafeed] Failed to load custom script datafeeds:', err)
+      })
+    }
     app.route('/api/workspaces', createWorkspaceRoutes(this.workspaceService))
     app.route('/api/harness-surfaces', createHarnessSurfaceRoutes(this.workspaceService.harnessSurfaces, {
       getGatewayPort: () => this.surfaceGatewayPort,

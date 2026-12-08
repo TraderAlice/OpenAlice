@@ -71,12 +71,13 @@ export class McpPlugin implements Plugin {
     private getWorkspaceService: () => WorkspaceService | null,
   ) {}
 
-  async start(_ctx: EngineContext) {
+  async start(ctx: EngineContext) {
     const toolCenter = this.toolCenter
     const workspaceToolCenter = this.workspaceToolCenter
     const inboxStore = this.inboxStore
     const entityStore = this.entityStore
     const getWorkspaceService = this.getWorkspaceService
+    const scriptDatafeedManager = ctx.scriptDatafeedManager
 
     /** Build a per-request McpServer with the global ToolCenter catalog. */
     const createGlobalMcpServer = async () => {
@@ -128,6 +129,7 @@ export class McpPlugin implements Plugin {
           scheduleControl: makeScheduleControl(svc),
           workspaceRuntimeControl: makeWorkspaceRuntimeControl(svc),
         } : {}),
+        ...(scriptDatafeedManager ? { scriptDatafeedManager } : {}),
         // Parity with the CLI gateway so external MCP consumers get the same
         // workspace_path resolution — shared helper, so the two can't drift.
         resolveWorkspace: makeWorkspaceResolver(getWorkspaceService),
@@ -258,6 +260,7 @@ export class McpPlugin implements Plugin {
       inboxStore,
       entityStore,
       getWorkspaceService,
+      ...(scriptDatafeedManager ? { scriptDatafeedManager } : {}),
     })
 
     // LOOPBACK-ONLY, ALWAYS — deliberately NOT honoring OPENALICE_BIND_HOST.

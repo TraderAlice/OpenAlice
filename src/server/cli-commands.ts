@@ -154,6 +154,7 @@ const BASE_EXPORTS: Record<string, CliExport> = {
       track: 'Maintain the shared index of durable assets and topics',
       harness: 'Review and update Project-provided Skill files while respecting Workspace preferences',
       template: 'Preview or apply managed Workspace-template updates',
+      datafeed: 'Verify, register, bind, and reload custom Workspace TS/Python K-line scrapers',
     },
     commands: {
       // Peer commands only provide collaboration addresses. Coding Agents use
@@ -249,6 +250,15 @@ const BASE_EXPORTS: Record<string, CliExport> = {
       harness: { upgrade: 'alice_harness_upgrade' },
       template: {
         upgrade: 'workspace_template_upgrade',
+      },
+      datafeed: {
+        verify: 'datafeed_verify',
+        register: 'datafeed_register',
+        unregister: 'datafeed_unregister',
+        bind: 'datafeed_bind',
+        unbind: 'datafeed_unbind',
+        list: 'datafeed_list',
+        reload: 'datafeed_reload',
       },
     },
   },

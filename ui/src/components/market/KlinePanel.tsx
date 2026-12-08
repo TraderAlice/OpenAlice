@@ -1,9 +1,10 @@
 import { useMarketBars } from '../../hooks/useMarketBars'
 import { Button } from '../ui/button'
+import { Bot, Unlink, Wrench } from 'lucide-react'
 import { MARKET_INTERVALS, MARKET_REFERENCE_COUNT, type MarketInterval } from '@traderalice/connector-protocol'
 import { BarFreshness } from './BarFreshness'
 import { WatchlistButton } from './WatchlistButton'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   createChart,
@@ -15,7 +16,10 @@ import {
   type CandlestickData,
   type HistogramData,
 } from 'lightweight-charts'
-import { barsApi, type AssetClass, type HistoricalBar, type BarSourceCandidate, type BarMeta } from '../../api/market'
+import { barsApi, type AssetClass, type HistoricalBar, type BarSourceCandidate, type BarMeta, type ScriptBarDiagnostic } from '../../api/market'
+import { datafeedApi, type ResolvedAssetBindingView } from '../../api/datafeed'
+import { listWorkspaces, type Workspace } from '../workspace/api'
+import { useWorkspace } from '../../tabs/store'
 import { readSemanticColor } from '../../theme/semanticColors'
 import { useEffectivePalette, useEffectiveTheme } from '../../theme/useEffectiveTheme'
 import { Skeleton } from '../StateViews'
@@ -87,9 +91,53 @@ interface Props {
   onSnapshot?: (snapshot: KlineSnapshot) => void
 }
 
+function landingKindForWorkspace(ws: Workspace | undefined): 'chat-landing' | 'auto-quant-landing' | 'auto-prediction-landing' {
+  if (!ws) return 'chat-landing'
+  if (ws.template?.includes('auto-quant')) return 'auto-quant-landing'
+  if (ws.template?.includes('prediction')) return 'auto-prediction-landing'
+  return 'chat-landing'
+}
+
+function buildConnectScraperPrompt(assetClass: AssetClass, symbol: string, interval: string): string {
+  return [
+    `Build and bind a custom K-line hot scraper for ${assetClass}:${symbol} (viewed at interval ${interval}).`,
+    '',
+    'Follow the `market-data` skill (`references/custom-datafeed.md`):',
+    '1. Write a lightweight TypeScript (`.ts`) or Python (`.py`) Stdio JSON v1 scraper under `datafeeds/` in this Workspace (implementing `getBars` with Unix-millisecond ascending timestamps).',
+    `2. Verify it with \`alice datafeed verify --entry datafeeds/<file> --symbol <nativeSymbol> --resolution 1D\`.`,
+    '3. Register it with `alice datafeed register --id <sourceId> --entry datafeeds/<file>`.',
+    `4. Bind this asset with \`alice datafeed bind --asset-class ${assetClass} --symbol ${symbol} --source <sourceId> --native-symbol <nativeSymbol>\`.`,
+  ].join('\n')
+}
+
+function buildRepairScraperPrompt(opts: {
+  assetClass: AssetClass
+  symbol: string
+  sourceId: string
+  entry: string
+  error: string
+  diagnostic?: ScriptBarDiagnostic | null
+}): string {
+  const lines = [
+    `Repair the custom K-line scraper for ${opts.assetClass}:${opts.symbol}.`,
+    `- Source ID: ${opts.sourceId}`,
+    `- Script path (in this Workspace): ${opts.entry}`,
+    `- Error: ${opts.error}`,
+  ]
+  if (opts.diagnostic?.stderr) {
+    lines.push('', 'Stderr excerpt:', '```', opts.diagnostic.stderr.slice(0, 1200), '```')
+  }
+  lines.push(
+    '',
+    `Inspect \`${opts.entry}\`, fix the upstream fetch/parsing issue, run \`alice datafeed verify --entry ${opts.entry} --symbol <nativeSymbol> --resolution 1D\` until all checks pass, and report what changed.`,
+  )
+  return lines.join('\n')
+}
+
 export function KlinePanel({ selection, source, onSnapshot, displayTitle, embeddedInterval, onEmbeddedIntervalChange }: Props) {
   const effectiveTheme = useEffectiveTheme()
   const effectivePalette = useEffectivePalette()
+  const openOrFocus = useWorkspace((s) => s.openOrFocus)
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const [localInterval, setLocalInterval] = useState(embeddedInterval ?? DEFAULT_INTERVAL)
@@ -147,7 +195,88 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
     else if (days != null) params.start = startDateFromToday(days)
     return params
   }, [selectedBarId, selectionSymbol, selectionAssetClass, interval, tf, embedded])
-  const { bars, meta, loading, error, retry } = useMarketBars(query)
+  const { bars, meta, loading, error, diagnostic, retry } = useMarketBars(query)
+  const [resolvedBinding, setResolvedBinding] = useState<ResolvedAssetBindingView | null>(null)
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [selectedWsId, setSelectedWsId] = useState<string>('')
+  const [unbinding, setUnbinding] = useState(false)
+
+  const refreshBinding = useCallback(() => {
+    if (embedded || !selectionSymbol || !selectionAssetClass) {
+      setResolvedBinding(null)
+      return
+    }
+    let cancelled = false
+    datafeedApi.resolveBinding(selectionAssetClass, selectionSymbol)
+      .then((res) => { if (!cancelled) setResolvedBinding(res.binding) })
+      .catch(() => { if (!cancelled) setResolvedBinding(null) })
+    return () => { cancelled = true }
+  }, [embedded, selectionSymbol, selectionAssetClass])
+
+  useEffect(() => refreshBinding(), [refreshBinding])
+
+  useEffect(() => {
+    if (embedded) return
+    let cancelled = false
+    listWorkspaces()
+      .then((list) => {
+        if (cancelled) return
+        setWorkspaces(list)
+        setSelectedWsId((prev) => prev || list[0]?.id || '')
+      })
+      .catch(() => { if (!cancelled) setWorkspaces([]) })
+    return () => { cancelled = true }
+  }, [embedded])
+
+  const openWorkspaceWithPrompt = useCallback((wsId: string | undefined, prompt: string) => {
+    const targetWs = wsId ? workspaces.find((w) => w.id === wsId) : undefined
+    const kind = landingKindForWorkspace(targetWs)
+    openOrFocus({
+      kind,
+      params: {
+        ...(wsId ? { targetWsId: wsId } : {}),
+        initialPrompt: prompt,
+      },
+    })
+  }, [workspaces, openOrFocus])
+
+  const handleConnectScraper = useCallback(() => {
+    if (!selectionSymbol || !selectionAssetClass) return
+    const targetWsId = selectedWsId || workspaces[0]?.id || undefined
+    openWorkspaceWithPrompt(targetWsId, buildConnectScraperPrompt(selectionAssetClass, selectionSymbol, interval))
+  }, [selectionSymbol, selectionAssetClass, selectedWsId, workspaces, interval, openWorkspaceWithPrompt])
+
+  const repairSourceId = diagnostic?.sourceId ?? resolvedBinding?.source?.id ?? (meta?.source === 'custom' ? meta.sourceId : undefined)
+  const repairWorkspaceId = diagnostic?.workspaceId ?? resolvedBinding?.source?.workspaceId
+  const repairEntry = diagnostic?.entry ?? resolvedBinding?.source?.entry
+
+  const handleRepairScraper = useCallback(() => {
+    if (!selectionSymbol || !selectionAssetClass || !repairSourceId || !repairEntry) return
+    openWorkspaceWithPrompt(
+      repairWorkspaceId,
+      buildRepairScraperPrompt({
+        assetClass: selectionAssetClass,
+        symbol: selectionSymbol,
+        sourceId: repairSourceId,
+        entry: repairEntry,
+        error: error ?? resolvedBinding?.health?.lastError?.message ?? 'Custom scraper health check failed',
+        diagnostic,
+      }),
+    )
+  }, [selectionSymbol, selectionAssetClass, repairSourceId, repairEntry, repairWorkspaceId, error, resolvedBinding, diagnostic, openWorkspaceWithPrompt])
+
+  const handleUnbind = useCallback(async () => {
+    if (!selectionSymbol || !selectionAssetClass) return
+    setUnbinding(true)
+    try {
+      await datafeedApi.unbindAsset(selectionAssetClass, selectionSymbol)
+      setResolvedBinding(null)
+      setSelectedBarId(null)
+      retry()
+    } finally {
+      setUnbinding(false)
+    }
+  }, [selectionSymbol, selectionAssetClass, retry])
 
   useEffect(() => {
     onSnapshot?.({ bars, meta, loading, error, interval, timeframe: tf })
@@ -294,8 +423,72 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
               className="inline-flex items-center gap-1.5 text-[11px] leading-[15px] font-medium text-muted-foreground"
               title={`Provider: ${meta.barId}${meta.barCapability ? ` (${meta.barCapability})` : ''}`}
             >
-              <span>{meta.sourceId === 'eastmoney' ? '东方财富 · 前复权' : meta.sourceId}</span>{meta.barCapability && <span>{meta.barCapability}</span>}
+              <span>{meta.sourceId === 'eastmoney' ? '东方财富 · 前复权' : meta.sourceId}</span>
+              {meta.source === 'custom' && (
+                <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary">
+                  custom{resolvedBinding?.workspaceTag ? ` · ${resolvedBinding.workspaceTag}` : ''}
+                </span>
+              )}
+              {meta.barCapability && meta.source !== 'custom' && <span>{meta.barCapability}</span>}
             </span>
+          )}
+          {!embedded && selection && (
+            <div className="flex items-center gap-1.5">
+              {resolvedBinding?.source && !resolvedBinding.workspaceMissing && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  onClick={handleRepairScraper}
+                  title={`Edit or repair ${resolvedBinding.source.entry} in ${resolvedBinding.workspaceTag ?? resolvedBinding.source.workspaceId}`}
+                >
+                  <Wrench className="mr-1 size-3" aria-hidden />
+                  Repair
+                </Button>
+              )}
+              {resolvedBinding && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={unbinding}
+                  className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  onClick={() => void handleUnbind()}
+                  title="Unbind custom source and revert to default provider"
+                >
+                  <Unlink className="mr-1 size-3" aria-hidden />
+                  Unbind
+                </Button>
+              )}
+              {!resolvedBinding && (
+                <>
+                  {workspaces.length > 1 && (
+                    <select
+                      aria-label="Target workspace for custom scraper"
+                      value={selectedWsId}
+                      onChange={(e) => setSelectedWsId(e.target.value)}
+                      className="oa-field-control h-6 max-w-[140px] cursor-pointer rounded border border-input bg-background px-1.5 text-[11px] text-muted-foreground outline-none"
+                    >
+                      {workspaces.map((ws) => (
+                        <option key={ws.id} value={ws.id}>{ws.tag || ws.id}</option>
+                      ))}
+                    </select>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={handleConnectScraper}
+                    title="Ask AI in a Workspace to write and bind a hot K-line scraper for this asset"
+                  >
+                    <Bot className="mr-1 size-3" aria-hidden />
+                    AI Scraper
+                  </Button>
+                </>
+              )}
+            </div>
           )}
           {bars && bars.length > 0 && (
             <span className="text-[11px] text-muted-foreground sm:ml-auto"
@@ -373,9 +566,37 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
           <div className="absolute top-2 right-2 text-[11px] text-muted-foreground">Loading…</div>
         )}
         {(selection || requestedBarId) && error && !loading && (
-          <div className="absolute inset-0 flex items-center justify-center flex-col gap-3 text-[13px] leading-5 text-muted-foreground px-8 text-center">
-            {error}
-            <Button variant="outline" size="sm" onClick={retry}>Retry</Button>
+          <div className="absolute inset-0 flex items-center justify-center flex-col gap-3 text-[13px] leading-5 text-muted-foreground px-8 text-center overflow-auto">
+            <p className="max-w-lg break-words text-foreground/90">{error}</p>
+            {repairEntry && (
+              <p className="font-mono text-[11px] text-muted-foreground">
+                {resolvedBinding?.workspaceTag ?? repairWorkspaceId ?? 'workspace'} · {repairEntry}
+              </p>
+            )}
+            {diagnostic?.stderr && (
+              <details className="w-full max-w-lg text-left">
+                <summary className="cursor-pointer text-[11px] font-medium text-muted-foreground">
+                  Script stderr output
+                </summary>
+                <pre className="mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-muted/40 p-2 font-mono text-[11px] text-muted-foreground">
+                  {diagnostic.stderr}
+                </pre>
+              </details>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button variant="outline" size="sm" onClick={retry}>Retry</Button>
+              {!embedded && selection && repairEntry && repairSourceId ? (
+                <Button size="sm" onClick={handleRepairScraper}>
+                  <Wrench className="mr-1.5 size-3.5" aria-hidden />
+                  Repair with AI
+                </Button>
+              ) : !embedded && selection ? (
+                <Button size="sm" onClick={handleConnectScraper}>
+                  <Bot className="mr-1.5 size-3.5" aria-hidden />
+                  Connect Scraper with AI
+                </Button>
+              ) : null}
+            </div>
           </div>
         )}
       </div>

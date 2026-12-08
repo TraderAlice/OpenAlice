@@ -146,4 +146,85 @@ describe('TradingView UDF /api/datafeed routes', () => {
       d: [{ s: 'ok', n: 'demo|AAPL', v: { lp: 185.2 } }],
     })
   })
+
+  it('supports custom script verify, register, bind, resolve, and live UDF history', async () => {
+    const { mkdtemp, rm, writeFile } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { createScriptDatafeedManager } = await import('../../domain/market-data/datafeed/index.js')
+
+    const dir = await mkdtemp(join(tmpdir(), 'oa-df-route-'))
+    try {
+      await writeFile(join(dir, 'live.ts'), `
+import { readFileSync } from 'node:fs'
+const req = JSON.parse(readFileSync(0, 'utf8'))
+if (req.method === 'getBars') {
+  console.log(JSON.stringify({
+    ok: true,
+    data: {
+      bars: [
+        { time: 1704067200000, open: 20, high: 22, low: 19, close: 21, volume: 500 },
+      ],
+      noData: false,
+    },
+  }))
+} else {
+  console.log(JSON.stringify({ ok: false, error: 'unsupported', unsupported: true }))
+}
+`, 'utf8')
+
+      const registry = createDatafeedRegistry()
+      const manager = createScriptDatafeedManager({
+        filePath: join(dir, 'datafeeds.json'),
+        datafeedRegistry: registry,
+        resolveWorkspace: (id) => id === 'ws-1' ? { id: 'ws-1', dir, tag: 'Main WS' } : null,
+      })
+      const app = createDatafeedRoutes({ datafeedRegistry: registry, scriptDatafeedManager: manager })
+
+      const verifyRes = await app.request('/custom/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId: 'ws-1', entry: 'live.ts', symbol: 'TEST' }),
+      })
+      expect(verifyRes.status).toBe(200)
+      expect(await verifyRes.json()).toMatchObject({ ok: true })
+
+      const regRes = await app.request('/custom/sources', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'live-ts', workspaceId: 'ws-1', entry: 'live.ts' }),
+      })
+      expect(regRes.status).toBe(200)
+
+      const bindRes = await app.request('/bindings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assetClass: 'equity', symbol: 'TEST', sourceId: 'live-ts' }),
+      })
+      expect(bindRes.status).toBe(200)
+
+      const resolvedRes = await app.request('/bindings/resolve?assetClass=equity&symbol=TEST')
+      expect(resolvedRes.status).toBe(200)
+      expect(await resolvedRes.json()).toMatchObject({
+        binding: {
+          barId: 'live-ts|TEST',
+          workspaceTag: 'Main WS',
+        },
+      })
+
+      const histRes = await app.request('/history?symbol=live-ts%7CTEST&resolution=1D&from=1704000000&to=1704200000')
+      expect(histRes.status).toBe(200)
+      expect(await histRes.json()).toEqual({
+        s: 'ok',
+        t: [1_704_067_200],
+        o: [20],
+        h: [22],
+        l: [19],
+        c: [21],
+        v: [500],
+      })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 })
