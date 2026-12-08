@@ -1,4 +1,4 @@
-export { createBarService } from './bar-service.js'
+export { createBarService, buildDefaultDatafeedRegistry } from './bar-service.js'
 export {
   parseBarId,
   formatBarId,
