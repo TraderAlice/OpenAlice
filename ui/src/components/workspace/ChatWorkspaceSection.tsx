@@ -61,7 +61,6 @@ import { orderSessionsForSidebar, orderWorkspacesForSidebar } from './sidebar-or
 import { useWorkspaceSessionDirectories } from '../../hooks/useWorkspaceSessionDirectory'
 import { useReorderMotion } from './useReorderMotion'
 import { preferencesApi } from '../../api/preferences'
-import { useHarnessPreferences } from '../../hooks/useHarnessPreferences'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -140,6 +139,7 @@ export function ChatWorkspaceSection({
   placement = 'sidebar',
   compact = false,
   searchQuery,
+  allowNew = true,
 }: {
   onNavigate?: () => void
   mode?: 'chat' | 'auto-quant' | 'prediction'
@@ -148,6 +148,7 @@ export function ChatWorkspaceSection({
   placement?: 'sidebar' | 'navigation'
   compact?: boolean
   searchQuery?: string
+  allowNew?: boolean
 }): ReactElement | null {
   const { t } = useTranslation()
   const ctx = useWorkspaces()
@@ -184,14 +185,10 @@ export function ChatWorkspaceSection({
     () => chatWorkspaces.map((workspace) => workspace.id),
     [chatWorkspaces],
   )
-  const { preferences: harnessPreferences } = useHarnessPreferences()
   const rosterJoin = useMemo(() => ({
-    includeHeadlessBornSessions: harnessPreferences.showHeadlessBornSessions,
-    includeIssueAttachedSessions: harnessPreferences.showIssueAttachedSessions,
-  }), [
-    harnessPreferences.showHeadlessBornSessions,
-    harnessPreferences.showIssueAttachedSessions,
-  ])
+    includeHeadlessBornSessions: true,
+    includeIssueAttachedSessions: true,
+  }), [])
   const sessionDirectories = useWorkspaceSessionDirectories(chatWorkspaceIds)
   const rosterByWorkspace = useMemo(() => {
     const next = new Map<string, HarnessSession[]>()
@@ -481,7 +478,16 @@ export function ChatWorkspaceSection({
       onDetails={() => currentWorkspace && navigate({ kind: 'workspace-details', params: { wsId: currentWorkspace.id, source } })}
       onUpgrade={() => currentWorkspace && ctx.openAgentConfig(currentWorkspace.id, undefined, 'template')}
       onSelectWorkspace={(workspaceId) => selectHarnessWorkspace(workspaceId, () => {
-        navigate({ kind: landingKind, params: { targetWsId: workspaceId } })
+        if (allowNew) {
+          navigate({ kind: landingKind, params: { targetWsId: workspaceId } })
+          return
+        }
+        const firstRow = rosterByWorkspace.get(workspaceId)?.[0]
+        if (firstRow) {
+          navigate({ kind: 'workspace', params: { wsId: workspaceId, sessionId: firstRow.session.id, source } })
+        } else {
+          navigate({ kind: 'threads', params: {} })
+        }
       })}
       onBrowseSessions={(restoreFocus) => openConversationBrowser(currentWorkspace?.id ?? null, restoreFocus)}
       onCreateWorkspace={() => setShowCreate(true)}
@@ -511,8 +517,8 @@ export function ChatWorkspaceSection({
           compactIcon={mode === 'chat' ? <MessageSquare size={15} strokeWidth={1.75} aria-hidden />
             : mode === 'auto-quant' ? <ChartNoAxesCombined size={17} strokeWidth={1.75} aria-hidden /> : <Radar size={17} strokeWidth={1.75} aria-hidden />}
           active={(isWsFocus && (compact || !selection?.sessionId)) || landingOwnsStatus || (compact && studioActive) || (focused?.kind === 'workspace-details' && focused.params.source === source)}
-          showNewAction={mode === 'chat' || Boolean(navigationLoaded && !navigationError && currentWorkspace)}
-          newLabel={newLabel} onOpen={openLanding} menu={contextMenu}
+          showNewAction={allowNew && (mode === 'chat' || Boolean(navigationLoaded && !navigationError && currentWorkspace))}
+          newLabel={newLabel} onOpen={allowNew ? openLanding : undefined} menu={contextMenu}
         >
           {(navigationError || sessionDirectories.error) ? (
             <RefreshNotice message={t('workspace.dataUnavailableSidebar')} actionLabel={t('common.retry')}
@@ -520,12 +526,12 @@ export function ChatWorkspaceSection({
           ) : !navigationLoaded ? (
             <div className="space-y-2 px-2 py-2" aria-label={t('common.loading')}><Skeleton className="h-3 w-24" /><Skeleton className="h-3 w-32" /></div>
           ) : null}
-          {mode !== 'chat' && navigationLoaded && !navigationError && chatWorkspaces.length > 0 && (
+          {mode !== 'chat' && navigationLoaded && !navigationError && (allowNew ? chatWorkspaces.length > 0 : Boolean(currentWorkspace)) && (
             <HarnessWorkspaceEntry active={studioActive}
               state={currentWorkspace ? 'ready' : 'select'}
               onOpen={() => currentWorkspace
                 ? navigate({ kind: 'harness-surface', params: { wsId: currentWorkspace.id, capability: 'studio', source: mode } })
-                : openLanding()} />
+                : allowNew ? openLanding() : undefined} />
           )}
           {runningGroup}
           {visibleNavigationSessions.map(row => (
@@ -719,8 +725,8 @@ export function ChatWorkspaceSection({
         open={conversationBrowserOpen}
         workspaces={chatWorkspaces}
         directories={sessionDirectories.directories}
-        includeHeadlessBornSessions={harnessPreferences.showHeadlessBornSessions}
-        includeIssueAttachedSessions={harnessPreferences.showIssueAttachedSessions}
+        includeHeadlessBornSessions
+        includeIssueAttachedSessions
         currentWorkspaceId={conversationWorkspaceId}
         isRowActive={isRosterRowActive}
         restoreFocusRef={dialogRestoreFocusRef}

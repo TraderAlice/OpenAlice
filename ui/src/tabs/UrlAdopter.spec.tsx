@@ -189,20 +189,23 @@ describe('UrlAdopter Auto Prediction', () => {
   })
 })
 
-describe('UrlAdopter Settings visibility', () => {
-  it('redirects the former Harness path to visibility settings', async () => {
-    render(
-      <MemoryRouter initialEntries={['/settings/harness']}>
-        <UrlAdopter />
-      </MemoryRouter>,
-    )
+describe('UrlAdopter Settings visibility retirement', () => {
+  it.each(['/settings/harness', '/settings/visibility'])(
+    'redirects retired %s path to /threads',
+    async (path) => {
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <UrlAdopter />
+        </MemoryRouter>,
+      )
 
-    await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({
-      kind: 'settings',
-      params: { category: 'visibility' },
-    }))
-    expect(mocks.setSidebar).toHaveBeenCalledWith('settings')
-  })
+      await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({
+        kind: 'threads',
+        params: {},
+      }))
+      expect(mocks.setSidebar).toHaveBeenCalledWith('threads')
+    },
+  )
 })
 
 describe('UrlAdopter Settings Agent runtimes', () => {

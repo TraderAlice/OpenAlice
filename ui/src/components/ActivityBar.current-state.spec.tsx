@@ -162,7 +162,7 @@ describe('ActivityBar current destination', () => {
     render(<ActivityBar open onClose={vi.fn()} />)
     expect(screen.getByRole('button', { name: 'Threads' }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('button', { name: 'Quick Start' }).hasAttribute('aria-current')).toBe(false)
-    expect(screen.getByRole('button', { name: 'Commander' }).hasAttribute('aria-current')).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Commander' })).toBeNull()
     expect(document.querySelectorAll('nav [aria-current="page"]')).toHaveLength(1)
     expect(screen.getByTestId('activity-threads-divider')).toBeTruthy()
   })
@@ -228,14 +228,15 @@ describe('ActivityBar current destination', () => {
     expect(screen.getByTestId('activity-bar').getAttribute('data-rail-layout')).toBe('compact')
   })
 
-  it('marks Commander active and opens /commander when clicked', () => {
+  it('omits standalone Commander from the rail and marks Quick Start active when viewing /commander', () => {
     mocks.selectedSidebar = 'commander'
     mocks.focusedKind = 'commander'
     render(<ActivityBar open onClose={vi.fn()} />)
-    const button = screen.getByRole('button', { name: 'Commander' })
-    expect(button.getAttribute('aria-current')).toBe('page')
-    button.click()
-    expect(mocks.setSidebar).toHaveBeenCalledWith('commander')
-    expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'commander', params: {} })
+    expect(screen.queryByRole('button', { name: 'Commander' })).toBeNull()
+    const quickStart = screen.getByRole('button', { name: 'Quick Start' })
+    expect(quickStart.getAttribute('aria-current')).toBe('page')
+    quickStart.click()
+    expect(mocks.setSidebar).toHaveBeenCalledWith('quick-start')
+    expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'quick-start', params: {} })
   })
 })

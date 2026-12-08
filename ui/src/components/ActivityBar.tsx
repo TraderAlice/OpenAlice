@@ -140,7 +140,12 @@ export function ActivityBar({
       office: officeNav,
       autoPrediction: autoPredictionNav,
     })
-      .map(section => ({ ...section, items: section.items.filter(item => item.page !== 'auto-quant' && item.page !== 'prediction') }))
+      .map(section => ({
+        ...section,
+        items: section.items.filter(
+          item => item.page !== 'commander' && item.page !== 'auto-quant' && item.page !== 'prediction',
+        ),
+      }))
       .filter(section => section.items.length > 0),
     [layout, officeNav, autoPredictionNav, project?.product],
   )
@@ -255,15 +260,13 @@ export function ActivityBar({
                     {section.items.map((item, itemIndex) => {
                       const sec = activitySectionFor(item.page)
                       const isActive = item.page === 'chat'
-                        ? focusedKind === 'quick-start'
-                        : item.page === 'commander'
-                          ? focusedKind === 'commander' || selectedSidebar === 'commander'
-                          : item.page === 'threads'
-                            ? isThreadsActive
-                            : selectedSidebar === sec
+                        ? isQuickStartOrCommander
+                        : item.page === 'threads'
+                          ? isThreadsActive
+                          : selectedSidebar === sec
                       const Icon = item.icon
                       let badge: { count: number; label: string; tone: 'neutral' | 'info' } | null = null
-                      if (item.page === 'commander' && commanderUnreadReports > 0) {
+                      if (item.page === 'chat' && commanderUnreadReports > 0) {
                         badge = {
                           count: commanderUnreadReports,
                           label: t('commander.pendingReports', { count: commanderUnreadReports }),

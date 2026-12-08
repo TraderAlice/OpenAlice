@@ -188,7 +188,7 @@ export function editorGroupsFromLayout(
       label: group.label,
       labelKey: builtin?.labelKey,
       items: group.items.flatMap((page) => {
-        if (page === 'auto-quant' || page === 'prediction') return []
+        if (page === 'commander' || page === 'auto-quant' || page === 'prediction') return []
         if (!pageAllowedForProduct(page, flags.product)) return []
         const leaf = catalogIndex.get(page)
         if (!leaf) return []

@@ -126,13 +126,17 @@ describe('ChatPageShell', () => {
     )
     expect(useThreadsState.getState().lastSpec).toEqual(wsSpec)
 
+    const studioSpec: ViewSpec = { kind: 'harness-surface', params: { wsId: 'aq-1', capability: 'studio', source: 'auto-quant' } }
+    rerender(<ChatPageShell mode="auto-quant" spec={studioSpec}><div>Studio</div></ChatPageShell>)
+    expect(useThreadsState.getState().lastSpec).toEqual(studioSpec)
+
+    // Landing composers and non-rememberable specs must not overwrite lastSpec.
     const landingSpec: ViewSpec = { kind: 'auto-quant-landing', params: { targetWsId: 'aq-1' } }
     rerender(<ChatPageShell mode="auto-quant" spec={landingSpec}><div>Landing</div></ChatPageShell>)
-    expect(useThreadsState.getState().lastSpec).toEqual(landingSpec)
+    expect(useThreadsState.getState().lastSpec).toEqual(studioSpec)
 
-    // Non-rememberable spec must not overwrite lastSpec.
     const commanderSpec: ViewSpec = { kind: 'commander', params: {} }
     rerender(<ChatPageShell mode="chat" spec={commanderSpec}><div>Commander</div></ChatPageShell>)
-    expect(useThreadsState.getState().lastSpec).toEqual(landingSpec)
+    expect(useThreadsState.getState().lastSpec).toEqual(studioSpec)
   })
 })

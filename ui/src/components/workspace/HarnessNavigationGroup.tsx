@@ -10,7 +10,7 @@ export function HarnessNavigationGroup({ title, compact, compactIcon, active, ne
   active: boolean
   newLabel: string
   showNewAction?: boolean
-  onOpen: () => void
+  onOpen?: () => void
   menu: ReactNode
   children: ReactNode
 }) {
@@ -29,15 +29,22 @@ export function HarnessNavigationGroup({ title, compact, compactIcon, active, ne
   }
   return (
     <section aria-label={label} className="oa-harness-nav-group min-w-0">
-      <div className={`oa-harness-nav-header flex min-h-(--oa-nav-height) items-center rounded-md ${active ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60'}`}>
-        <button type="button" aria-label={label} aria-current={active ? 'page' : undefined} onClick={onOpen}
-          className={`oa-nav-item oa-primary-nav-row flex min-w-0 flex-1 items-center rounded-md text-left font-normal aria-[current=page]:font-medium ${active ? 'text-foreground' : 'text-sidebar-foreground hover:text-foreground'}`}>
-          <span className="oa-navigation-icon">{compactIcon}</span>
-          <span className="truncate">{title}</span>
-        </button>
+      <div className={`oa-harness-nav-header flex min-h-(--oa-nav-height) items-center rounded-md ${onOpen ? (active ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60') : ''}`}>
+        {onOpen ? (
+          <button type="button" aria-label={label} aria-current={active ? 'page' : undefined} onClick={onOpen}
+            className={`oa-nav-item oa-primary-nav-row flex min-w-0 flex-1 items-center rounded-md text-left font-normal aria-[current=page]:font-medium ${active ? 'text-foreground' : 'text-sidebar-foreground hover:text-foreground'}`}>
+            <span className="oa-navigation-icon">{compactIcon}</span>
+            <span className="truncate">{title}</span>
+          </button>
+        ) : (
+          <div className="oa-primary-nav-row flex min-w-0 flex-1 items-center text-left font-medium text-muted-foreground">
+            <span className="oa-navigation-icon">{compactIcon}</span>
+            <span className="truncate">{title}</span>
+          </div>
+        )}
         <div className="oa-harness-nav-actions flex shrink-0 items-center pr-1">
           {menu}
-          {showNewAction && <button type="button" aria-label={`${title}: ${newLabel}`} title={newLabel} onClick={onOpen}
+          {showNewAction && onOpen && <button type="button" aria-label={`${title}: ${newLabel}`} title={newLabel} onClick={onOpen}
             className="oa-icon-action oa-workspace-row-action flex h-8 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-sidebar-accent hover:text-foreground">
             <Plus size={14} aria-hidden />
           </button>}
