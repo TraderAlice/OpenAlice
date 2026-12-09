@@ -13,7 +13,7 @@ import {
 // runs go through headless workspace dispatch (cron → workspace).
 import { loadConfig, readMarketDataConfig } from './core/config.js'
 import { printLegacyDataNotice } from './core/legacy-data-notice.js'
-import { dataPath, userDataHome } from '@/core/paths.js'
+import { dataPath, defaultPath, userDataHome } from '@/core/paths.js'
 import { resolveLauncherRoot } from '@/workspaces/config.js'
 import type { Plugin, EngineContext } from './core/types.js'
 import { McpPlugin } from './server/mcp.js'
@@ -46,7 +46,7 @@ import { createQuantTools } from './tool/quant.js'
 import { createSnapshotTools } from './tool/snapshot.js'
 import { createSimulateTools } from './tool/simulate.js'
 import { buildDefaultDatafeedRegistry, createBarService } from './domain/market-data/bars/index.js'
-import { createScriptDatafeedManager } from './domain/market-data/datafeed/index.js'
+import { createScriptDatafeedManager, type ScriptDatafeedManager } from './domain/market-data/datafeed/index.js'
 import { createReferenceData } from './domain/market-data/reference/service.js'
 import { createSectorRotationTools } from './tool/sector-rotation.js'
 import { createReferenceBoardTools } from './tool/reference-board.js'
@@ -230,29 +230,34 @@ async function main() {
   // WorkspaceService even though WebPlugin — its actual creator — starts later.
   const workspaceServiceRef = createWorkspaceServiceRef()
 
-  // TradingView-native Datafeed registry + custom Workspace script manager +
+  // TradingView-native Datafeed registry + unified official/Workspace script manager +
   // backwards-compatible BarService facade.
-  const barDeps = {
-    marketSearch,
-    equityClient,
-    cryptoClient,
-    currencyClient,
-    commodityClient,
+  let scriptDatafeedManager!: ScriptDatafeedManager
+  const datafeedRegistry = buildDefaultDatafeedRegistry({
     utaManager,
     vendorProviders: config.marketData.providers,
-  }
-  const datafeedRegistry = buildDefaultDatafeedRegistry(barDeps)
-  const scriptDatafeedManager = createScriptDatafeedManager({
+    bindingSearch: (query) => scriptDatafeedManager?.searchBindings(query) ?? [],
+  })
+  scriptDatafeedManager = createScriptDatafeedManager({
     filePath: dataPath('datafeeds.json'),
+    builtinDir: defaultPath('datafeeds'),
     datafeedRegistry,
+    getExtraVendors: () => config.marketData.extraVendors,
+    getFmpApiKey: () => config.marketData.providerKeys.fmp,
     resolveWorkspace: (id) => {
       const svc = workspaceServiceRef.current
       const meta = svc?.resolveRuntimeWorkspace?.(id) ?? svc?.registry.get(id)
       return meta ? { id: meta.id, dir: meta.dir, tag: meta.tag } : null
     },
   })
+  // Register official scripts immediately at boot (Workspace scripts finish
+  // resolving once WebPlugin initializes WorkspaceService and calls reload() again).
+  await scriptDatafeedManager.reload().catch((err: unknown) => {
+    console.warn('[datafeed] Failed to initialize script datafeeds:', err)
+  })
   const barService = createBarService({
-    ...barDeps,
+    utaManager,
+    vendorProviders: config.marketData.providers,
     datafeedRegistry,
     resolveBinding: (assetClass, symbol) => {
       const resolved = scriptDatafeedManager.resolveBinding(assetClass, symbol)

@@ -18,6 +18,7 @@ import {
 } from 'lightweight-charts'
 import { barsApi, type AssetClass, type HistoricalBar, type BarSourceCandidate, type BarMeta, type ScriptBarDiagnostic } from '../../api/market'
 import { datafeedApi, type ResolvedAssetBindingView } from '../../api/datafeed'
+import { useDatafeedCatalogStore } from '../../live/datafeed-catalog'
 import { listWorkspaces, type Workspace } from '../workspace/api'
 import { useWorkspace } from '../../tabs/store'
 import { readSemanticColor } from '../../theme/semanticColors'
@@ -106,7 +107,7 @@ function buildConnectScraperPrompt(assetClass: AssetClass, symbol: string, inter
     '1. Write a lightweight TypeScript (`.ts`) or Python (`.py`) Stdio JSON v1 scraper under `datafeeds/` in this Workspace (implementing `getBars` with Unix-millisecond ascending timestamps).',
     `2. Verify it with \`alice datafeed verify --entry datafeeds/<file> --symbol <nativeSymbol> --resolution 1D\`.`,
     '3. Register it with `alice datafeed register --id <sourceId> --entry datafeeds/<file>`.',
-    `4. Bind this asset with \`alice datafeed bind --asset-class ${assetClass} --symbol ${symbol} --source <sourceId> --native-symbol <nativeSymbol>\`.`,
+    `4. Bind this asset with \`alice datafeed bind --asset-class ${assetClass} --symbol ${symbol} --source <sourceId> --native-symbol <nativeSymbol> --display-name "<Human Name>"\`.`,
   ].join('\n')
 }
 
@@ -272,6 +273,7 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
       await datafeedApi.unbindAsset(selectionAssetClass, selectionSymbol)
       setResolvedBinding(null)
       setSelectedBarId(null)
+      void useDatafeedCatalogStore.getState().refresh({ silent: true, force: true })
       retry()
     } finally {
       setUnbinding(false)

@@ -2,8 +2,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collap
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, X } from 'lucide-react'
+import { Bot, ChevronDown, Database, X } from 'lucide-react'
 import { type AssetClass, type BarSourceCandidate } from '../api/market'
+import { useDatafeedCatalog } from '../live/datafeed-catalog'
 import { useAssetSearch } from './market/useAssetSearch'
 import { useWorkspace } from '../tabs/store'
 import { useWatchlist } from '../tabs/watchlist-store'
@@ -47,9 +48,13 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
+  const [boundOpen, setBoundOpen] = useState(true)
   const [watchlistOpen, setWatchlistOpen] = useState(true)
   // Shared with the main search box — one search logic, no drift.
   const { results, loading } = useAssetSearch(query)
+  const { sources: datafeedSources, bindings, unbindAsset } = useDatafeedCatalog()
+  const activeFeedCount = datafeedSources.filter((s) => s.active).length
+  const brokenFeedCount = datafeedSources.filter((s) => s.enabled && s.health.status === 'broken').length
   const [highlight, setHighlight] = useState(0)
 
   useEffect(() => {
@@ -128,7 +133,22 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
               </div>
             )}
             {!loading && results.length === 0 && (
-              <p className="px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">{t('market.noMatches')}</p>
+              <div className="px-3 py-1.5 space-y-1">
+                <p className="text-[12px] leading-relaxed text-muted-foreground">{t('market.noMatches')}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sym = query.trim().toUpperCase()
+                    if (!sym) return
+                    setQuery('')
+                    openOrFocus({ kind: 'market-detail', params: { assetClass: 'equity', symbol: sym } })
+                  }}
+                  className="flex w-full items-center gap-1.5 rounded-md border border-dashed border-primary/40 bg-primary/5 px-2.5 py-1.5 text-left text-[12px] font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                >
+                  <Bot className="size-3.5 shrink-0" aria-hidden />
+                  <span className="leading-snug">{t('market.openAndConnectScraper', { symbol: query.trim() })}</span>
+                </button>
+              </div>
             )}
             {results.map((c, index) => (
               <div
@@ -167,6 +187,93 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
             active={isFocused('market-list')}
             onClick={() => openOrFocus({ kind: 'market-list', params: {} })}
           />
+          <SidebarRow
+            label={
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Database className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                <span className="truncate">{t('market.datafeedsNav')}</span>
+              </span>
+            }
+            active={isFocused('market-datafeeds')}
+            onClick={() => openOrFocus({ kind: 'market-datafeeds', params: {} })}
+            trail={
+              <span className="flex items-center gap-1.5 shrink-0">
+                {brokenFeedCount > 0 && (
+                  <span
+                    className="size-2 rounded-full bg-destructive"
+                    title={t('market.datafeedBrokenBanner', { count: brokenFeedCount })}
+                    aria-label={t('market.datafeedBrokenBanner', { count: brokenFeedCount })}
+                  />
+                )}
+                {activeFeedCount > 0 && (
+                  <span className="text-[11px] tabular-nums text-muted-foreground">{activeFeedCount}</span>
+                )}
+              </span>
+            }
+          />
+          <Collapsible open={boundOpen} onOpenChange={setBoundOpen}>
+            <CollapsibleTrigger aria-label={t('market.boundAssets')} className="oa-nav-row group mx-2 flex min-h-10 w-[calc(100%-1rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] leading-[18px] text-sidebar-foreground hover:bg-sidebar-accent/60 focus-visible:outline-2 focus-visible:outline-ring md:min-h-8">
+              <span>{t('market.boundAssets')}</span>
+              {bindings.length > 0 && <span className="text-[11px] tabular-nums text-muted-foreground">{bindings.length}</span>}
+              <ChevronDown aria-hidden className="ml-auto size-3.5 text-muted-foreground transition-transform duration-[180ms] group-aria-[expanded=false]:-rotate-90 motion-reduce:transition-none" />
+            </CollapsibleTrigger>
+            <CollapsibleContent aria-hidden={!boundOpen} inert={!boundOpen}>
+              <div className="ml-3 border-l border-border/50">
+                {bindings.length === 0 ? (
+                  <p className="px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
+                    {t('market.emptyBoundAssetsHint')}
+                  </p>
+                ) : (
+                  bindings.map((b) => {
+                    const dotColor = b.health.status === 'healthy'
+                      ? 'bg-success'
+                      : b.health.status === 'broken'
+                        ? 'bg-destructive'
+                        : 'bg-muted-foreground/50'
+                    return (
+                      <SidebarRow
+                        key={b.assetKey}
+                        label={
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <span className={`size-1.5 rounded-full shrink-0 ${dotColor}`} aria-hidden />
+                            <span className="font-mono font-semibold shrink-0">{b.symbol}</span>
+                            {b.displayName && <span className="text-muted-foreground truncate">{b.displayName}</span>}
+                          </span>
+                        }
+                        active={isFocusedDetail(b.assetClass, b.symbol, b.barId) || isFocusedDetail(b.assetClass, b.symbol)}
+                        onClick={() =>
+                          openOrFocus({
+                            kind: 'market-detail',
+                            params: { assetClass: b.assetClass, symbol: b.symbol, source: b.barId },
+                          })
+                        }
+                        trail={
+                          <>
+                            <span className="text-[10px] text-muted-foreground truncate max-w-[72px]" title={b.barId}>
+                              {b.sourceId}
+                            </span>
+                            <Button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void unbindAsset(b.assetClass, b.symbol)
+                              }}
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-muted-foreground/70 hover:text-destructive focus-visible:text-destructive"
+                              aria-label={t('market.unbindAsset', { symbol: b.symbol })}
+                            >
+                              <X className="size-3" aria-hidden />
+                            </Button>
+                          </>
+                        }
+                      />
+                    )
+                  })
+                )}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
           <Collapsible open={watchlistOpen} onOpenChange={setWatchlistOpen}>
             <CollapsibleTrigger aria-label={t('market.watchlist')} className="oa-nav-row group mx-2 flex min-h-10 w-[calc(100%-1rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] leading-[18px] text-sidebar-foreground hover:bg-sidebar-accent/60 focus-visible:outline-2 focus-visible:outline-ring md:min-h-8">
               <span>{t('market.watchlist')}</span>

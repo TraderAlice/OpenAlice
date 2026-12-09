@@ -6,10 +6,10 @@
  * `getMarks`, `getDepth`, `subscribeBars`) as the primary internal standard
  * for K-lines and market data feeds.
  *
- * Legacy built-in OpenTypeBB vendors (`yfinance`, `fmp`, `eastmoney`, `twse`)
- * and UTA broker accounts are encapsulated underneath this interface as
- * special-case adapters. Future external UDF HTTP services or hot-editable
- * scraper scripts implement this same contract directly with zero translation.
+ * Every K-line source runs through one of two engines underneath this contract:
+ *  - `ScriptDatafeed` (shipped official scripts in `default/datafeeds/*.ts`
+ *    plus user Workspace hot scrapers)
+ *  - `UtaDatafeed` (live authenticated broker accounts)
  *
  * Cross-source federation uses `sourceId|nativeSymbol` (matching existing
  * `barId` / `aliceId` conventions so CCXT derivatives containing `:` never
@@ -72,6 +72,8 @@ export interface SearchSymbolResultItem {
   assetClass?: AssetClass | 'unknown'
   barCapability?: BarCapability
   sourceKind?: DatafeedKind
+  /** True when the candidate came from an explicit Project-level asset binding. */
+  bound?: boolean
 }
 
 /** TradingView `/symbols` (`LibrarySymbolInfo`) payload (+ optional OpenAlice provenance). */
@@ -240,6 +242,26 @@ export interface DynamicDatafeedProvider {
   searchAll?(userInput: string, opts?: SearchSymbolsOpts): Promise<SearchSymbolResultItem[]>
 }
 
+export interface DatafeedHealthError {
+  readonly method: string
+  readonly symbol?: string
+  readonly resolution?: string
+  readonly message: string
+  readonly stderr?: string
+  readonly exitCode?: number | null
+  readonly timedOut?: boolean
+  readonly at: string
+}
+
+export interface DatafeedHealth {
+  readonly status: 'unknown' | 'healthy' | 'broken'
+  readonly consecutiveFailures: number
+  readonly lastOkAt?: string
+  readonly lastErrorAt?: string
+  readonly lastDurationMs?: number
+  readonly lastError?: DatafeedHealthError
+}
+
 export interface DatafeedSourceDescriptor {
   id: string
   kind: DatafeedKind
@@ -251,6 +273,7 @@ export interface DatafeedSourceDescriptor {
   supports_quotes: boolean
   supports_marks: boolean
   supports_depth: boolean
+  health?: DatafeedHealth
 }
 
 export interface FederatedSearchOpts {
@@ -266,6 +289,12 @@ export interface DatafeedRegistry {
   registerDynamicProvider(provider: DynamicDatafeedProvider): void
   resolveFeed(sourceId: string): Promise<Datafeed | undefined>
   listSources(): Promise<DatafeedSourceDescriptor[]>
+
+  // Unified health telemetry across all feeds (official scripts, custom scripts, UTA)
+  getHealth(sourceId: string): DatafeedHealth
+  recordHealthOk(sourceId: string, durationMs: number): void
+  recordHealthError(sourceId: string, error: DatafeedHealthError, durationMs?: number): void
+  clearHealth(sourceId: string): void
 
   // Federated TradingView Datafeed API
   getConfig(): Promise<DatafeedConfiguration>

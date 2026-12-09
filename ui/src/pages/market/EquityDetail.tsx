@@ -10,13 +10,13 @@ interface Props {
   source?: string
   displayName?: string
   securityCode?: string
+  klineOnly?: boolean
 }
 
-export function EquityDetail({ symbol, source, displayName, securityCode }: Props) {
-  // Eastmoney intentionally owns only Chinese-name discovery + forward-adjusted
-  // K-lines. Its native secid (`1.600519`) is not a Yahoo/FMP ticker, so feeding
-  // it into the default quote/fundamental panels produces misleading failures.
-  const klineOnly = source?.startsWith('eastmoney|') === true
+export function EquityDetail({ symbol, source, displayName, securityCode, klineOnly: klineOnlyProp }: Props) {
+  // Eastmoney and custom Workspace scrapers focus on K-lines without US-equity
+  // Yahoo/FMP fundamental cards, so render a clean K-line-first layout.
+  const klineOnly = klineOnlyProp ?? (source?.startsWith('eastmoney|') === true)
 
   return (
     <div className="flex flex-col gap-3">

@@ -73,6 +73,7 @@ export function UrlAdopter() {
         />
         <Route path="/news" element={<Navigate to="/market/news" replace />} />
         <Route path="/market" element={<AdoptTraderStatic spec={{ kind: 'market-list', params: {} }} />} />
+        <Route path="/market/datafeeds" element={<AdoptTraderStatic spec={{ kind: 'market-datafeeds', params: {} }} />} />
         <Route path="/market/rotation" element={<AdoptTraderStatic spec={{ kind: 'market-rotation', params: {} }} />} />
         <Route path="/market/news" element={<AdoptNewsSelection />} />
         {/* Static `boards` segment outranks /market/:assetClass/:symbol in
@@ -509,6 +510,7 @@ function specToSection(spec: ViewSpec): ActivitySection {
     case 'office':             return 'office'
     case 'news':
     case 'market-list':
+    case 'market-datafeeds':
     case 'market-rotation':
     case 'market-board':
     case 'market-detail':      return 'market'

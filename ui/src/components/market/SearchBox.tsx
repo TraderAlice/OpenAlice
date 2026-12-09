@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Bot } from 'lucide-react'
 import { type BarSourceCandidate, type AssetClass } from '../../api/market'
 import { isImeComposing } from '../form'
 import { useAssetSearch } from './useAssetSearch'
@@ -92,7 +93,23 @@ export function SearchBox() {
             <div className="px-3 py-2 text-[13px] text-muted-foreground">{t('market.searching')}</div>
           )}
           {!loading && results.length === 0 && (
-            <div className="px-3 py-2 text-[13px] text-muted-foreground">{t('market.noMatches')}</div>
+            <div className="px-3 py-2 space-y-2">
+              <div className="text-[13px] text-muted-foreground">{t('market.noMatches')}</div>
+              <button
+                type="button"
+                onClick={() => {
+                  const sym = query.trim().toUpperCase()
+                  if (!sym) return
+                  setOpen(false)
+                  setQuery('')
+                  navigate({ pathname: `/market/equity/${encodeURIComponent(sym)}` })
+                }}
+                className="flex w-full items-center gap-2 rounded-lg border border-dashed border-primary/40 bg-primary/5 px-3 py-2 text-left text-[13px] font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+              >
+                <Bot className="size-4 shrink-0" aria-hidden />
+                <span>{t('market.openAndConnectScraper', { symbol: query.trim() })}</span>
+              </button>
+            </div>
           )}
           {results.map((r, i) => (
             <button

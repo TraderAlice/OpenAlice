@@ -1,16 +1,29 @@
 /**
- * ScriptDatafeedManager — bridges Project-level custom source registry & asset
- * bindings (`$OPENALICE_HOME/data/datafeeds.json`), owning Coding Workspaces,
- * isolated script execution, per-source health tracking, and `DatafeedRegistry`.
+ * ScriptDatafeedManager — unified runtime for BOTH shipped official K-line
+ * scripts (`default/datafeeds/*.ts`) and Project-level custom Workspace
+ * scrapers (`$OPENALICE_HOME/data/datafeeds.json`).
  *
- * Keeps `domain/` decoupled from `workspaces/` via a structural `WorkspaceInfoResolver`.
+ * Responsibilities:
+ *  - Load & register enabled official scripts (`yfinance`, `eastmoney`, `twse`, `fmp`)
+ *    and custom Workspace scripts into `DatafeedRegistry` via one Stdio JSON v1 engine.
+ *  - Inject `OPENALICE_FMP_API_KEY` exclusively when executing `fmp` (official or forked).
+ *  - Support first-class Fork & Override (`forkBuiltin`), Restore Official (`restoreBuiltin`),
+ *    unified enable/disable (`setSourceEnabled`), and verification (`verifySource`).
+ *  - Index bound assets (`searchBindings`) for federated search (`/api/bars/search`)
+ *    and expose `getUnifiedCatalog()` combining Official, Workspace, and UTA sources.
  */
 
+import { existsSync, statSync } from 'node:fs'
+import { copyFile, mkdir } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import type { AssetClass } from '../aggregate-search.js'
-import { formatBarId } from '../bars/types.js'
+import { formatBarId, type BarCapability } from '../bars/types.js'
 import type {
   Datafeed,
   DatafeedConfiguration,
+  DatafeedHealth,
+  DatafeedHealthError,
+  DatafeedKind,
   DatafeedRegistry,
   DepthSnapshot,
   HistoryResult,
@@ -22,12 +35,13 @@ import type {
   SearchSymbolResultItem,
   SearchSymbolsOpts,
 } from './types.js'
-import { SUPPORTED_RESOLUTIONS, parseResolution } from './udf.js'
-import { assetClassToTvType } from './adapters/vendor-datafeed.js'
+import { SUPPORTED_RESOLUTIONS, assetClassToTvType, parseResolution } from './udf.js'
 import type { ScriptDatafeedMethod, ScriptRuntimeKind } from './script-protocol.js'
 import { runDatafeedScript, ScriptExecError } from './script-runner.js'
 import {
   ScriptDatafeedStore,
+  normalizeAndValidateEntryPath,
+  resolveEntryAbsPath,
   type AssetDatafeedBinding,
   type RegisteredScriptSource,
   type UpsertAssetBindingInput,
@@ -43,24 +57,71 @@ export interface WorkspaceInfo {
 
 export type WorkspaceInfoResolver = (workspaceId: string) => WorkspaceInfo | null
 
-export interface ScriptSourceHealthError {
-  readonly method: ScriptDatafeedMethod
-  readonly symbol?: string
-  readonly resolution?: string
-  readonly message: string
-  readonly stderr: string
-  readonly exitCode: number | null
-  readonly timedOut: boolean
-  readonly at: string
+export type ScriptSourceHealthError = DatafeedHealthError
+export type ScriptSourceHealth = DatafeedHealth
+
+export interface BuiltinDatafeedSpec {
+  readonly id: 'yfinance' | 'eastmoney' | 'twse' | 'fmp'
+  readonly entry: string
+  readonly displayName: string
+  readonly description: string
+  readonly barCapability: BarCapability
+  readonly supportedResolutions: readonly ResolutionString[]
+  readonly defaultSampleSymbol: string
+  readonly requiresApiKey?: 'fmp'
+  readonly defaultEnabled: boolean
 }
 
-export interface ScriptSourceHealth {
-  readonly status: 'unknown' | 'healthy' | 'broken'
-  readonly consecutiveFailures: number
-  readonly lastOkAt?: string
-  readonly lastErrorAt?: string
-  readonly lastDurationMs?: number
-  readonly lastError?: ScriptSourceHealthError
+export const BUILTIN_DATAFEED_SPECS: readonly BuiltinDatafeedSpec[] = [
+  {
+    id: 'yfinance',
+    entry: 'yfinance.ts',
+    displayName: 'Yahoo Finance',
+    description: 'Global equities, ETFs, indices, crypto, FX, and commodities',
+    barCapability: 'delayed',
+    supportedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'],
+    defaultSampleSymbol: 'AAPL',
+    defaultEnabled: true,
+  },
+  {
+    id: 'eastmoney',
+    entry: 'eastmoney.ts',
+    displayName: 'Eastmoney (东方财富)',
+    description: 'China A-share discovery and front-adjusted K-lines',
+    barCapability: 'delayed',
+    supportedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'],
+    defaultSampleSymbol: '1.600519',
+    defaultEnabled: false,
+  },
+  {
+    id: 'twse',
+    entry: 'twse.ts',
+    displayName: 'TWSE / TPEx (臺灣證交所)',
+    description: 'Taiwan TWSE & TPEx discovery with Yahoo K-lines',
+    barCapability: 'delayed',
+    supportedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'],
+    defaultSampleSymbol: '2330.TW',
+    defaultEnabled: false,
+  },
+  {
+    id: 'fmp',
+    entry: 'fmp.ts',
+    displayName: 'Financial Modeling Prep',
+    description: 'US equities daily & intraday K-lines (API key required)',
+    barCapability: 'delayed',
+    supportedResolutions: ['1', '5', '15', '30', '60', '240', '1D'],
+    defaultSampleSymbol: 'AAPL',
+    requiresApiKey: 'fmp',
+    defaultEnabled: false,
+  },
+] as const
+
+const BUILTIN_SPEC_BY_ID = new Map<string, BuiltinDatafeedSpec>(
+  BUILTIN_DATAFEED_SPECS.map((spec) => [spec.id, spec]),
+)
+
+export function getBuiltinDatafeedSpec(id: string): BuiltinDatafeedSpec | undefined {
+  return BUILTIN_SPEC_BY_ID.get(id)
 }
 
 export interface ScriptSourceInventoryItem {
@@ -81,10 +142,70 @@ export interface ResolvedAssetBindingView {
   readonly health?: ScriptSourceHealth
 }
 
+export type UnifiedDatafeedOrigin = 'builtin' | 'workspace' | 'uta'
+
+export interface UnifiedDatafeedBindingSummary {
+  readonly assetKey: string
+  readonly assetClass: AssetClass
+  readonly symbol: string
+  readonly sourceId: string
+  readonly nativeSymbol: string
+  readonly displayName?: string
+  readonly barId: string
+  readonly updatedAt: string
+  readonly sourceOrigin: UnifiedDatafeedOrigin
+  readonly sourceDisplayName: string
+  readonly workspaceId?: string
+  readonly workspaceTag?: string
+  readonly workspaceMissing: boolean
+  readonly health: DatafeedHealth
+}
+
+export interface UnifiedDatafeedCatalogItem {
+  readonly id: string
+  readonly origin: UnifiedDatafeedOrigin
+  readonly kind: DatafeedKind
+  readonly displayName: string
+  readonly description?: string
+  readonly enabled: boolean
+  readonly active: boolean
+  readonly overridden: boolean
+  readonly barCapability?: BarCapability
+  readonly supportedResolutions: ResolutionString[]
+  readonly defaultSampleSymbol?: string
+  readonly requiresApiKey?: string
+  readonly apiKeyConfigured?: boolean
+  readonly entry?: string
+  readonly runtime?: ScriptRuntimeKind
+  readonly workspaceId?: string
+  readonly workspaceTag?: string
+  readonly workspaceDir?: string
+  readonly workspaceMissing?: boolean
+  readonly health: DatafeedHealth
+  readonly boundAssets: UnifiedDatafeedBindingSummary[]
+}
+
+export interface UnifiedDatafeedCatalog {
+  readonly sources: UnifiedDatafeedCatalogItem[]
+  readonly bindings: UnifiedDatafeedBindingSummary[]
+}
+
+export interface ForkBuiltinResult {
+  readonly source: RegisteredScriptSource
+  readonly entry: string
+  readonly absPath: string
+}
+
 export interface ScriptDatafeedManagerDeps {
   readonly filePath: string
   readonly datafeedRegistry: DatafeedRegistry
   readonly resolveWorkspace: WorkspaceInfoResolver
+  /** Directory containing official shipped scripts (`default/datafeeds`). Omit in isolated unit tests. */
+  readonly builtinDir?: string
+  /** Legacy extraVendors fallback (`eastmoney`, `twse`) when `builtinOverrides` has no explicit entry. */
+  readonly getExtraVendors?: () => string[]
+  /** Project FMP API key getter — injected exclusively as `OPENALICE_FMP_API_KEY` when executing `fmp`. */
+  readonly getFmpApiKey?: () => string | undefined
 }
 
 function defaultConfig(): DatafeedConfiguration {
@@ -112,21 +233,26 @@ function normalizeResolutions(raw: unknown): ResolutionString[] {
 }
 
 function buildFallbackSymbolInfo(
-  source: RegisteredScriptSource,
+  meta: {
+    id: string
+    displayName: string
+    kind: DatafeedKind
+    barCapability: BarCapability
+  },
   nativeSymbol: string,
   hint?: ResolveSymbolHint,
   resolutions: ResolutionString[] = [...SUPPORTED_RESOLUTIONS],
 ): LibrarySymbolInfo {
-  const fullName = formatBarId(source.id, nativeSymbol)
+  const fullName = formatBarId(meta.id, nativeSymbol)
   const hasIntraday = resolutions.some((r) => r !== '1D' && r !== '1W')
   return {
     name: nativeSymbol,
     ticker: fullName,
     full_name: fullName,
-    description: `${nativeSymbol} (${source.displayName ?? source.id})`,
-    type: assetClassToTvType(hint?.assetClass ?? 'unknown'),
-    exchange: source.id,
-    listed_exchange: source.id,
+    description: `${nativeSymbol} (${meta.displayName})`,
+    type: assetClassToTvType(hint?.assetClass ?? 'unknown', nativeSymbol),
+    exchange: meta.id,
+    listed_exchange: meta.id,
     timezone: 'Etc/UTC',
     session: '24x7',
     minmov: 1,
@@ -136,143 +262,175 @@ function buildFallbackSymbolInfo(
     has_weekly_and_monthly: resolutions.includes('1W'),
     supported_resolutions: resolutions,
     data_status: 'delayed_streaming',
-    sourceId: source.id,
+    sourceId: meta.id,
     nativeSymbol,
     ...(hint?.assetClass ? { assetClass: hint.assetClass } : { assetClass: 'unknown' }),
-    barCapability: 'free',
-    sourceKind: 'custom',
+    barCapability: meta.barCapability,
+    sourceKind: meta.kind,
   }
 }
 
 export class ScriptDatafeedManager {
   readonly store: ScriptDatafeedStore
   private readonly registeredIds = new Set<string>()
-  private readonly healthBySource = new Map<string, ScriptSourceHealth>()
+  private readonly configCache = new Map<string, { mtimeMs: number; config: DatafeedConfiguration }>()
   private readonly registry: DatafeedRegistry
   private readonly resolveWorkspace: WorkspaceInfoResolver
+  private readonly builtinDir?: string
+  private readonly getExtraVendors?: () => string[]
+  private readonly getFmpApiKey?: () => string | undefined
 
   constructor(deps: ScriptDatafeedManagerDeps) {
     this.store = new ScriptDatafeedStore(deps.filePath)
     this.registry = deps.datafeedRegistry
     this.resolveWorkspace = deps.resolveWorkspace
+    this.builtinDir = deps.builtinDir
+    this.getExtraVendors = deps.getExtraVendors
+    this.getFmpApiKey = deps.getFmpApiKey
   }
 
   getHealth(sourceId: string): ScriptSourceHealth {
-    return this.healthBySource.get(sourceId) ?? { status: 'unknown', consecutiveFailures: 0 }
+    return this.registry.getHealth(sourceId)
   }
 
-  private recordOk(sourceId: string, durationMs: number): void {
-    const prev = this.healthBySource.get(sourceId)
-    this.healthBySource.set(sourceId, {
-      status: 'healthy',
-      consecutiveFailures: 0,
-      lastOkAt: new Date().toISOString(),
-      ...(prev?.lastErrorAt ? { lastErrorAt: prev.lastErrorAt } : {}),
-      lastDurationMs: durationMs,
-    })
+  private extraEnvForSource(sourceId: string): Record<string, string> | undefined {
+    if (sourceId !== 'fmp') return undefined
+    const key = this.getFmpApiKey?.()?.trim()
+    return key ? { OPENALICE_FMP_API_KEY: key } : undefined
   }
 
-  private recordFailure(
-    sourceId: string,
-    method: ScriptDatafeedMethod,
-    err: unknown,
-    context: { symbol?: string; resolution?: string } = {},
-  ): void {
-    const prev = this.healthBySource.get(sourceId)
-    const now = new Date().toISOString()
-    const execErr = err instanceof ScriptExecError ? err : null
-    const message = err instanceof Error ? err.message : String(err)
-    this.healthBySource.set(sourceId, {
-      status: 'broken',
-      consecutiveFailures: (prev?.consecutiveFailures ?? 0) + 1,
-      ...(prev?.lastOkAt ? { lastOkAt: prev.lastOkAt } : {}),
-      lastErrorAt: now,
-      ...(execErr ? { lastDurationMs: execErr.diagnostic.durationMs } : {}),
-      lastError: {
-        method,
-        ...(context.symbol ? { symbol: context.symbol } : {}),
-        ...(context.resolution ? { resolution: context.resolution } : {}),
-        message,
-        stderr: execErr?.diagnostic.stderr ?? '',
-        exitCode: execErr?.diagnostic.exitCode ?? null,
-        timedOut: execErr?.diagnostic.timedOut ?? false,
-        at: now,
-      },
-    })
+  private isBuiltinEnabled(spec: BuiltinDatafeedSpec): boolean {
+    const override = this.store.getBuiltinOverrideSync(spec.id)
+    if (override?.enabled !== undefined) return override.enabled
+    if (spec.requiresApiKey === 'fmp') {
+      return Boolean(this.getFmpApiKey?.()?.trim())
+    }
+    if (spec.defaultEnabled) return true
+    return (this.getExtraVendors?.() ?? []).includes(spec.id)
   }
 
-  private buildAdapter(source: RegisteredScriptSource): Datafeed {
+  private buildScriptAdapter(target: {
+    id: string
+    kind: DatafeedKind
+    displayName: string
+    barCapability: BarCapability
+    entry: string
+    runtime?: ScriptRuntimeKind
+    timeoutMs?: number
+    workspaceId?: string
+    builtinSpec?: BuiltinDatafeedSpec
+  }): Datafeed {
     const manager = this
+
+    const resolveDir = (): { dir: string } | { missingError: ScriptExecError } => {
+      if (target.workspaceId) {
+        const ws = manager.resolveWorkspace(target.workspaceId)
+        if (!ws) {
+          return {
+            missingError: new ScriptExecError(
+              `Workspace "${target.workspaceId}" for custom datafeed "${target.id}" is unavailable`,
+              {
+                sourceId: target.id,
+                workspaceId: target.workspaceId,
+                entry: target.entry,
+                method: 'getBars',
+                command: [],
+                exitCode: null,
+                timedOut: false,
+                durationMs: 0,
+                stderr: '',
+              },
+            ),
+          }
+        }
+        return { dir: ws.dir }
+      }
+      if (!manager.builtinDir) {
+        return {
+          missingError: new ScriptExecError(
+            `Built-in datafeed directory is not configured for "${target.id}"`,
+            {
+              sourceId: target.id,
+              entry: target.entry,
+              method: 'getBars',
+              command: [],
+              exitCode: null,
+              timedOut: false,
+              durationMs: 0,
+              stderr: '',
+            },
+          ),
+        }
+      }
+      return { dir: manager.builtinDir }
+    }
 
     const exec = async (
       method: ScriptDatafeedMethod,
       params: Record<string, unknown>,
-      context: { symbol?: string; resolution?: string } = {},
     ) => {
-      const ws = manager.resolveWorkspace(source.workspaceId)
-      if (!ws) {
-        const missingErr = new ScriptExecError(
-          `Workspace "${source.workspaceId}" for custom datafeed "${source.id}" is unavailable`,
-          {
-            sourceId: source.id,
-            workspaceId: source.workspaceId,
-            entry: source.entry,
-            method,
-            command: [],
-            exitCode: null,
-            timedOut: false,
-            durationMs: 0,
-            stderr: '',
-          },
-        )
-        manager.recordFailure(source.id, method, missingErr, context)
-        throw missingErr
+      const resolved = resolveDir()
+      if ('missingError' in resolved) {
+        throw resolved.missingError
       }
-      try {
-        const result = await runDatafeedScript({
-          workspaceDir: ws.dir,
-          entry: source.entry,
-          method,
-          params,
-          runtime: source.runtime ?? 'auto',
-          timeoutMs: source.timeoutMs,
-          sourceId: source.id,
-          workspaceId: source.workspaceId,
-        })
-        manager.recordOk(source.id, result.durationMs)
-        return result
-      } catch (err) {
-        if (!(err instanceof ScriptExecError && err.unsupported)) {
-          manager.recordFailure(source.id, method, err, context)
-        }
-        throw err
-      }
+      return runDatafeedScript({
+        workspaceDir: resolved.dir,
+        entry: target.entry,
+        method,
+        params,
+        runtime: target.runtime ?? 'auto',
+        timeoutMs: target.timeoutMs,
+        sourceId: target.id,
+        ...(target.workspaceId ? { workspaceId: target.workspaceId } : {}),
+        extraEnv: manager.extraEnvForSource(target.id),
+      })
     }
 
     const feed: Datafeed = {
-      id: source.id,
-      kind: 'custom',
-      displayName: source.displayName ?? source.id,
-      barCapability: 'free',
+      id: target.id,
+      kind: target.kind,
+      displayName: target.displayName,
+      barCapability: target.barCapability,
 
       async getConfig(): Promise<DatafeedConfiguration> {
-        try {
-          const res = await exec('getConfig', {})
-          const raw = res.data as Record<string, unknown> | undefined
-          if (!raw || typeof raw !== 'object') return defaultConfig()
+        // Shipped official scripts declare static capabilities so catalog/config
+        // reads never need to spawn 4 Node processes on every UI refresh.
+        if (target.builtinSpec) {
           return {
-            supported_resolutions: normalizeResolutions(raw['supported_resolutions']),
-            supports_search: Boolean(raw['supports_search']),
-            supports_quotes: Boolean(raw['supports_quotes']),
-            supports_depth: Boolean(raw['supports_depth']),
-            ...(typeof raw['supports_marks'] === 'boolean' ? { supports_marks: raw['supports_marks'] } : {}),
+            supported_resolutions: [...target.builtinSpec.supportedResolutions],
+            supports_search: true,
+            supports_quotes: false,
+            supports_depth: false,
           }
-        } catch (err) {
-          if (err instanceof ScriptExecError && err.unsupported) return defaultConfig()
-          // getConfig is probed during inventory listing; degrade gracefully to default config
-          // while preserving health diagnostics on getBars/resolveSymbol.
-          return defaultConfig()
         }
+        const resolved = resolveDir()
+        if (!('missingError' in resolved)) {
+          try {
+            const absPath = resolveEntryAbsPath(resolved.dir, target.entry)
+            const mtimeMs = statSync(absPath).mtimeMs
+            const cached = manager.configCache.get(target.id)
+            if (cached && cached.mtimeMs === mtimeMs) {
+              return cached.config
+            }
+            const res = await exec('getConfig', {})
+            const raw = res.data as Record<string, unknown> | undefined
+            const cfg: DatafeedConfiguration = !raw || typeof raw !== 'object'
+              ? defaultConfig()
+              : {
+                  supported_resolutions: normalizeResolutions(raw['supported_resolutions']),
+                  supports_search: Boolean(raw['supports_search']),
+                  supports_quotes: Boolean(raw['supports_quotes']),
+                  supports_depth: Boolean(raw['supports_depth']),
+                  ...(typeof raw['supports_marks'] === 'boolean' ? { supports_marks: raw['supports_marks'] } : {}),
+                }
+            manager.configCache.set(target.id, { mtimeMs, config: cfg })
+            return cfg
+          } catch (err) {
+            if (err instanceof ScriptExecError && err.unsupported) return defaultConfig()
+            return defaultConfig()
+          }
+        }
+        return defaultConfig()
       },
 
       async searchSymbols(userInput: string, opts?: SearchSymbolsOpts): Promise<SearchSymbolResultItem[]> {
@@ -289,19 +447,19 @@ export class ScriptDatafeedManager {
             const rec = raw as Record<string, unknown>
             const sym = typeof rec['symbol'] === 'string' ? rec['symbol'].trim() : ''
             if (!sym) continue
-            const fullName = formatBarId(source.id, sym)
+            const fullName = formatBarId(target.id, sym)
             out.push({
               symbol: sym,
               full_name: fullName,
               description: typeof rec['description'] === 'string' && rec['description'].trim()
                 ? rec['description'].trim()
                 : sym,
-              exchange: source.id,
+              exchange: target.id,
               ticker: fullName,
               type: typeof rec['type'] === 'string' && rec['type'].trim() ? rec['type'].trim() : 'stock',
               assetClass: (typeof rec['assetClass'] === 'string' ? rec['assetClass'] : 'unknown') as SearchSymbolResultItem['assetClass'],
-              barCapability: 'free',
-              sourceKind: 'custom',
+              barCapability: target.barCapability,
+              sourceKind: target.kind,
             })
           }
           return out
@@ -312,19 +470,32 @@ export class ScriptDatafeedManager {
       },
 
       async resolveSymbol(nativeSymbol: string, hint?: ResolveSymbolHint): Promise<LibrarySymbolInfo> {
-        const fallback = buildFallbackSymbolInfo(source, nativeSymbol, hint)
+        const defaultResolutions = target.builtinSpec
+          ? [...target.builtinSpec.supportedResolutions]
+          : [...SUPPORTED_RESOLUTIONS]
+        const fallback = buildFallbackSymbolInfo(
+          {
+            id: target.id,
+            displayName: target.displayName,
+            kind: target.kind,
+            barCapability: target.barCapability,
+          },
+          nativeSymbol,
+          hint,
+          defaultResolutions,
+        )
         try {
           const res = await exec('resolveSymbol', {
             symbol: nativeSymbol,
             ...(hint?.assetClass ? { assetClass: hint.assetClass } : {}),
-          }, { symbol: nativeSymbol })
+          })
           const raw = res.data as Record<string, unknown> | undefined
           if (!raw || typeof raw !== 'object') return fallback
           const resolutions = raw['supported_resolutions']
             ? normalizeResolutions(raw['supported_resolutions'])
             : fallback.supported_resolutions
           const sym = typeof raw['name'] === 'string' && raw['name'].trim() ? raw['name'].trim() : nativeSymbol
-          const fullName = formatBarId(source.id, nativeSymbol)
+          const fullName = formatBarId(target.id, nativeSymbol)
           return {
             ...fallback,
             name: sym,
@@ -342,9 +513,10 @@ export class ScriptDatafeedManager {
             has_intraday: typeof raw['has_intraday'] === 'boolean' ? raw['has_intraday'] : resolutions.some((r) => r !== '1D' && r !== '1W'),
             has_daily: typeof raw['has_daily'] === 'boolean' ? raw['has_daily'] : resolutions.includes('1D'),
             has_weekly_and_monthly: typeof raw['has_weekly_and_monthly'] === 'boolean' ? raw['has_weekly_and_monthly'] : resolutions.includes('1W'),
-            sourceId: source.id,
+            sourceId: target.id,
             nativeSymbol,
-            sourceKind: 'custom',
+            sourceKind: target.kind,
+            barCapability: target.barCapability,
           }
         } catch (err) {
           if (err instanceof ScriptExecError && err.unsupported) return fallback
@@ -362,22 +534,23 @@ export class ScriptDatafeedManager {
           resolution,
           from: periodParams.from,
           to: periodParams.to,
+          ...(symbolInfo.assetClass && symbolInfo.assetClass !== 'unknown' ? { assetClass: symbolInfo.assetClass } : {}),
           ...(periodParams.countBack !== undefined ? { countBack: periodParams.countBack } : {}),
           ...(periodParams.firstDataRequest !== undefined ? { firstDataRequest: periodParams.firstDataRequest } : {}),
           ...(periodParams.explicitStartDate ? { explicitStartDate: periodParams.explicitStartDate } : {}),
           ...(periodParams.explicitEndDate ? { explicitEndDate: periodParams.explicitEndDate } : {}),
-        }, { symbol: symbolInfo.nativeSymbol, resolution })
+        })
 
         const payload = res.data as Record<string, unknown> | undefined
         const rawBars = Array.isArray(payload) ? payload : payload?.['bars']
         const { bars, errors } = validateRawBars(rawBars)
         if (errors.length > 0) {
-          const validationErr = new ScriptExecError(
-            `Custom datafeed "${source.id}" returned invalid bars: ${errors[0]}`,
+          throw new ScriptExecError(
+            `Datafeed "${target.id}" returned invalid bars: ${errors[0]}`,
             {
-              sourceId: source.id,
-              workspaceId: source.workspaceId,
-              entry: source.entry,
+              sourceId: target.id,
+              ...(target.workspaceId ? { workspaceId: target.workspaceId } : {}),
+              entry: target.entry,
               method: 'getBars',
               command: res.command,
               exitCode: 0,
@@ -386,8 +559,6 @@ export class ScriptDatafeedManager {
               stderr: res.stderr,
             },
           )
-          manager.recordFailure(source.id, 'getBars', validationErr, { symbol: symbolInfo.nativeSymbol, resolution })
-          throw validationErr
         }
 
         const nextTime = payload && !Array.isArray(payload) && typeof payload['nextTime'] === 'number' && Number.isFinite(payload['nextTime'])
@@ -416,10 +587,10 @@ export class ScriptDatafeedManager {
       },
 
       async getDepth(symbolInfo: LibrarySymbolInfo): Promise<DepthSnapshot> {
-        const res = await exec('getDepth', { symbol: symbolInfo.nativeSymbol }, { symbol: symbolInfo.nativeSymbol })
+        const res = await exec('getDepth', { symbol: symbolInfo.nativeSymbol })
         const raw = res.data as Record<string, unknown> | undefined
         if (!raw || !Array.isArray(raw['asks']) || !Array.isArray(raw['bids'])) {
-          throw new Error(`Custom datafeed "${source.id}" returned invalid depth snapshot`)
+          throw new Error(`Datafeed "${target.id}" returned invalid depth snapshot`)
         }
         return {
           snapshot: raw['snapshot'] !== false,
@@ -432,35 +603,86 @@ export class ScriptDatafeedManager {
     return feed
   }
 
-  /** Synchronize `DatafeedRegistry` with the current in-memory store. */
-  private syncRegistry(): { activeCount: number; missingWorkspaceCount: number } {
+  /** Synchronize `DatafeedRegistry` with built-in scripts and current persisted store. */
+  syncRegistry(): { activeCount: number; builtinActiveCount: number; missingWorkspaceCount: number } {
     for (const prevId of this.registeredIds) {
       this.registry.unregister(prevId)
     }
     this.registeredIds.clear()
 
+    const workspaceSources = this.store.listSourcesSync()
+    const overriddenBuiltins = new Set<string>()
+    for (const src of workspaceSources) {
+      if (BUILTIN_SPEC_BY_ID.has(src.id) && src.override) {
+        overriddenBuiltins.add(src.id)
+      }
+    }
+
+    let builtinActiveCount = 0
+    if (this.builtinDir) {
+      for (const spec of BUILTIN_DATAFEED_SPECS) {
+        if (overriddenBuiltins.has(spec.id)) continue
+        if (!this.isBuiltinEnabled(spec)) continue
+        const absPath = join(this.builtinDir, spec.entry)
+        if (!existsSync(absPath)) continue
+        this.registry.register(
+          this.buildScriptAdapter({
+            id: spec.id,
+            kind: 'vendor',
+            displayName: spec.displayName,
+            barCapability: spec.barCapability,
+            entry: spec.entry,
+            builtinSpec: spec,
+          }),
+          { override: false },
+        )
+        this.registeredIds.add(spec.id)
+        builtinActiveCount++
+      }
+    }
+
     let activeCount = 0
     let missingWorkspaceCount = 0
 
-    for (const source of this.store.listSourcesSync()) {
+    for (const source of workspaceSources) {
       if (!source.enabled) continue
       const ws = this.resolveWorkspace(source.workspaceId)
       if (!ws) missingWorkspaceCount++
       // Still register so bindings referencing it surface an actionable diagnostic
       // ("Workspace X unavailable") rather than silently falling back to an unrelated vendor.
-      this.registry.register(this.buildAdapter(source), { override: source.override === true })
+      this.registry.register(
+        this.buildScriptAdapter({
+          id: source.id,
+          kind: 'custom',
+          displayName: source.displayName ?? source.id,
+          barCapability: 'free',
+          entry: source.entry,
+          runtime: source.runtime,
+          timeoutMs: source.timeoutMs,
+          workspaceId: source.workspaceId,
+        }),
+        { override: source.override === true },
+      )
       this.registeredIds.add(source.id)
       if (ws) activeCount++
     }
 
-    return { activeCount, missingWorkspaceCount }
+    return { activeCount, builtinActiveCount, missingWorkspaceCount }
   }
 
-  async reload(): Promise<{ activeCount: number; totalSources: number; totalBindings: number; missingWorkspaceCount: number }> {
+  async reload(): Promise<{
+    activeCount: number
+    builtinActiveCount: number
+    totalSources: number
+    totalBindings: number
+    missingWorkspaceCount: number
+  }> {
     await this.store.load()
-    const { activeCount, missingWorkspaceCount } = this.syncRegistry()
+    this.configCache.clear()
+    const { activeCount, builtinActiveCount, missingWorkspaceCount } = this.syncRegistry()
     return {
       activeCount,
+      builtinActiveCount,
       totalSources: this.store.listSourcesSync().length,
       totalBindings: this.store.listBindingsSync().length,
       missingWorkspaceCount,
@@ -473,8 +695,8 @@ export class ScriptDatafeedManager {
       throw new Error(`Workspace not found: ${input.workspaceId}`)
     }
     const record = await this.store.upsertSource(input, ws.dir)
-    // Reset stale failure state when re-registered/updated.
-    this.healthBySource.delete(record.id)
+    this.configCache.delete(record.id)
+    this.registry.clearHealth(record.id)
     this.syncRegistry()
     return record
   }
@@ -482,10 +704,95 @@ export class ScriptDatafeedManager {
   async unregisterSource(id: string, opts: { removeBindings?: boolean } = {}): Promise<{ removed: boolean; removedBindings: number }> {
     const result = await this.store.removeSource(id, opts)
     if (result.removed) {
-      this.healthBySource.delete(id)
+      this.configCache.delete(id)
+      this.registry.clearHealth(id)
       this.syncRegistry()
     }
     return result
+  }
+
+  /**
+   * Fork an official built-in script (`default/datafeeds/<id>.ts`) into a Coding
+   * Workspace and register it with `override: true` so it immediately shadows
+   * the shipped script.
+   */
+  async forkBuiltin(
+    id: string,
+    workspaceId: string,
+    opts: { entry?: string; force?: boolean } = {},
+  ): Promise<ForkBuiltinResult> {
+    const spec = BUILTIN_SPEC_BY_ID.get(id)
+    if (!spec) {
+      const known = BUILTIN_DATAFEED_SPECS.map((s) => s.id).join(', ')
+      throw new Error(`Unknown built-in datafeed "${id}". Official scripts: ${known}`)
+    }
+    if (!this.builtinDir) {
+      throw new Error('Built-in datafeed directory is not configured')
+    }
+    const srcPath = join(this.builtinDir, spec.entry)
+    if (!existsSync(srcPath)) {
+      throw new Error(`Official script "${spec.entry}" not found at ${srcPath}`)
+    }
+    const ws = this.resolveWorkspace(workspaceId)
+    if (!ws) {
+      throw new Error(`Workspace not found: ${workspaceId}`)
+    }
+    const entry = normalizeAndValidateEntryPath(opts.entry?.trim() || `datafeeds/${spec.entry}`, ws.dir)
+    const absPath = resolveEntryAbsPath(ws.dir, entry)
+    if (existsSync(absPath) && !opts.force) {
+      throw new Error(`Script already exists at "${entry}" in workspace "${ws.tag ?? ws.id}" (pass force=true or a different entry path)`)
+    }
+    await mkdir(dirname(absPath), { recursive: true })
+    await copyFile(srcPath, absPath)
+
+    const source = await this.store.upsertSource(
+      {
+        id: spec.id,
+        workspaceId: ws.id,
+        entry,
+        displayName: `${spec.displayName} (Workspace Override)`,
+        override: true,
+        enabled: true,
+      },
+      ws.dir,
+    )
+    await this.store.setBuiltinEnabled(spec.id, true)
+    this.configCache.delete(spec.id)
+    this.registry.clearHealth(spec.id)
+    this.syncRegistry()
+    return { source, entry, absPath }
+  }
+
+  /** Drop a Workspace override for an official script and re-activate `default/datafeeds/<id>.ts`. */
+  async restoreBuiltin(id: string): Promise<{ restored: boolean; hadOverride: boolean }> {
+    const spec = BUILTIN_SPEC_BY_ID.get(id)
+    if (!spec) {
+      const known = BUILTIN_DATAFEED_SPECS.map((s) => s.id).join(', ')
+      throw new Error(`Unknown built-in datafeed "${id}". Official scripts: ${known}`)
+    }
+    const { removed } = await this.store.removeSource(spec.id, { removeBindings: false })
+    await this.store.setBuiltinEnabled(spec.id, true)
+    this.configCache.delete(spec.id)
+    this.registry.clearHealth(spec.id)
+    this.syncRegistry()
+    return { restored: true, hadOverride: removed }
+  }
+
+  /** Enable or disable any official script or Workspace script cleanly. */
+  async setSourceEnabled(id: string, enabled: boolean): Promise<{ id: string; enabled: boolean }> {
+    const existingWs = this.store.getSourceSync(id)
+    const isBuiltin = BUILTIN_SPEC_BY_ID.has(id)
+    if (!existingWs && !isBuiltin) {
+      throw new Error(`Unknown datafeed source "${id}"`)
+    }
+    if (existingWs) {
+      await this.store.setSourceEnabled(id, enabled)
+    }
+    if (isBuiltin) {
+      await this.store.setBuiltinEnabled(id, enabled)
+    }
+    this.syncRegistry()
+    return { id, enabled }
   }
 
   async bindAsset(input: UpsertAssetBindingInput): Promise<AssetDatafeedBinding> {
@@ -508,8 +815,44 @@ export class ScriptDatafeedManager {
       ...(source ? { source } : {}),
       ...(ws?.tag ? { workspaceTag: ws.tag } : {}),
       workspaceMissing: source ? !ws : false,
-      ...(source ? { health: this.getHealth(source.id) } : {}),
+      health: this.getHealth(binding.sourceId),
     }
+  }
+
+  /** Search Project-level bound assets by symbol, nativeSymbol, displayName, or sourceId. */
+  searchBindings(query: string): SearchSymbolResultItem[] {
+    const q = query.trim().toLowerCase()
+    if (!q) return []
+    const hits: SearchSymbolResultItem[] = []
+    for (const binding of this.store.listBindingsSync()) {
+      const wsSource = this.store.getSourceSync(binding.sourceId)
+      if (wsSource && !wsSource.enabled) continue
+      const haystack = [
+        binding.symbol,
+        binding.nativeSymbol,
+        binding.displayName ?? '',
+        binding.sourceId,
+      ].join(' ').toLowerCase()
+      if (!haystack.includes(q)) continue
+
+      const builtin = BUILTIN_SPEC_BY_ID.get(binding.sourceId)
+      const fullName = formatBarId(binding.sourceId, binding.nativeSymbol)
+      const description = binding.displayName
+        ?? (binding.nativeSymbol !== binding.symbol ? binding.nativeSymbol : binding.symbol)
+      hits.push({
+        symbol: binding.symbol,
+        full_name: fullName,
+        description,
+        exchange: binding.sourceId,
+        ticker: fullName,
+        type: assetClassToTvType(binding.assetClass, binding.symbol),
+        assetClass: binding.assetClass,
+        barCapability: wsSource ? 'free' : (builtin?.barCapability ?? 'realtime'),
+        sourceKind: wsSource ? 'custom' : (builtin ? 'vendor' : 'uta'),
+        bound: true,
+      })
+    }
+    return hits
   }
 
   getInventory(): {
@@ -533,6 +876,139 @@ export class ScriptDatafeedManager {
     }
   }
 
+  /** Unified catalog combining Official Scripts, Custom Workspace Scrapers, and live UTA feeds. */
+  async getUnifiedCatalog(): Promise<UnifiedDatafeedCatalog> {
+    const liveDescriptors = await this.registry.listSources()
+    const liveById = new Map(liveDescriptors.map((d) => [d.id, d]))
+    const wsSources = this.store.listSourcesSync()
+    const wsById = new Map(wsSources.map((s) => [s.id, s]))
+
+    const bindings: UnifiedDatafeedBindingSummary[] = this.store.listBindingsSync().map((binding) => {
+      const wsSource = wsById.get(binding.sourceId)
+      const builtin = BUILTIN_SPEC_BY_ID.get(binding.sourceId)
+      const live = liveById.get(binding.sourceId)
+      const ws = wsSource ? this.resolveWorkspace(wsSource.workspaceId) : null
+      const sourceOrigin: UnifiedDatafeedOrigin = builtin
+        ? 'builtin'
+        : wsSource
+          ? 'workspace'
+          : 'uta'
+      const sourceDisplayName = wsSource?.displayName
+        ?? builtin?.displayName
+        ?? live?.displayName
+        ?? binding.sourceId
+      return {
+        assetKey: binding.assetKey,
+        assetClass: binding.assetClass,
+        symbol: binding.symbol,
+        sourceId: binding.sourceId,
+        nativeSymbol: binding.nativeSymbol,
+        ...(binding.displayName ? { displayName: binding.displayName } : {}),
+        barId: formatBarId(binding.sourceId, binding.nativeSymbol),
+        updatedAt: binding.updatedAt,
+        sourceOrigin,
+        sourceDisplayName,
+        ...(wsSource ? { workspaceId: wsSource.workspaceId } : {}),
+        ...(ws?.tag ? { workspaceTag: ws.tag } : {}),
+        workspaceMissing: wsSource ? !ws : false,
+        health: this.getHealth(binding.sourceId),
+      }
+    })
+
+    const bindingsBySource = new Map<string, UnifiedDatafeedBindingSummary[]>()
+    for (const b of bindings) {
+      const list = bindingsBySource.get(b.sourceId) ?? []
+      list.push(b)
+      bindingsBySource.set(b.sourceId, list)
+    }
+
+    const sources: UnifiedDatafeedCatalogItem[] = []
+
+    // 1. Official built-in scripts (with optional Workspace override provenance).
+    for (const spec of BUILTIN_DATAFEED_SPECS) {
+      const overrideWs = wsById.get(spec.id)
+      const isOverridden = Boolean(overrideWs?.override)
+      const ws = overrideWs ? this.resolveWorkspace(overrideWs.workspaceId) : null
+      const live = liveById.get(spec.id)
+      const enabled = isOverridden ? Boolean(overrideWs?.enabled) : this.isBuiltinEnabled(spec)
+      const active = isOverridden
+        ? Boolean(overrideWs?.enabled && this.registeredIds.has(spec.id) && ws)
+        : Boolean(enabled && this.registeredIds.has(spec.id))
+
+      sources.push({
+        id: spec.id,
+        origin: 'builtin',
+        kind: isOverridden ? 'custom' : 'vendor',
+        displayName: spec.displayName,
+        description: spec.description,
+        enabled,
+        active,
+        overridden: isOverridden,
+        barCapability: spec.barCapability,
+        supportedResolutions: live?.supported_resolutions ?? [...spec.supportedResolutions],
+        defaultSampleSymbol: spec.defaultSampleSymbol,
+        ...(spec.requiresApiKey ? { requiresApiKey: spec.requiresApiKey } : {}),
+        ...(spec.requiresApiKey === 'fmp' ? { apiKeyConfigured: Boolean(this.getFmpApiKey?.()?.trim()) } : {}),
+        entry: isOverridden ? overrideWs!.entry : spec.entry,
+        ...(overrideWs?.runtime ? { runtime: overrideWs.runtime } : {}),
+        ...(isOverridden ? { workspaceId: overrideWs!.workspaceId } : {}),
+        ...(isOverridden && ws?.tag ? { workspaceTag: ws.tag } : {}),
+        ...(isOverridden && ws?.dir ? { workspaceDir: ws.dir } : {}),
+        ...(isOverridden ? { workspaceMissing: !ws } : {}),
+        health: this.getHealth(spec.id),
+        boundAssets: bindingsBySource.get(spec.id) ?? [],
+      })
+    }
+
+    // 2. Custom Workspace scrapers (non-builtin IDs).
+    for (const wsSource of wsSources) {
+      if (BUILTIN_SPEC_BY_ID.has(wsSource.id) && wsSource.override) continue
+      const ws = this.resolveWorkspace(wsSource.workspaceId)
+      const live = liveById.get(wsSource.id)
+      const boundAssets = bindingsBySource.get(wsSource.id) ?? []
+      sources.push({
+        id: wsSource.id,
+        origin: 'workspace',
+        kind: 'custom',
+        displayName: wsSource.displayName ?? wsSource.id,
+        enabled: wsSource.enabled,
+        active: wsSource.enabled && this.registeredIds.has(wsSource.id) && Boolean(ws),
+        overridden: false,
+        barCapability: 'free',
+        supportedResolutions: live?.supported_resolutions ?? [...SUPPORTED_RESOLUTIONS],
+        ...(boundAssets[0] ? { defaultSampleSymbol: boundAssets[0].nativeSymbol } : {}),
+        entry: wsSource.entry,
+        ...(wsSource.runtime ? { runtime: wsSource.runtime } : {}),
+        workspaceId: wsSource.workspaceId,
+        ...(ws?.tag ? { workspaceTag: ws.tag } : {}),
+        ...(ws?.dir ? { workspaceDir: ws.dir } : {}),
+        workspaceMissing: !ws,
+        health: this.getHealth(wsSource.id),
+        boundAssets,
+      })
+    }
+
+    // 3. Live Broker UTA feeds.
+    for (const desc of liveDescriptors) {
+      if (desc.kind !== 'uta') continue
+      sources.push({
+        id: desc.id,
+        origin: 'uta',
+        kind: 'uta',
+        displayName: desc.displayName,
+        enabled: true,
+        active: true,
+        overridden: false,
+        ...(desc.barCapability ? { barCapability: desc.barCapability } : {}),
+        supportedResolutions: desc.supported_resolutions,
+        health: this.getHealth(desc.id),
+        boundAssets: bindingsBySource.get(desc.id) ?? [],
+      })
+    }
+
+    return { sources, bindings }
+  }
+
   async verifyScript(
     workspaceId: string,
     opts: Omit<VerifyScriptInput, 'workspaceDir'> & { runtime?: ScriptRuntimeKind },
@@ -545,6 +1021,86 @@ export class ScriptDatafeedManager {
       ...opts,
       workspaceDir: ws.dir,
     })
+  }
+
+  /** Run the contract verifier against any official or custom script by its `sourceId` and update health. */
+  async verifySource(
+    id: string,
+    opts: {
+      symbol?: string
+      resolution?: string
+      countBack?: number
+      timeoutMs?: number
+      allowEmpty?: boolean
+      checkQuotes?: boolean
+      checkDepth?: boolean
+    } = {},
+  ): Promise<VerifyScriptReport> {
+    const wsSource = this.store.getSourceSync(id)
+    const builtin = BUILTIN_SPEC_BY_ID.get(id)
+    if (!wsSource && !builtin) {
+      throw new Error(`Unknown script datafeed source "${id}"`)
+    }
+
+    let workspaceDir: string
+    let entry: string
+    let runtime: ScriptRuntimeKind | undefined
+    let timeoutMs: number | undefined
+
+    if (wsSource) {
+      const ws = this.resolveWorkspace(wsSource.workspaceId)
+      if (!ws) {
+        throw new Error(`Workspace "${wsSource.workspaceId}" for datafeed "${id}" is unavailable`)
+      }
+      workspaceDir = ws.dir
+      entry = wsSource.entry
+      runtime = wsSource.runtime
+      timeoutMs = wsSource.timeoutMs
+    } else {
+      if (!this.builtinDir) {
+        throw new Error('Built-in datafeed directory is not configured')
+      }
+      workspaceDir = this.builtinDir
+      entry = builtin!.entry
+    }
+
+    const firstBinding = this.store.listBindingsSync().find((b) => b.sourceId === id)
+    const symbol = opts.symbol?.trim() || firstBinding?.nativeSymbol || builtin?.defaultSampleSymbol
+    if (!symbol) {
+      throw new Error(`Symbol is required to verify "${id}" (no bound assets or default sample symbol found)`)
+    }
+
+    const report = await verifyDatafeedScript({
+      workspaceDir,
+      entry,
+      symbol,
+      resolution: opts.resolution ?? '1D',
+      ...(opts.countBack !== undefined ? { countBack: opts.countBack } : {}),
+      ...(runtime ? { runtime } : {}),
+      timeoutMs: opts.timeoutMs ?? timeoutMs,
+      ...(opts.allowEmpty ? { allowEmpty: true } : {}),
+      ...(opts.checkQuotes ? { checkQuotes: true } : {}),
+      ...(opts.checkDepth ? { checkDepth: true } : {}),
+      extraEnv: this.extraEnvForSource(id),
+    })
+
+    if (report.passed) {
+      this.registry.recordHealthOk(id, report.durationMs)
+    } else {
+      this.registry.recordHealthError(
+        id,
+        {
+          method: 'getBars',
+          symbol,
+          resolution: report.resolution,
+          message: report.errors[0] ?? 'Verification failed',
+          stderr: report.stderr,
+          at: new Date().toISOString(),
+        },
+        report.durationMs,
+      )
+    }
+    return report
   }
 }
 

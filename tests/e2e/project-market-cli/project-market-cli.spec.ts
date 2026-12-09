@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { resolveAliceProjectIdentity } from '@traderalice/guardian-runtime'
 import { ToolCenter } from '../../../src/core/tool-center.js'
 import { createBarService } from '../../../src/domain/market-data/bars/index.js'
-import type { BarServiceDeps } from '../../../src/domain/market-data/bars/types.js'
+import { createDatafeedRegistry } from '../../../src/domain/market-data/datafeed/index.js'
 import { createMarketBarsTools } from '../../../src/tool/market-bars.js'
 import { createBarsRoutes } from '../../../src/webui/routes/bars.js'
 import { registerProjectCliRoutes } from '../../../src/server/project-cli.js'
@@ -25,12 +25,30 @@ it('public Project CLI exports the same bars as the chart, clears inherited Work
   vi.setSystemTime(new Date('2026-09-08T08:00:00Z'))
   const home = await mkdtemp(join(tmpdir(), 'oa-project-bars-'))
   const identity = resolveAliceProjectIdentity({ home, env: {} })
-  const rows = [{ date: '2024-01-02', open: 1, high: 3, low: 1, close: 2, volume: 100 }]
+  const registry = createDatafeedRegistry({ defaultSources: { equity: 'yfinance' } })
+  registry.register({
+    id: 'yfinance',
+    kind: 'vendor',
+    displayName: 'Yahoo Finance',
+    barCapability: 'delayed',
+    getConfig: async () => ({ supported_resolutions: ['1D'], supports_search: false }),
+    searchSymbols: async () => [],
+    resolveSymbol: async (nativeSymbol) => ({
+      name: nativeSymbol, ticker: `yfinance|${nativeSymbol}`, full_name: `yfinance|${nativeSymbol}`,
+      description: nativeSymbol, type: 'stock', exchange: 'yfinance', listed_exchange: 'yfinance',
+      timezone: 'America/New_York', session: '0930-1600', minmov: 1, pricescale: 100,
+      has_intraday: false, has_daily: true, has_weekly_and_monthly: false, supported_resolutions: ['1D'],
+      sourceId: 'yfinance', nativeSymbol, assetClass: 'equity', barCapability: 'delayed', sourceKind: 'vendor',
+    }),
+    getBars: async () => ({
+      bars: [{ time: Date.parse('2024-01-02T00:00:00.000Z'), date: '2024-01-02', open: 1, high: 3, low: 1, close: 2, volume: 100 }],
+      noData: false,
+    }),
+  })
   const barService = createBarService({
-    equityClient: { getHistorical: async () => rows },
-    vendorProviders: { equity: 'yfinance' },
-    utaManager: { has: async () => false },
-  } as unknown as BarServiceDeps)
+    datafeedRegistry: registry,
+    vendorProviders: { equity: 'yfinance', crypto: 'yfinance', currency: 'yfinance', commodity: 'yfinance' },
+  })
   const center = new ToolCenter()
   center.register(createMarketBarsTools({ barService }), 'bars')
   const app = new Hono()

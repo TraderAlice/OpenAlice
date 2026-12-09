@@ -255,6 +255,8 @@ const BASE_EXPORTS: Record<string, CliExport> = {
         verify: 'datafeed_verify',
         register: 'datafeed_register',
         unregister: 'datafeed_unregister',
+        fork: 'datafeed_fork',
+        restore: 'datafeed_restore',
         bind: 'datafeed_bind',
         unbind: 'datafeed_unbind',
         list: 'datafeed_list',

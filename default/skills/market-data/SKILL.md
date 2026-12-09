@@ -72,8 +72,19 @@ Standard 4-step workflow inside the owning Workspace:
 alice datafeed verify --entry datafeeds/<name>.ts --symbol <nativeSymbol> --resolution 1D
 # 3. Explicitly register this Workspace's script into the Project DatafeedRegistry
 alice datafeed register --id <sourceId> --entry datafeeds/<name>.ts
-# 4. Bind the asset page so Market UI and bar queries use it by default
-alice datafeed bind --asset-class equity --symbol <uiSymbol> --source <sourceId> --native-symbol <nativeSymbol>
+# 4. Bind the asset page so Market UI, search, and bar queries use it by default
+alice datafeed bind --asset-class equity --symbol <uiSymbol> --source <sourceId> --native-symbol <nativeSymbol> --display-name "<Human Name>"
+```
+
+All 4 official K-line vendors (`yfinance`, `eastmoney`, `twse`, `fmp`) run on the
+same Stdio JSON v1 script engine. When an official feed hits upstream rate limits
+or anti-scraping blocks, fork it straight into THIS Workspace to patch it in place:
+
+```bash
+alice datafeed fork --id eastmoney
+# Edit datafeeds/eastmoney.ts, verify with `alice datafeed verify`, and test immediately.
+# Revert to the shipped official script anytime:
+alice datafeed restore --id eastmoney
 ```
 
 Inspect active custom sources and health diagnostics anytime with

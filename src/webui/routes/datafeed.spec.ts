@@ -227,4 +227,88 @@ if (req.method === 'getBars') {
       await rm(dir, { recursive: true, force: true })
     }
   })
+
+  it('supports unified /catalog, /sources/:id/toggle, /fork, /restore, and /verify routes', async () => {
+    const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { createScriptDatafeedManager } = await import('../../domain/market-data/datafeed/index.js')
+
+    const dir = await mkdtemp(join(tmpdir(), 'oa-df-catalog-'))
+    const wsDir = join(dir, 'ws')
+    const builtinDir = join(dir, 'builtin')
+    try {
+      await mkdir(wsDir, { recursive: true })
+      await mkdir(builtinDir, { recursive: true })
+      const script = `
+import { readFileSync } from 'node:fs'
+const req = JSON.parse(readFileSync(0, 'utf8'))
+if (req.method === 'getBars') {
+  console.log(JSON.stringify({
+    ok: true,
+    data: { bars: [{ time: 1704067200000, open: 10, high: 12, low: 9, close: 11, volume: 100 }], noData: false },
+  }))
+} else {
+  console.log(JSON.stringify({ ok: false, error: 'unsupported', unsupported: true }))
+}
+`
+      await writeFile(join(builtinDir, 'yfinance.ts'), script, 'utf8')
+      await writeFile(join(builtinDir, 'eastmoney.ts'), script, 'utf8')
+
+      const registry = createDatafeedRegistry()
+      const manager = createScriptDatafeedManager({
+        filePath: join(dir, 'datafeeds.json'),
+        builtinDir,
+        datafeedRegistry: registry,
+        resolveWorkspace: (id) => id === 'ws-1' ? { id: 'ws-1', dir: wsDir, tag: 'CN Desk' } : null,
+      })
+      await manager.reload()
+      const app = createDatafeedRoutes({ datafeedRegistry: registry, scriptDatafeedManager: manager })
+
+      // Toggle eastmoney ON
+      const toggleRes = await app.request('/sources/eastmoney/toggle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: true }),
+      })
+      expect(toggleRes.status).toBe(200)
+      expect(await toggleRes.json()).toMatchObject({ ok: true, id: 'eastmoney', enabled: true })
+
+      // Verify official eastmoney directly via /sources/:id/verify
+      const verifyRes = await app.request('/sources/eastmoney/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbol: '1.600519' }),
+      })
+      expect(verifyRes.status).toBe(200)
+      expect(await verifyRes.json()).toMatchObject({ ok: true })
+
+      // Fork eastmoney into ws-1
+      const forkRes = await app.request('/sources/eastmoney/fork', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId: 'ws-1' }),
+      })
+      expect(forkRes.status).toBe(200)
+      expect(await forkRes.json()).toMatchObject({ ok: true, entry: 'datafeeds/eastmoney.ts' })
+
+      // Catalog shows overridden official eastmoney with healthy status
+      const catalogRes = await app.request('/catalog')
+      expect(catalogRes.status).toBe(200)
+      const catalog = await catalogRes.json() as { sources: Array<Record<string, unknown>> }
+      expect(catalog.sources.find((s) => s['id'] === 'eastmoney')).toMatchObject({
+        origin: 'builtin',
+        overridden: true,
+        workspaceId: 'ws-1',
+        workspaceTag: 'CN Desk',
+      })
+
+      // Restore official eastmoney
+      const restoreRes = await app.request('/sources/eastmoney/restore', { method: 'POST' })
+      expect(restoreRes.status).toBe(200)
+      expect(await restoreRes.json()).toMatchObject({ ok: true, restored: true, hadOverride: true })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 })

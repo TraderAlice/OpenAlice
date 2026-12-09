@@ -460,9 +460,12 @@ export function createConfigRoutes(opts?: ConfigRouteOpts) {
       if (section === 'trading' || section === 'snapshot') {
         triggerUTARestart().catch(() => { /* surfaced via health badges */ })
       }
-      // marketData edits are picked up lazily by the provider resolver
-      // (it reads ctx.config per request), so no explicit hot-reload hook
-      // is needed. Connector Service owns its own restart flag and API.
+      // marketData edits are picked up lazily by the provider resolver, and
+      // built-in script datafeeds re-sync immediately so FMP API key / extraVendors
+      // changes take effect without a restart.
+      if (section === 'marketData') {
+        opts?.ctx?.scriptDatafeedManager?.syncRegistry()
+      }
       return c.json(validated)
     } catch (err) {
       if (err instanceof Error && err.name === 'ZodError') {

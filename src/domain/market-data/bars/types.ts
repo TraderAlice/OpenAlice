@@ -21,13 +21,7 @@ import type { BarFreshness } from './freshness.js'
  */
 
 import type { Bar, BarParams, ContractSearchHit } from '@traderalice/uta-protocol'
-import type { AssetClass, MarketSearchDeps } from '../aggregate-search.js'
-import type {
-  EquityClientLike,
-  CryptoClientLike,
-  CurrencyClientLike,
-  CommodityClientLike,
-} from '../client/types.js'
+import type { AssetClass } from '../aggregate-search.js'
 
 // ==================== barId ====================
 
@@ -168,15 +162,10 @@ export interface UtaBarGateway {
 }
 
 export interface BarServiceDeps {
-  marketSearch: MarketSearchDeps
-  equityClient: EquityClientLike
-  cryptoClient: CryptoClientLike
-  currencyClient: CurrencyClientLike
-  commodityClient: CommodityClientLike
-  utaManager: UtaBarGateway
+  utaManager?: UtaBarGateway
   /** Configured default provider per asset class — the `provider` we report. */
   vendorProviders: Record<AssetClass, string>
-  /** Optional shared DatafeedRegistry. When omitted, createBarService builds one from deps. */
+  /** Shared DatafeedRegistry. When omitted, createBarService builds a UTA-only baseline registry. */
   datafeedRegistry?: DatafeedRegistry
   /** Optional asset-to-source binding resolver (checked before built-in vendor defaults). */
   resolveBinding?: (assetClass: AssetClass, symbol: string) => { sourceId: string; nativeSymbol: string } | null
