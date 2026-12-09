@@ -164,6 +164,25 @@ export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry'
     return c.json({ s: 'ok', d })
   })
 
+  // GET /api/datafeed/options?symbol=&assetClass=&sourceId=&expiration=
+  app.get('/options', async (c) => {
+    const symbol = (c.req.query('symbol') ?? '').trim()
+    if (!symbol) return c.json({ ok: false, error: 'symbol parameter is required' }, 400)
+    const assetClass = parseAssetClassHint(c.req.query('assetClass'))
+    const sourceId = c.req.query('sourceId')?.trim() || undefined
+    const expiration = c.req.query('expiration')?.trim() || undefined
+    try {
+      const chain = await ctx.datafeedRegistry.getOptionChain(symbol, {
+        ...(assetClass ? { assetClass } : {}),
+        ...(sourceId ? { sourceId } : {}),
+        ...(expiration ? { expiration } : {}),
+      })
+      return c.json({ ok: true, chain })
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 404)
+    }
+  })
+
   // ==================== Custom Workspace Script Datafeed Management ====================
 
   const requireManager = () => {

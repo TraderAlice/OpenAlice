@@ -52,6 +52,7 @@ export interface DatafeedConfiguration {
   supports_time?: boolean
   supports_quotes?: boolean
   supports_depth?: boolean
+  supports_options?: boolean
   exchanges?: ExchangeDescriptor[]
   symbols_types?: SymbolTypeDescriptor[]
 }
@@ -175,6 +176,57 @@ export interface DepthSnapshot {
   bids: DepthLevel[]
 }
 
+export interface OptionContractQuote {
+  contractSymbol: string
+  /** Federated barId (`sourceId|contractSymbol`) populated by DatafeedRegistry for direct K-line drill-down. */
+  barId?: string
+  underlyingSymbol: string
+  /** ISO calendar date (`YYYY-MM-DD`). */
+  expiration: string
+  /** Optional Unix seconds expiration timestamp (used by Yahoo `date=` queries). */
+  expirationTimestamp?: number
+  strike: number
+  optionType: 'call' | 'put'
+  /** Shares/coins represented by 1 contract (100 for US equities, 1 for Deribit crypto). */
+  contractSize: number
+  currency?: string
+  bid?: number | null
+  ask?: number | null
+  mark?: number | null
+  last?: number | null
+  volume?: number | null
+  openInterest?: number | null
+  /** Implied volatility as decimal (e.g. `0.42` for 42%). */
+  impliedVolatility?: number | null
+  inTheMoney?: boolean
+  delta?: number | null
+  gamma?: number | null
+  theta?: number | null
+  vega?: number | null
+  rho?: number | null
+}
+
+export interface OptionChainSnapshot {
+  sourceId: string
+  underlyingSymbol: string
+  underlyingPrice: number | null
+  currency?: string
+  /** All available expiration dates (`YYYY-MM-DD`, sorted ascending). */
+  expirations: string[]
+  /** Active expiration date returned in `contracts` (or `null` when empty). */
+  selectedExpiration: string | null
+  contracts: OptionContractQuote[]
+  asOf: string
+}
+
+export interface GetOptionChainOpts {
+  /** Optional specific expiration date (`YYYY-MM-DD`) to fetch. */
+  expiration?: string
+  assetClass?: AssetClass
+  /** Optional explicit owning feed id (`sourceId`). */
+  sourceId?: string
+}
+
 // ==================== Datafeed interface ====================
 
 export interface ResolveSymbolHint {
@@ -222,6 +274,10 @@ export interface Datafeed {
     resolution: ResolutionString,
   ): Promise<BarMark[]>
   getDepth?(symbolInfo: LibrarySymbolInfo): Promise<DepthSnapshot>
+  getOptionChain?(
+    underlyingSymbol: string,
+    opts?: { expiration?: string; assetClass?: AssetClass },
+  ): Promise<OptionChainSnapshot>
   subscribeBars?(
     symbolInfo: LibrarySymbolInfo,
     resolution: ResolutionString,
@@ -273,6 +329,7 @@ export interface DatafeedSourceDescriptor {
   supports_quotes: boolean
   supports_marks: boolean
   supports_depth: boolean
+  supports_options: boolean
   health?: DatafeedHealth
 }
 
@@ -307,4 +364,5 @@ export interface DatafeedRegistry {
     hint?: ResolveSymbolHint,
   ): Promise<{ symbolInfo: LibrarySymbolInfo; result: HistoryResult }>
   getQuotes(symbols: string[]): Promise<QuoteData[]>
+  getOptionChain(underlyingSymbol: string, opts?: GetOptionChainOpts): Promise<OptionChainSnapshot>
 }

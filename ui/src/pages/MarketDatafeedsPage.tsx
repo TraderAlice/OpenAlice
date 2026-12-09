@@ -488,6 +488,11 @@ export function MarketDatafeedsPage() {
                               {item.id}
                             </code>
                             <HealthBadge item={item} />
+                            {item.supportsOptions && (
+                              <span className="inline-flex items-center rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-foreground">
+                                {t('market.optionsTabOptions')}
+                              </span>
+                            )}
                             {item.overridden && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary">
                                 <GitFork className="size-3" aria-hidden />

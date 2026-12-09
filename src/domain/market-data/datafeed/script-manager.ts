@@ -28,6 +28,8 @@ import type {
   DepthSnapshot,
   HistoryResult,
   LibrarySymbolInfo,
+  OptionChainSnapshot,
+  OptionContractQuote,
   PeriodParams,
   QuoteData,
   ResolutionString,
@@ -61,13 +63,14 @@ export type ScriptSourceHealthError = DatafeedHealthError
 export type ScriptSourceHealth = DatafeedHealth
 
 export interface BuiltinDatafeedSpec {
-  readonly id: 'yfinance' | 'eastmoney' | 'twse' | 'fmp'
+  readonly id: 'yfinance' | 'eastmoney' | 'twse' | 'fmp' | 'deribit'
   readonly entry: string
   readonly displayName: string
   readonly description: string
   readonly barCapability: BarCapability
   readonly supportedResolutions: readonly ResolutionString[]
   readonly defaultSampleSymbol: string
+  readonly supportsOptions?: boolean
   readonly requiresApiKey?: 'fmp'
   readonly defaultEnabled: boolean
 }
@@ -77,10 +80,22 @@ export const BUILTIN_DATAFEED_SPECS: readonly BuiltinDatafeedSpec[] = [
     id: 'yfinance',
     entry: 'yfinance.ts',
     displayName: 'Yahoo Finance',
-    description: 'Global equities, ETFs, indices, crypto, FX, and commodities',
+    description: 'Global equities, ETFs, indices, US equity options, crypto, FX, and commodities',
     barCapability: 'delayed',
     supportedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'],
     defaultSampleSymbol: 'AAPL',
+    supportsOptions: true,
+    defaultEnabled: true,
+  },
+  {
+    id: 'deribit',
+    entry: 'deribit.ts',
+    displayName: 'Deribit Options & Futures',
+    description: 'Keyless crypto option chains (BTC, ETH, SOL, XRP, PAXG) and contract K-lines',
+    barCapability: 'realtime',
+    supportedResolutions: ['1', '5', '15', '30', '60', '240', '1D'],
+    defaultSampleSymbol: 'BTC-PERPETUAL',
+    supportsOptions: true,
     defaultEnabled: true,
   },
   {
@@ -172,6 +187,7 @@ export interface UnifiedDatafeedCatalogItem {
   readonly overridden: boolean
   readonly barCapability?: BarCapability
   readonly supportedResolutions: ResolutionString[]
+  readonly supportsOptions?: boolean
   readonly defaultSampleSymbol?: string
   readonly requiresApiKey?: string
   readonly apiKeyConfigured?: boolean
@@ -214,6 +230,7 @@ function defaultConfig(): DatafeedConfiguration {
     supports_search: false,
     supports_quotes: false,
     supports_depth: false,
+    supports_options: false,
   }
 }
 
@@ -401,6 +418,7 @@ export class ScriptDatafeedManager {
             supports_search: true,
             supports_quotes: false,
             supports_depth: false,
+            supports_options: Boolean(target.builtinSpec.supportsOptions),
           }
         }
         const resolved = resolveDir()
@@ -421,6 +439,7 @@ export class ScriptDatafeedManager {
                   supports_search: Boolean(raw['supports_search']),
                   supports_quotes: Boolean(raw['supports_quotes']),
                   supports_depth: Boolean(raw['supports_depth']),
+                  supports_options: Boolean(raw['supports_options']),
                   ...(typeof raw['supports_marks'] === 'boolean' ? { supports_marks: raw['supports_marks'] } : {}),
                 }
             manager.configCache.set(target.id, { mtimeMs, config: cfg })
@@ -596,6 +615,79 @@ export class ScriptDatafeedManager {
           snapshot: raw['snapshot'] !== false,
           asks: raw['asks'] as DepthSnapshot['asks'],
           bids: raw['bids'] as DepthSnapshot['bids'],
+        }
+      },
+
+      async getOptionChain(
+        underlyingSymbol: string,
+        opts?: { expiration?: string; assetClass?: AssetClass },
+      ): Promise<OptionChainSnapshot> {
+        const res = await exec('getOptionChain', {
+          symbol: underlyingSymbol,
+          ...(opts?.expiration ? { expiration: opts.expiration } : {}),
+          ...(opts?.assetClass ? { assetClass: opts.assetClass } : {}),
+        })
+        const raw = res.data as Record<string, unknown> | undefined
+        if (!raw || typeof raw !== 'object' || !Array.isArray(raw['contracts'])) {
+          throw new Error(`Datafeed "${target.id}" returned invalid option chain payload`)
+        }
+        const numOrNull = (v: unknown): number | null =>
+          typeof v === 'number' && Number.isFinite(v) ? v : null
+        const contracts: OptionContractQuote[] = []
+        for (const item of raw['contracts']) {
+          if (!item || typeof item !== 'object') continue
+          const rec = item as Record<string, unknown>
+          const contractSymbol = typeof rec['contractSymbol'] === 'string' ? rec['contractSymbol'].trim() : ''
+          const expiration = typeof rec['expiration'] === 'string' ? rec['expiration'].trim() : ''
+          const strike = Number(rec['strike'])
+          const optionType = rec['optionType'] === 'put' ? 'put' : rec['optionType'] === 'call' ? 'call' : null
+          if (!contractSymbol || !expiration || !Number.isFinite(strike) || !optionType) continue
+          const contractSizeRaw = Number(rec['contractSize'])
+          contracts.push({
+            contractSymbol,
+            barId: formatBarId(target.id, contractSymbol),
+            underlyingSymbol: typeof rec['underlyingSymbol'] === 'string' && rec['underlyingSymbol'].trim()
+              ? rec['underlyingSymbol'].trim()
+              : underlyingSymbol,
+            expiration,
+            ...(typeof rec['expirationTimestamp'] === 'number' && Number.isFinite(rec['expirationTimestamp'])
+              ? { expirationTimestamp: Math.trunc(rec['expirationTimestamp']) }
+              : {}),
+            strike,
+            optionType,
+            contractSize: Number.isFinite(contractSizeRaw) && contractSizeRaw > 0 ? contractSizeRaw : 100,
+            ...(typeof rec['currency'] === 'string' && rec['currency'].trim() ? { currency: rec['currency'].trim() } : {}),
+            bid: numOrNull(rec['bid']),
+            ask: numOrNull(rec['ask']),
+            mark: numOrNull(rec['mark']),
+            last: numOrNull(rec['last']),
+            volume: numOrNull(rec['volume']),
+            openInterest: numOrNull(rec['openInterest']),
+            impliedVolatility: numOrNull(rec['impliedVolatility']),
+            ...(typeof rec['inTheMoney'] === 'boolean' ? { inTheMoney: rec['inTheMoney'] } : {}),
+            delta: numOrNull(rec['delta']),
+            gamma: numOrNull(rec['gamma']),
+            theta: numOrNull(rec['theta']),
+            vega: numOrNull(rec['vega']),
+            rho: numOrNull(rec['rho']),
+          })
+        }
+        const expirations = Array.isArray(raw['expirations'])
+          ? raw['expirations'].filter((e): e is string => typeof e === 'string' && e.trim().length > 0).sort()
+          : [...new Set(contracts.map((c) => c.expiration))].sort()
+        return {
+          sourceId: target.id,
+          underlyingSymbol: typeof raw['underlyingSymbol'] === 'string' && raw['underlyingSymbol'].trim()
+            ? raw['underlyingSymbol'].trim()
+            : underlyingSymbol,
+          underlyingPrice: numOrNull(raw['underlyingPrice']),
+          ...(typeof raw['currency'] === 'string' && raw['currency'].trim() ? { currency: raw['currency'].trim() } : {}),
+          expirations,
+          selectedExpiration: typeof raw['selectedExpiration'] === 'string' && raw['selectedExpiration'].trim()
+            ? raw['selectedExpiration'].trim()
+            : (expirations[0] ?? null),
+          contracts,
+          asOf: typeof raw['asOf'] === 'string' && raw['asOf'].trim() ? raw['asOf'].trim() : new Date().toISOString(),
         }
       },
     }
@@ -946,6 +1038,7 @@ export class ScriptDatafeedManager {
         overridden: isOverridden,
         barCapability: spec.barCapability,
         supportedResolutions: live?.supported_resolutions ?? [...spec.supportedResolutions],
+        supportsOptions: live?.supports_options ?? Boolean(spec.supportsOptions),
         defaultSampleSymbol: spec.defaultSampleSymbol,
         ...(spec.requiresApiKey ? { requiresApiKey: spec.requiresApiKey } : {}),
         ...(spec.requiresApiKey === 'fmp' ? { apiKeyConfigured: Boolean(this.getFmpApiKey?.()?.trim()) } : {}),
@@ -976,6 +1069,7 @@ export class ScriptDatafeedManager {
         overridden: false,
         barCapability: 'free',
         supportedResolutions: live?.supported_resolutions ?? [...SUPPORTED_RESOLUTIONS],
+        supportsOptions: Boolean(live?.supports_options),
         ...(boundAssets[0] ? { defaultSampleSymbol: boundAssets[0].nativeSymbol } : {}),
         entry: wsSource.entry,
         ...(wsSource.runtime ? { runtime: wsSource.runtime } : {}),
