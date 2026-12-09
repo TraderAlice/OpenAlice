@@ -95,7 +95,7 @@ export function StrategyBuilderPanel({
   return (
     <section
       aria-label={t('market.optionsBuilderTitle')}
-      className="rounded-xl border border-border/70 bg-card/60 p-3.5"
+      className="@container min-w-0 rounded-xl border border-border/70 bg-card/60 p-3.5"
     >
       {/* Header + Presets */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -142,11 +142,11 @@ export function StrategyBuilderPanel({
           {t('market.optionsBuilderEmpty')}
         </div>
       ) : (
-        <div className="mt-3 grid grid-cols-1 gap-3.5 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
+        <div className="mt-3 grid grid-cols-1 gap-3.5 @[54rem]:grid-cols-[minmax(0,1.45fr)_minmax(320px,1fr)]">
           {/* Left: Risk Summary + Payoff Chart + What-If Sliders + Portfolio Greeks */}
           <div className="flex min-w-0 flex-col gap-3">
             {/* Risk Metrics KPI Strip */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 @[32rem]:grid-cols-4">
               <div className="rounded-lg border border-border/60 bg-background/60 px-2.5 py-2">
                 <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                   {evaluation.netDebit >= 0 ? t('market.optionsNetDebit') : t('market.optionsNetCredit')}
@@ -214,7 +214,7 @@ export function StrategyBuilderPanel({
 
             {/* What-If Simulator & Portfolio Greeks */}
             <div className="flex flex-col gap-2.5 rounded-lg border border-border/60 bg-background/50 p-2.5">
-              <div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-x-4 gap-y-2 @[34rem]:grid-cols-2">
                 <label className="flex min-w-0 items-center gap-2 text-[11px]">
                   <span className="shrink-0 font-medium text-muted-foreground">
                     {t('market.optionsDaysForward')}

@@ -50,9 +50,9 @@ export function MarketDetailPage({ spec }: MarketDetailPageProps) {
         : `${assetClass} price history`
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
+    <div className="flex flex-col flex-1 min-h-0 min-w-0">
       <PageHeader title={headerTitle} description={headerDesc} />
-      <div className="flex-1 flex flex-col gap-3 px-4 md:px-8 py-4 min-h-0 overflow-y-auto">
+      <div className="flex-1 flex flex-col gap-3 px-4 md:px-8 py-4 min-h-0 min-w-0 overflow-y-auto">
         <SearchBox />
         {assetClass === 'equity' ? (
           <EquityDetail
