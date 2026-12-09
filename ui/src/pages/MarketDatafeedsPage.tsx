@@ -78,27 +78,50 @@ function buildRepairPrompt(item: UnifiedDatafeedCatalogItem, forkedEntry?: strin
   return lines.join('\n')
 }
 
+function formatRelativeAge(iso: string | undefined): string | null {
+  if (!iso) return null
+  const ts = Date.parse(iso)
+  if (!Number.isFinite(ts)) return null
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
+  if (diffSec < 60) return '<1m'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h`
+  return `${Math.floor(diffHr / 24)}d`
+}
+
 function HealthBadge({ item }: { item: UnifiedDatafeedCatalogItem }) {
   const { t } = useTranslation()
   const status = item.health.status
   const duration = item.health.lastDurationMs
   if (status === 'healthy') {
+    const age = formatRelativeAge(item.health.lastOkAt)
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 text-[11px] font-medium text-success">
+      <span
+        className="inline-flex items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 text-[11px] font-medium text-success"
+        title={item.health.lastOkAt ? `Last verified: ${new Date(item.health.lastOkAt).toLocaleString()}` : undefined}
+      >
         <span className="size-1.5 rounded-full bg-success" aria-hidden />
         {t('market.datafeedHealthy')}
         {duration !== undefined && <span className="font-mono text-[10px] opacity-80">{duration}ms</span>}
+        {age && <span className="text-[10px] opacity-70">· {age}</span>}
       </span>
     )
   }
   if (status === 'broken') {
+    const age = formatRelativeAge(item.health.lastErrorAt)
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive">
+      <span
+        className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive"
+        title={item.health.lastErrorAt ? `Last failed: ${new Date(item.health.lastErrorAt).toLocaleString()}` : undefined}
+      >
         <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
         {t('market.datafeedBroken')}
         {item.health.consecutiveFailures > 1 && (
           <span className="font-mono text-[10px]">×{item.health.consecutiveFailures}</span>
         )}
+        {age && <span className="text-[10px] opacity-75">· {age}</span>}
       </span>
     )
   }

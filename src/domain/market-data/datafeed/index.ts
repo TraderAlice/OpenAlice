@@ -108,5 +108,7 @@ export {
   type UnifiedDatafeedCatalogItem,
   type UnifiedDatafeedCatalog,
   type ForkBuiltinResult,
+  type HealthMonitorOptions,
+  type HealthSweepSummary,
   type ScriptDatafeedManagerDeps,
 } from './script-manager.js'

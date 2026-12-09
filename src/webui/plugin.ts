@@ -57,6 +57,7 @@ export interface WorkspaceServiceRef {
 export function createWorkspaceServiceRef(): WorkspaceServiceRef {
   return { current: null }
 }
+import type { ScriptDatafeedManager } from '../domain/market-data/datafeed/index.js'
 import { createWorkspaceRoutes } from './routes/workspaces.js'
 import { createAgentRuntimeRoutes } from './routes/agent-runtimes.js'
 import { createHeadlessRoutes } from './routes/headless.js'
@@ -93,6 +94,7 @@ export class WebPlugin implements Plugin {
   /** SSE clients grouped by channel ID. Default channel: 'default'. */
   private sseByChannel = new Map<string, Map<string, SSEClient>>()
   private workspaceService: WorkspaceService | null = null
+  private scriptDatafeedManager: ScriptDatafeedManager | null = null
   private workspaceUpdates: WorkspaceUpdateService | null = null
   private workspacesWs: AttachedWS | null = null
   private workspacesIpc: AttachedWorkspaceIpc | null = null
@@ -329,9 +331,13 @@ export class WebPlugin implements Plugin {
     this.workspacesIpc = attachWorkspacesIpc(this.workspaceService)
     if (this.workspaceServiceRef) this.workspaceServiceRef.current = this.workspaceService
     if (ctx.scriptDatafeedManager) {
+      this.scriptDatafeedManager = ctx.scriptDatafeedManager
       await ctx.scriptDatafeedManager.reload().catch((err: unknown) => {
         console.warn('[datafeed] Failed to load custom script datafeeds:', err)
       })
+      // Periodic low-frequency background health probe (30m interval, 15s boot delay,
+      // skips quota-limited API-key feeds and recently verified feeds).
+      ctx.scriptDatafeedManager.startHealthMonitor()
     }
     app.route('/api/workspaces', createWorkspaceRoutes(this.workspaceService))
     app.route('/api/harness-surfaces', createHarnessSurfaceRoutes(this.workspaceService.harnessSurfaces, {
@@ -459,6 +465,8 @@ export class WebPlugin implements Plugin {
   }
 
   async stop() {
+    this.scriptDatafeedManager?.stopHealthMonitor()
+    this.scriptDatafeedManager = null
     this.workspaceUpdates?.stop()
     this.workspaceUpdates = null
     this.sseByChannel.clear()

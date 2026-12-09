@@ -212,6 +212,35 @@ export interface ForkBuiltinResult {
   readonly absPath: string
 }
 
+export interface HealthMonitorOptions {
+  /** Base interval between background sweeps (default: 30 minutes). */
+  readonly intervalMs?: number
+  /** Delay before the first startup sweep so boot stays snappy (default: 15 seconds). */
+  readonly initialDelayMs?: number
+  /** Pause between sequential probes within one sweep (default: 600ms). */
+  readonly stepDelayMs?: number
+  /** Skip probing a healthy source verified more recently than this (default: 25 minutes). */
+  readonly freshnessWindowMs?: number
+  /** Backoff interval once a source fails >= 3 consecutive times (default: 60 minutes). */
+  readonly brokenBackoffMs?: number
+  /** Timeout for each lightweight background probe (default: 10 seconds). */
+  readonly probeTimeoutMs?: number
+}
+
+export interface HealthSweepSummary {
+  readonly checked: string[]
+  readonly skipped: string[]
+  readonly passed: string[]
+  readonly failed: string[]
+}
+
+const DEFAULT_HEALTH_INTERVAL_MS = 30 * 60_000
+const DEFAULT_HEALTH_INITIAL_DELAY_MS = 15_000
+const DEFAULT_HEALTH_STEP_DELAY_MS = 600
+const DEFAULT_HEALTH_FRESHNESS_WINDOW_MS = 25 * 60_000
+const DEFAULT_HEALTH_BROKEN_BACKOFF_MS = 60 * 60_000
+const DEFAULT_HEALTH_PROBE_TIMEOUT_MS = 10_000
+
 export interface ScriptDatafeedManagerDeps {
   readonly filePath: string
   readonly datafeedRegistry: DatafeedRegistry
@@ -296,6 +325,10 @@ export class ScriptDatafeedManager {
   private readonly builtinDir?: string
   private readonly getExtraVendors?: () => string[]
   private readonly getFmpApiKey?: () => string | undefined
+  private healthInitialTimer: ReturnType<typeof setTimeout> | null = null
+  private healthIntervalTimer: ReturnType<typeof setInterval> | null = null
+  private healthMonitorGeneration = 0
+  private activeSweepPromise: Promise<HealthSweepSummary> | null = null
 
   constructor(deps: ScriptDatafeedManagerDeps) {
     this.store = new ScriptDatafeedStore(deps.filePath)
@@ -1195,6 +1228,126 @@ export class ScriptDatafeedManager {
       )
     }
     return report
+  }
+
+  /**
+   * Run one sequential, rate-limit-safe background health sweep across active script datafeeds.
+   *
+   * Skips:
+   * - disabled / inactive / missing-workspace feeds
+   * - API-keyed / quota-limited feeds (e.g. `fmp`) so background checks never burn API quotas
+   * - workspace-only feeds with no bound asset / sample symbol
+   * - feeds whose passive or prior check is still within the freshness/backoff window
+   */
+  async runHealthSweep(opts: HealthMonitorOptions = {}): Promise<HealthSweepSummary> {
+    if (this.activeSweepPromise) return this.activeSweepPromise
+
+    const stepDelayMs = Math.max(0, opts.stepDelayMs ?? DEFAULT_HEALTH_STEP_DELAY_MS)
+    const freshnessWindowMs = Math.max(0, opts.freshnessWindowMs ?? DEFAULT_HEALTH_FRESHNESS_WINDOW_MS)
+    const brokenBackoffMs = Math.max(freshnessWindowMs, opts.brokenBackoffMs ?? DEFAULT_HEALTH_BROKEN_BACKOFF_MS)
+    const probeTimeoutMs = Math.max(1_000, opts.probeTimeoutMs ?? DEFAULT_HEALTH_PROBE_TIMEOUT_MS)
+    const generation = this.healthMonitorGeneration
+
+    const task = (async (): Promise<HealthSweepSummary> => {
+      const checked: string[] = []
+      const skipped: string[] = []
+      const passed: string[] = []
+      const failed: string[] = []
+
+      const catalog = await this.getUnifiedCatalog()
+      const scriptSources = catalog.sources.filter(
+        (s) => s.origin === 'builtin' || s.origin === 'workspace',
+      )
+
+      for (const item of scriptSources) {
+        if (generation !== this.healthMonitorGeneration) break
+
+        if (!item.active || !item.enabled || item.workspaceMissing || item.requiresApiKey || !item.defaultSampleSymbol) {
+          skipped.push(item.id)
+          continue
+        }
+
+        const health = this.getHealth(item.id)
+        const now = Date.now()
+        if (health.status === 'healthy' && health.lastOkAt) {
+          const age = now - Date.parse(health.lastOkAt)
+          if (Number.isFinite(age) && age >= 0 && age < freshnessWindowMs) {
+            skipped.push(item.id)
+            continue
+          }
+        } else if (health.status === 'broken' && health.lastErrorAt) {
+          const age = now - Date.parse(health.lastErrorAt)
+          const cooldown = health.consecutiveFailures >= 3 ? brokenBackoffMs : freshnessWindowMs
+          if (Number.isFinite(age) && age >= 0 && age < cooldown) {
+            skipped.push(item.id)
+            continue
+          }
+        }
+
+        if (checked.length > 0 && stepDelayMs > 0) {
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, stepDelayMs)
+            timer.unref?.()
+          })
+          if (generation !== this.healthMonitorGeneration) break
+        }
+
+        checked.push(item.id)
+        try {
+          const report = await this.verifySource(item.id, {
+            symbol: item.defaultSampleSymbol,
+            resolution: '1D',
+            countBack: 5,
+            timeoutMs: probeTimeoutMs,
+          })
+          if (report.passed) passed.push(item.id)
+          else failed.push(item.id)
+        } catch {
+          failed.push(item.id)
+        }
+      }
+
+      return { checked, skipped, passed, failed }
+    })().finally(() => {
+      if (this.activeSweepPromise === task) this.activeSweepPromise = null
+    })
+
+    this.activeSweepPromise = task
+    return task
+  }
+
+  /** Start the passive-first periodic background health probe (idempotent). */
+  startHealthMonitor(opts: HealthMonitorOptions = {}): void {
+    this.stopHealthMonitor()
+    const intervalMs = Math.max(5_000, opts.intervalMs ?? DEFAULT_HEALTH_INTERVAL_MS)
+    const initialDelayMs = Math.max(0, opts.initialDelayMs ?? DEFAULT_HEALTH_INITIAL_DELAY_MS)
+    const generation = this.healthMonitorGeneration
+
+    this.healthInitialTimer = setTimeout(() => {
+      this.healthInitialTimer = null
+      if (generation !== this.healthMonitorGeneration) return
+      void this.runHealthSweep(opts).catch(() => undefined)
+    }, initialDelayMs)
+    this.healthInitialTimer.unref?.()
+
+    this.healthIntervalTimer = setInterval(() => {
+      if (generation !== this.healthMonitorGeneration) return
+      void this.runHealthSweep(opts).catch(() => undefined)
+    }, intervalMs)
+    this.healthIntervalTimer.unref?.()
+  }
+
+  /** Stop the periodic background health monitor and cancel any pending probes. */
+  stopHealthMonitor(): void {
+    this.healthMonitorGeneration++
+    if (this.healthInitialTimer) {
+      clearTimeout(this.healthInitialTimer)
+      this.healthInitialTimer = null
+    }
+    if (this.healthIntervalTimer) {
+      clearInterval(this.healthIntervalTimer)
+      this.healthIntervalTimer = null
+    }
   }
 }
 

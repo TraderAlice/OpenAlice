@@ -90,6 +90,8 @@ export const useDatafeedCatalogStore = create<DatafeedCatalogState>((set, get) =
 let focusListeners = 0
 let detachFocusListeners: (() => void) | null = null
 
+const CATALOG_POLL_MS = 60_000
+
 function subscribeFocusRefresh(): () => void {
   focusListeners++
   if (focusListeners === 1 && typeof window !== 'undefined') {
@@ -101,9 +103,17 @@ function subscribeFocusRefresh(): () => void {
     const onVisibility = () => {
       if (document.visibilityState === 'visible') onFocus()
     }
+    // Lightweight visible-tab sync so background backend health checks appear
+    // without manual reload (reads local in-memory health state; zero upstream traffic).
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void useDatafeedCatalogStore.getState().refresh({ silent: true })
+      }
+    }, CATALOG_POLL_MS)
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisibility)
     detachFocusListeners = () => {
+      window.clearInterval(pollTimer)
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibility)
     }
