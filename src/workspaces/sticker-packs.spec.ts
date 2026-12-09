@@ -92,3 +92,8 @@ it('publishes new imported revisions without touching accepted Workspace copies'
   expect((await packs.status(ws))?.revision).toBe(next.revision)
   await expect(readFile(join(ws, 'sticker/thanks.png'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
+it('tolerates a UTF-8 BOM in settings.json', async () => {
+  await mkdir(join(root, 'project'), { recursive: true })
+  await writeFile(join(root, 'project', 'settings.json'), '\uFEFF' + JSON.stringify({ defaultPackId: 'alice-line' }), 'utf8')
+  expect(await packs.defaultPack()).toBe('alice-line')
+})
