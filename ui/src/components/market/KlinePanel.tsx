@@ -295,6 +295,12 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
     onSnapshot?.({ bars, meta, loading, error, interval, timeframe: tf })
   }, [bars, meta, loading, error, interval, tf, onSnapshot])
 
+  // Keep MarketSidebar / Datafeeds Center health badges live as soon as a K-line fetch settles.
+  useEffect(() => {
+    if (loading || (!bars && !error)) return
+    void useDatafeedCatalogStore.getState().refresh({ silent: true, force: true })
+  }, [loading, bars, error])
+
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const candleRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
