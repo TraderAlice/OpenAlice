@@ -2296,7 +2296,6 @@ export const ja: Resources = {
     datafeedIdle: '待機中',
     datafeedDisabled: '無効',
     boundAssets: 'バインド済み銘柄',
-    emptyBoundAssetsHint: 'カスタムスクレイパーにバインドされた銘柄がここに表示されます。',
     unbindAsset: '{{symbol}} のバインドを解除',
     openAndConnectScraper: '「{{symbol}}」を開いて AI スクレイパーを接続',
     datafeedErrorSummary: '{{method}} エラー: {{message}}',

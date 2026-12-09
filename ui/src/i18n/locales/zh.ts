@@ -2299,7 +2299,6 @@ export const zh: Resources = {
     datafeedIdle: '就绪',
     datafeedDisabled: '已关闭',
     boundAssets: '已绑定资产',
-    emptyBoundAssetsHint: '通过热爬虫绑定的资产会自动显示在这里。',
     unbindAsset: '解绑 {{symbol}}',
     openAndConnectScraper: '打开「{{symbol}}」并接入 AI 热爬虫',
     datafeedErrorSummary: '{{method}} 失败：{{message}}',
