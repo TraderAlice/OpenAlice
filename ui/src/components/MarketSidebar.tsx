@@ -233,6 +233,7 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
                     return (
                       <SidebarRow
                         key={b.assetKey}
+                        title={`${b.symbol}${b.displayName ? ` · ${b.displayName}` : ''} · ${b.barId}`}
                         label={
                           <span className="flex items-center gap-1.5 min-w-0">
                             <span className={`size-1.5 rounded-full shrink-0 ${dotColor}`} aria-hidden />
@@ -248,24 +249,19 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
                           })
                         }
                         trail={
-                          <>
-                            <span className="text-[10px] text-muted-foreground truncate max-w-[72px]" title={b.barId}>
-                              {b.sourceId}
-                            </span>
-                            <Button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                void unbindAsset(b.assetClass, b.symbol)
-                              }}
-                              variant="ghost"
-                              size="icon-sm"
-                              className="text-muted-foreground/70 hover:text-destructive focus-visible:text-destructive"
-                              aria-label={t('market.unbindAsset', { symbol: b.symbol })}
-                            >
-                              <X className="size-3" aria-hidden />
-                            </Button>
-                          </>
+                          <Button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void unbindAsset(b.assetClass, b.symbol)
+                            }}
+                            variant="ghost"
+                            size="icon-sm"
+                            className="text-muted-foreground/70 hover:text-destructive focus-visible:text-destructive"
+                            aria-label={t('market.unbindAsset', { symbol: b.symbol })}
+                          >
+                            <X className="size-3" aria-hidden />
+                          </Button>
                         }
                       />
                     )
