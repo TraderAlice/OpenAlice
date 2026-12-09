@@ -273,7 +273,7 @@ export function OptionsPanel({ symbol, assetClass, sourceId }: Props) {
   const nowMs = Date.now()
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3">
       {/* Toolbar: Spot + Source + Expiration Pills + Layout/Strike Controls */}
       <div className="flex flex-col gap-2.5 rounded-xl border border-border/70 bg-card/60 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -422,7 +422,7 @@ export function OptionsPanel({ symbol, assetClass, sourceId }: Props) {
             e.clientY > rect.bottom
           if (outside) setInspectedContract(null)
         }}
-        className="m-auto w-[min(920px,calc(100vw-2rem))] max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px] [&::backdrop]:overflow-hidden [&::backdrop]:overscroll-contain"
+        className="m-auto w-[min(920px,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px] [&::backdrop]:overflow-hidden [&::backdrop]:overscroll-contain"
       >
         {inspectedContract && (
           <div className="flex flex-col gap-3 p-4">
@@ -509,7 +509,7 @@ export function OptionsPanel({ symbol, assetClass, sourceId }: Props) {
               </div>
             </div>
 
-            <div className="h-[420px] w-full">
+            <div className="h-[min(420px,55dvh)] w-full">
               <KlinePanel
                 key={inspectedContract.barId ?? inspectedContract.contractSymbol}
                 selection={{ symbol: inspectedContract.contractSymbol, assetClass }}

@@ -28,22 +28,22 @@ export function EquityDetail({ symbol, source, displayName, securityCode, klineO
   const effectiveView: EquityViewTab = klineOnly ? 'overview' : view
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="@container flex min-w-0 flex-col gap-3">
       {!klineOnly && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <QuoteHeader symbol={symbol} />
+        <>
+          <QuoteHeader symbol={symbol} />
+          <div className="flex items-center">
+            <SegmentedControl<EquityViewTab>
+              value={effectiveView}
+              onChange={setView}
+              ariaLabel={t('market.optionsViewAria')}
+              options={[
+                { value: 'overview', label: t('market.optionsTabOverview') },
+                { value: 'options', label: t('market.optionsTabOptions') },
+              ]}
+            />
           </div>
-          <SegmentedControl<EquityViewTab>
-            value={effectiveView}
-            onChange={setView}
-            ariaLabel={t('market.optionsViewAria')}
-            options={[
-              { value: 'overview', label: t('market.optionsTabOverview') },
-              { value: 'options', label: t('market.optionsTabOptions') },
-            ]}
-          />
-        </div>
+        </>
       )}
 
       {effectiveView === 'options' ? (
@@ -55,7 +55,7 @@ export function EquityDetail({ symbol, source, displayName, securityCode, klineO
           </div>
 
           {!klineOnly && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 @[44rem]:grid-cols-2 gap-3">
               <ProfilePanel symbol={symbol} />
               <KeyMetricsPanel symbol={symbol} />
             </div>

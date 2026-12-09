@@ -53,7 +53,7 @@ export function PayoffChart({
     const el = containerRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const update = () => {
-      const next = Math.max(320, Math.round(el.clientWidth))
+      const next = Math.max(240, Math.round(el.clientWidth))
       setWidth((prev) => (prev === next ? prev : next))
     }
     update()

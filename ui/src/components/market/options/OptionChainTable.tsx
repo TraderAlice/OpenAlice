@@ -164,7 +164,7 @@ export function OptionChainTable({
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-border/70 bg-card/60">
+    <div className="min-w-0 w-full overflow-x-auto rounded-xl border border-border/70 bg-card/60">
       <table className="w-full border-collapse text-[11px] tabular-nums">
         <thead>
           {layout === 'straddle' && (
