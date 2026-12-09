@@ -16,14 +16,23 @@ export function UpdatePreferencesPanel() {
   const canSaveClient = Boolean(updates.client?.preferences && updates.saveClientPreferences)
   const canSavePreferences = Boolean(preferences && updates.savePreferences)
 
-  const change = async (key: keyof UpdatePreferences, value: boolean) => {
+  const change = async (key: 'autoCheckApp' | 'autoUpdateWorkspaces', value: boolean) => {
     if (!preferences || !updates.savePreferences) return
     setSaving(true)
     setSaveError(null)
-    try { await updates.savePreferences({ ...preferences, [key]: value }) }
+    try {
+      const next: UpdatePreferences = key === 'autoUpdateWorkspaces'
+        ? { ...preferences, autoUpdateWorkspaces: value, autoUpdateAutoQuant: value, autoUpdateAutoPrediction: value }
+        : { ...preferences, autoCheckApp: value }
+      await updates.savePreferences(next)
+    }
     catch (cause) { setSaveError(cause instanceof Error ? cause.message : String(cause)) }
     finally { setSaving(false) }
   }
+
+  const autoUpdateWorkspacesChecked = preferences
+    ? (preferences.autoUpdateWorkspaces ?? (preferences.autoUpdateAutoQuant && preferences.autoUpdateAutoPrediction))
+    : false
 
   return (
     <>
@@ -53,15 +62,14 @@ export function UpdatePreferencesPanel() {
             }} />
         </div>
         {([
-          ['autoCheckApp', 'appCheck', 'appCheckDescription'],
-          ['autoUpdateAutoQuant', 'autoQuant', 'autoQuantDescription'],
-          ['autoUpdateAutoPrediction', 'autoPrediction', 'autoPredictionDescription'],
-        ] as const).map(([key, label, description]) => <div key={key} className="flex min-w-0 items-center justify-between gap-4 py-3">
+          ['autoCheckApp', 'appCheck', 'appCheckDescription', preferences?.autoCheckApp ?? false],
+          ['autoUpdateWorkspaces', 'autoUpdateWorkspaces', 'autoUpdateWorkspacesDescription', autoUpdateWorkspacesChecked],
+        ] as const).map(([key, label, description, checked]) => <div key={key} className="flex min-w-0 items-center justify-between gap-4 py-3">
           <div className="min-w-0">
             <p className="text-sm font-medium">{t(`settings.updateLifecycle.${label}`)}</p>
             <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{t(`settings.updateLifecycle.${description}`)}</p>
           </div>
-          <Toggle ariaLabel={t(`settings.updateLifecycle.${label}`)} checked={preferences?.[key] ?? false}
+          <Toggle ariaLabel={t(`settings.updateLifecycle.${label}`)} checked={checked}
             disabled={!canSavePreferences || saving} onChange={(value) => void change(key, value)} />
         </div>)}
       </div>

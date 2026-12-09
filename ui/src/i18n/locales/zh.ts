@@ -1135,6 +1135,7 @@ export const zh: Resources = {
       clientCheck: '自动检查本机客户端更新', clientCheckDescription: '偏好保存在本机，切换项目不会改变此设置。',
       autoQuant: '自动更新 Auto Quant', autoQuantDescription: '跟随上游最新稳定版本；合并受阻时等待审阅。',
       autoPrediction: '自动更新 Auto Prediction', autoPredictionDescription: '跟随上游最新稳定版本；合并受阻时等待审阅。',
+      autoUpdateWorkspaces: '自动升级 Workspace', autoUpdateWorkspacesDescription: '自动为项目内所有活跃 Workspace 同步内置 Skills、托管模板和 Harness 仓库；运行中或有冲突时静默延后，绝不覆盖本地修改。',
       client: '当前前端', backend: '已连接的后端', available: 'v{{version}} 可更新', currentOrManaged: '已是最新或由外部管理',
       blocked: '需要处理', failed: '检查失败', review: '查看 {{name}} 的更新',
       unsupported: '当前后端尚不支持 Workspace 更新管理。上方仍会显示后端版本；升级后端后可使用 Workspace 自动更新。',

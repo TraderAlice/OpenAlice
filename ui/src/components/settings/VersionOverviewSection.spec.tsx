@@ -172,7 +172,7 @@ it('opens the Update preferences dialog cleanly even with partial update mocks',
     preferences: { autoCheck: true },
     discovery: { value: { status: 'current', channel: 'stable' } },
   }
-  mocks.updates.preferences = { autoCheckApp: true, autoUpdateAutoQuant: false, autoUpdateAutoPrediction: false }
+  mocks.updates.preferences = { autoCheckApp: true, autoUpdateWorkspaces: false, autoUpdateAutoQuant: false, autoUpdateAutoPrediction: false }
   mocks.updates.savePreferences = savePreferences
   mocks.updates.saveClientPreferences = saveClientPreferences
 
@@ -186,12 +186,13 @@ it('opens the Update preferences dialog cleanly even with partial update mocks',
   fireEvent.click(appToggle)
   await waitFor(() => expect(saveClientPreferences).toHaveBeenCalledWith({ autoCheck: false }))
 
-  const quantToggle = within(dialog).getByRole('switch', { name: 'Auto-update Auto Quant' })
-  fireEvent.click(quantToggle)
+  const wsToggle = within(dialog).getByRole('switch', { name: 'Auto-update Workspaces' })
+  fireEvent.click(wsToggle)
   await waitFor(() => expect(savePreferences).toHaveBeenCalledWith({
     autoCheckApp: true,
+    autoUpdateWorkspaces: true,
     autoUpdateAutoQuant: true,
-    autoUpdateAutoPrediction: false,
+    autoUpdateAutoPrediction: true,
   }))
 })
 

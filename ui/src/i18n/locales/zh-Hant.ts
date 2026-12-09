@@ -1139,6 +1139,7 @@ export const zhHant: Resources = {
       clientCheck: '自動檢查本機客戶端更新', clientCheckDescription: '偏好儲存在本機，切換專案不會改變此設定。',
       autoQuant: '自動更新 Auto Quant', autoQuantDescription: '跟隨上游最新穩定版本；合併受阻時等待審閱。',
       autoPrediction: '自動更新 Auto Prediction', autoPredictionDescription: '跟隨上游最新穩定版本；合併受阻時等待審閱。',
+      autoUpdateWorkspaces: '自動升級 Workspace', autoUpdateWorkspacesDescription: '自動為專案內所有活躍 Workspace 同步內建 Skills、託管範本與 Harness 倉庫；執行中或有衝突時靜默延後，絕不覆蓋本地修改。',
       client: '目前前端', backend: '已連線的後端', available: 'v{{version}} 可更新', currentOrManaged: '已是最新或由外部管理',
       blocked: '需要處理', failed: '檢查失敗', review: '查看 {{name}} 的更新',
       unsupported: '目前後端尚未支援 Workspace 更新管理。上方仍會顯示後端版本；升級後端後可使用 Workspace 自動更新。',

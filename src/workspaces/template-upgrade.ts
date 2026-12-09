@@ -364,6 +364,54 @@ export class TemplateUpgradeManager {
     }
   }
 
+  /**
+   * Background-safe auto-upgrade entry point for managed-context templates (e.g.
+   * `chat` AGENTS.md/CLAUDE.md). Applies silently when idle and conflict-free,
+   * defers quietly on transient activity (`active_sessions` / `staged_changes` /
+   * `busy`), and marks `blocked` without mutating when user edits genuinely conflict.
+   */
+  async autoApplyIfClean(workspaceId: string): Promise<
+    | { readonly status: 'current'; readonly fromVersion: string }
+    | { readonly status: 'deferred'; readonly fromVersion: string; readonly toVersion: string; readonly reason: string }
+    | { readonly status: 'blocked'; readonly fromVersion: string; readonly toVersion: string; readonly reason: string }
+    | { readonly status: 'updated'; readonly result: TemplateUpgradeResult }
+  > {
+    const plan = await this.plan(workspaceId);
+    if (plan.update.status === 'current') {
+      return { status: 'current', fromVersion: plan.fromVersion };
+    }
+    if (plan.update.status !== 'available') {
+      return { status: 'blocked', fromVersion: plan.fromVersion, toVersion: plan.toVersion, reason: plan.update.reason };
+    }
+    const transient = new Set(['active_sessions', 'staged_changes']);
+    if (plan.blocked) {
+      const allTransient = plan.blockers.length > 0 && plan.blockers.every((b) => transient.has(b));
+      return {
+        status: allTransient ? 'deferred' : 'blocked',
+        fromVersion: plan.fromVersion,
+        toVersion: plan.toVersion,
+        reason: plan.blockers.join(', '),
+      };
+    }
+    if (plan.summary.conflicts > 0) {
+      return {
+        status: 'blocked',
+        fromVersion: plan.fromVersion,
+        toVersion: plan.toVersion,
+        reason: 'managed_file_conflicts',
+      };
+    }
+    try {
+      const result = await this.apply(workspaceId, { planDigest: plan.planDigest });
+      return { status: 'updated', result };
+    } catch (err) {
+      if (err instanceof TemplateUpgradeError && (err.code === 'busy' || err.code === 'staged_changes' || err.code === 'stale_plan')) {
+        return { status: 'deferred', fromVersion: plan.fromVersion, toVersion: plan.toVersion, reason: err.code };
+      }
+      throw err;
+    }
+  }
+
   private async applyLocked(
     workspaceId: string,
     input: ApplyTemplateUpgradeInput,
