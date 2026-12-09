@@ -149,8 +149,9 @@ export const datafeedBindFactory: WorkspaceToolFactory = {
         symbol: z.string().min(1).describe('Asset symbol as opened in Market UI (e.g. "600519.SH", "NVDA", "BTC/USDT")'),
         source: z.string().min(1).describe('Target Datafeed sourceId (e.g. "eastmoney-a")'),
         nativeSymbol: z.string().optional().describe('Native symbol understood by that source (defaults to symbol)'),
+        displayName: z.string().optional().describe('Optional human-readable asset name shown in search & Market sidebar (e.g. "贵州茅台")'),
       }),
-      execute: async ({ assetClass, symbol, source, nativeSymbol }) => {
+      execute: async ({ assetClass, symbol, source, nativeSymbol, displayName }) => {
         try {
           const manager = requireManager(ctx)
           const binding = await manager.bindAsset({
@@ -158,6 +159,7 @@ export const datafeedBindFactory: WorkspaceToolFactory = {
             symbol,
             sourceId: source,
             ...(nativeSymbol ? { nativeSymbol } : {}),
+            ...(displayName ? { displayName } : {}),
           })
           return {
             ok: true as const,
@@ -242,10 +244,62 @@ export const datafeedReloadFactory: WorkspaceToolFactory = {
   },
 }
 
+export const datafeedForkFactory: WorkspaceToolFactory = {
+  name: 'datafeed_fork',
+  build(ctx) {
+    return tool({
+      description: [
+        'Fork an official shipped K-line Datafeed script (yfinance, eastmoney, twse, or fmp) into THIS Workspace',
+        'and register it with override=true so you can inspect, patch, and customize it in place.',
+      ].join(' '),
+      inputSchema: z.object({
+        id: z.enum(['yfinance', 'eastmoney', 'twse', 'fmp']).describe('Official built-in datafeed id to fork'),
+        entry: z.string().optional().describe('Workspace-relative destination path (default: datafeeds/<id>.ts)'),
+        force: z.boolean().optional().describe('Overwrite destination file if it already exists'),
+      }),
+      execute: async ({ id, entry, force }) => {
+        try {
+          const manager = requireManager(ctx)
+          const res = await manager.forkBuiltin(id, ctx.workspaceId, {
+            ...(entry ? { entry } : {}),
+            ...(force ? { force: true } : {}),
+          })
+          return { ok: true as const, workspaceId: ctx.workspaceId, ...res }
+        } catch (err) {
+          return { ok: false as const, error: err instanceof Error ? err.message : String(err) }
+        }
+      },
+    })
+  },
+}
+
+export const datafeedRestoreFactory: WorkspaceToolFactory = {
+  name: 'datafeed_restore',
+  build(ctx) {
+    return tool({
+      description: 'Restore an official built-in Datafeed script (yfinance, eastmoney, twse, or fmp) by removing its Workspace override.',
+      inputSchema: z.object({
+        id: z.enum(['yfinance', 'eastmoney', 'twse', 'fmp']).describe('Official built-in datafeed id to restore'),
+      }),
+      execute: async ({ id }) => {
+        try {
+          const manager = requireManager(ctx)
+          const res = await manager.restoreBuiltin(id)
+          return { ok: true as const, id, ...res }
+        } catch (err) {
+          return { ok: false as const, error: err instanceof Error ? err.message : String(err) }
+        }
+      },
+    })
+  },
+}
+
 export const datafeedToolFactories: WorkspaceToolFactory[] = [
   datafeedVerifyFactory,
   datafeedRegisterFactory,
   datafeedUnregisterFactory,
+  datafeedForkFactory,
+  datafeedRestoreFactory,
   datafeedBindFactory,
   datafeedUnbindFactory,
   datafeedListFactory,

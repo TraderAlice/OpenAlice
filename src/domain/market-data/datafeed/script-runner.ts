@@ -59,6 +59,8 @@ export interface RunScriptOptions {
   timeoutMs?: number
   sourceId?: string
   workspaceId?: string
+  /** Optional extra environment variables scoped exclusively to this script invocation. */
+  extraEnv?: Record<string, string>
 }
 
 export interface RunScriptResult {
@@ -89,7 +91,7 @@ const STRIP_ENV_PREFIXES = [
   'GHOSTTY_',
 ]
 
-function buildScriptEnv(workspaceDir: string): NodeJS.ProcessEnv {
+function buildScriptEnv(workspaceDir: string, extraEnv?: Record<string, string>): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue
@@ -123,6 +125,11 @@ function buildScriptEnv(workspaceDir: string): NodeJS.ProcessEnv {
   }
   out['PYTHONIOENCODING'] = 'utf-8'
   out['OPENALICE_DATAFEED_PROTOCOL'] = String(SCRIPT_DATAFEED_PROTOCOL_VERSION)
+  if (extraEnv) {
+    for (const [k, v] of Object.entries(extraEnv)) {
+      if (v !== undefined) out[k] = v
+    }
+  }
   return out
 }
 
@@ -289,7 +296,7 @@ export async function runDatafeedScript(opts: RunScriptOptions): Promise<RunScri
     MIN_SCRIPT_TIMEOUT_MS,
     Math.min(MAX_SCRIPT_TIMEOUT_MS, opts.timeoutMs ?? DEFAULT_SCRIPT_TIMEOUT_MS),
   )
-  const env = buildScriptEnv(opts.workspaceDir)
+  const env = buildScriptEnv(opts.workspaceDir, opts.extraEnv)
   let argv: string[]
   let resolvedRuntime: string
   try {

@@ -6,9 +6,9 @@ export interface ScriptSourceHealthError {
   symbol?: string
   resolution?: string
   message: string
-  stderr: string
-  exitCode: number | null
-  timedOut: boolean
+  stderr?: string
+  exitCode?: number | null
+  timedOut?: boolean
   at: string
 }
 
@@ -40,6 +40,7 @@ export interface AssetDatafeedBinding {
   symbol: string
   sourceId: string
   nativeSymbol: string
+  displayName?: string
   updatedAt: string
 }
 
@@ -61,9 +62,128 @@ export interface ScriptSourceInventoryItem {
   health: ScriptSourceHealth
 }
 
+export type UnifiedDatafeedOrigin = 'builtin' | 'workspace' | 'uta'
+
+export interface UnifiedDatafeedBindingSummary {
+  assetKey: string
+  assetClass: AssetClass
+  symbol: string
+  sourceId: string
+  nativeSymbol: string
+  displayName?: string
+  barId: string
+  updatedAt: string
+  sourceOrigin: UnifiedDatafeedOrigin
+  sourceDisplayName: string
+  workspaceId?: string
+  workspaceTag?: string
+  workspaceMissing: boolean
+  health: ScriptSourceHealth
+}
+
+export interface UnifiedDatafeedCatalogItem {
+  id: string
+  origin: UnifiedDatafeedOrigin
+  kind: 'vendor' | 'custom' | 'uta'
+  displayName: string
+  description?: string
+  enabled: boolean
+  active: boolean
+  overridden: boolean
+  barCapability?: string
+  supportedResolutions: string[]
+  defaultSampleSymbol?: string
+  requiresApiKey?: string
+  apiKeyConfigured?: boolean
+  entry?: string
+  runtime?: string
+  workspaceId?: string
+  workspaceTag?: string
+  workspaceDir?: string
+  workspaceMissing?: boolean
+  health: ScriptSourceHealth
+  boundAssets: UnifiedDatafeedBindingSummary[]
+}
+
+export interface UnifiedDatafeedCatalog {
+  sources: UnifiedDatafeedCatalogItem[]
+  bindings: UnifiedDatafeedBindingSummary[]
+}
+
+export interface VerifyCheckItem {
+  name: string
+  status: 'pass' | 'fail' | 'warn' | 'skip'
+  detail: string
+}
+
+export interface VerifyScriptReport {
+  passed: boolean
+  entry: string
+  symbol: string
+  resolution: string
+  runtime?: string
+  durationMs: number
+  barCount: number
+  checks: VerifyCheckItem[]
+  errors: string[]
+  warnings: string[]
+  stderr: string
+}
+
 export const datafeedApi = {
+  async catalog(): Promise<UnifiedDatafeedCatalog> {
+    return fetchJson('/api/datafeed/catalog')
+  },
+
   async listCustom(): Promise<{ sources: ScriptSourceInventoryItem[]; bindings: AssetDatafeedBinding[] }> {
     return fetchJson('/api/datafeed/custom')
+  },
+
+  async toggleSource(id: string, enabled: boolean): Promise<{ ok: boolean; id: string; enabled: boolean }> {
+    return fetchJson(`/api/datafeed/sources/${encodeURIComponent(id)}/toggle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    })
+  },
+
+  async forkBuiltin(
+    id: string,
+    workspaceId: string,
+    opts?: { entry?: string; force?: boolean },
+  ): Promise<{ ok: boolean; source: RegisteredScriptSource; entry: string; absPath: string }> {
+    return fetchJson(`/api/datafeed/sources/${encodeURIComponent(id)}/fork`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspaceId, ...opts }),
+    })
+  },
+
+  async restoreBuiltin(id: string): Promise<{ ok: boolean; id: string; restored: boolean; hadOverride: boolean }> {
+    return fetchJson(`/api/datafeed/sources/${encodeURIComponent(id)}/restore`, {
+      method: 'POST',
+    })
+  },
+
+  async verifySource(
+    id: string,
+    opts?: { symbol?: string; resolution?: string; countBack?: number },
+  ): Promise<{ ok: boolean; report?: VerifyScriptReport; error?: string }> {
+    return fetchJson(`/api/datafeed/sources/${encodeURIComponent(id)}/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts ?? {}),
+    })
+  },
+
+  async unregisterSource(
+    id: string,
+    removeBindings = false,
+  ): Promise<{ ok: boolean; id: string; removed: boolean; removedBindings: number }> {
+    const qs = removeBindings ? '?removeBindings=true' : ''
+    return fetchJson(`/api/datafeed/custom/sources/${encodeURIComponent(id)}${qs}`, {
+      method: 'DELETE',
+    })
   },
 
   async resolveBinding(assetClass: AssetClass, symbol: string): Promise<{ binding: ResolvedAssetBindingView | null }> {
@@ -76,6 +196,7 @@ export const datafeedApi = {
     symbol: string
     sourceId: string
     nativeSymbol?: string
+    displayName?: string
   }): Promise<{ ok: boolean; binding: AssetDatafeedBinding; barId: string }> {
     return fetchJson('/api/datafeed/bindings', {
       method: 'PUT',

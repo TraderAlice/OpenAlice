@@ -8,6 +8,7 @@
  */
 
 import type { BarInterval } from '@traderalice/uta-protocol'
+import type { AssetClass } from '../aggregate-search.js'
 import type {
   DatafeedBar,
   HistoryResult,
@@ -227,6 +228,18 @@ export function parseBarTimestampMs(raw: string | number | Date): number {
     return Date.parse(`${trimmed}T00:00:00.000Z`)
   }
   return Date.parse(trimmed)
+}
+
+/** Map OpenAlice AssetClass (+ optional native symbol) to TradingView symbol type. */
+export function assetClassToTvType(assetClass: AssetClass | 'unknown', nativeSymbol?: string): string {
+  if (assetClass === 'equity' && nativeSymbol?.startsWith('^')) return 'index'
+  switch (assetClass) {
+    case 'equity': return 'stock'
+    case 'crypto': return 'crypto'
+    case 'currency': return 'forex'
+    case 'commodity': return 'commodity'
+    default: return 'stock'
+  }
 }
 
 /** Format a DatafeedBar into OpenAlice's canonical `OhlcvBar.date` string. */

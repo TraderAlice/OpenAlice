@@ -14,6 +14,7 @@ import { TrackedIssueDetailPage } from '../pages/TrackedIssueDetailPage'
 import { OfficePage } from '../pages/OfficePage'
 import { NewsPage } from '../pages/NewsPage'
 import { MarketPage } from '../pages/MarketPage'
+import { MarketDatafeedsPage } from '../pages/MarketDatafeedsPage'
 import { MarketRotationPage } from '../pages/MarketRotationPage'
 import { MarketBoardPage } from '../pages/MarketBoardPage'
 import { MARKET_BOARD_TITLES } from '../pages/market-board-titles'
@@ -234,6 +235,14 @@ const marketListModule: ViewModule<'market-list'> = {
   toUrl: () => '/market',
   shell: 'market',
   Component: () => <MarketPage />,
+}
+
+const marketDatafeedsModule: ViewModule<'market-datafeeds'> = {
+  kind: 'market-datafeeds',
+  title: () => 'Datafeeds',
+  toUrl: () => '/market/datafeeds',
+  shell: 'market',
+  Component: () => <MarketDatafeedsPage />,
 }
 
 const marketRotationModule: ViewModule<'market-rotation'> = {
@@ -597,6 +606,7 @@ const VIEWS = {
   office: officeModule,
   news: newsModule,
   'market-list': marketListModule,
+  'market-datafeeds': marketDatafeedsModule,
   'market-rotation': marketRotationModule,
   'market-board': marketBoardModule,
   'market-detail': marketDetailModule,

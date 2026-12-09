@@ -25,6 +25,7 @@ export interface VerifyScriptInput {
   allowEmpty?: boolean
   checkQuotes?: boolean
   checkDepth?: boolean
+  extraEnv?: Record<string, string>
 }
 
 export interface VerifyCheckItem {
@@ -204,6 +205,7 @@ export async function verifyDatafeedScript(input: VerifyScriptInput): Promise<Ve
       params: {},
       runtime: input.runtime,
       timeoutMs: input.timeoutMs,
+      ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
     })
     runtime = res.resolvedRuntime
     command = res.command
@@ -246,6 +248,7 @@ export async function verifyDatafeedScript(input: VerifyScriptInput): Promise<Ve
       params: { symbol: input.symbol },
       runtime: input.runtime,
       timeoutMs: input.timeoutMs,
+      ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
     })
     runtime = runtime ?? res.resolvedRuntime
     command = command ?? res.command
@@ -278,6 +281,7 @@ export async function verifyDatafeedScript(input: VerifyScriptInput): Promise<Ve
       },
       runtime: input.runtime,
       timeoutMs: input.timeoutMs,
+      ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
     })
     runtime = res.resolvedRuntime
     command = res.command

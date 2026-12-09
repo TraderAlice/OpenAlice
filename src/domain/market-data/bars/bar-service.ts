@@ -13,10 +13,10 @@ import { describeBarFreshness } from './freshness.js'
 import {
   createDatafeedRegistry,
   createUtaDatafeedProvider,
-  createVendorDatafeedProvider,
   formatBarDate,
   intervalToResolution,
   type DatafeedRegistry,
+  type DatafeedRegistryOptions,
   type PeriodParams,
   type SearchSymbolResultItem,
 } from '../datafeed/index.js'
@@ -148,18 +148,16 @@ function toBarSourceCandidate(item: SearchSymbolResultItem): BarSourceCandidate 
   }
 }
 
-export function buildDefaultDatafeedRegistry(deps: Omit<BarServiceDeps, 'datafeedRegistry'>): DatafeedRegistry {
-  const registry = createDatafeedRegistry({ defaultSources: deps.vendorProviders })
-  // Register UTA before vendors so live broker ids match directly when checked.
-  registry.registerDynamicProvider(createUtaDatafeedProvider(deps.utaManager))
-  registry.registerDynamicProvider(createVendorDatafeedProvider({
-    marketSearch: deps.marketSearch,
-    equityClient: deps.equityClient,
-    cryptoClient: deps.cryptoClient,
-    currencyClient: deps.currencyClient,
-    commodityClient: deps.commodityClient,
-    vendorProviders: deps.vendorProviders,
-  }))
+export function buildDefaultDatafeedRegistry(
+  deps: Pick<BarServiceDeps, 'utaManager' | 'vendorProviders'> & Pick<DatafeedRegistryOptions, 'bindingSearch'>,
+): DatafeedRegistry {
+  const registry = createDatafeedRegistry({
+    defaultSources: deps.vendorProviders,
+    ...(deps.bindingSearch ? { bindingSearch: deps.bindingSearch } : {}),
+  })
+  if (deps.utaManager) {
+    registry.registerDynamicProvider(createUtaDatafeedProvider(deps.utaManager))
+  }
   return registry
 }
 
@@ -234,14 +232,21 @@ export function createBarService(deps: BarServiceDeps): BarService {
       }
 
       const { result } = await registry.getBars(symbolInfo, resolution, periodParams)
-      const shaped: OhlcvBar[] = result.bars.map((bar) => ({
-        date: formatBarDate(bar, resolution),
-        open: bar.open,
-        high: bar.high,
-        low: bar.low,
-        close: bar.close,
-        volume: bar.volume ?? null,
-      }))
+      const shaped: OhlcvBar[] = result.bars
+        .map((bar) => ({
+          date: formatBarDate(bar, resolution),
+          open: bar.open,
+          high: bar.high,
+          low: bar.low,
+          close: bar.close,
+          volume: bar.volume ?? null,
+        }))
+        .filter((bar) => {
+          const day = bar.date.slice(0, 10)
+          if (opts.start && day < opts.start) return false
+          if (endDate && day > endDate) return false
+          return true
+        })
       const filtered = finalize(shaped, opts.count)
       const cap = symbolInfo.barCapability
 

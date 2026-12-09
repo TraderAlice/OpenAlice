@@ -43,17 +43,24 @@ const assetBindingSchema = z.object({
   symbol: z.string().min(1),
   sourceId: z.string().min(1),
   nativeSymbol: z.string().min(1),
+  displayName: z.string().min(1).max(120).optional(),
   updatedAt: z.string().min(1),
+}).strict()
+
+const builtinOverrideSchema = z.object({
+  enabled: z.boolean().optional(),
 }).strict()
 
 const customDatafeedsFileSchema = z.object({
   schemaVersion: z.literal(1),
   sources: z.record(z.string(), registeredSourceSchema),
   bindings: z.record(z.string(), assetBindingSchema),
+  builtinOverrides: z.record(z.string(), builtinOverrideSchema).optional(),
 }).strict()
 
 export type RegisteredScriptSource = z.infer<typeof registeredSourceSchema>
 export type AssetDatafeedBinding = z.infer<typeof assetBindingSchema>
+export type BuiltinDatafeedOverride = z.infer<typeof builtinOverrideSchema>
 export type CustomDatafeedsFile = z.infer<typeof customDatafeedsFileSchema>
 
 export interface UpsertScriptSourceInput {
@@ -72,6 +79,7 @@ export interface UpsertAssetBindingInput {
   symbol: string
   sourceId: string
   nativeSymbol?: string
+  displayName?: string
 }
 
 export function canonicalAssetKey(assetClass: AssetClass, symbol: string): string {
@@ -164,7 +172,24 @@ export class ScriptDatafeedStore {
       schemaVersion: 1,
       sources: { ...this.cache.sources },
       bindings: { ...this.cache.bindings },
+      ...(this.cache.builtinOverrides ? { builtinOverrides: { ...this.cache.builtinOverrides } } : {}),
     }
+  }
+
+  getBuiltinOverrideSync(id: string): BuiltinDatafeedOverride | undefined {
+    return this.cache.builtinOverrides?.[id]
+  }
+
+  async setBuiltinEnabled(id: string, enabled: boolean): Promise<void> {
+    return this.serializeWrite(async () => {
+      await this.ensureLoaded()
+      const current = this.cache.builtinOverrides ?? {}
+      this.cache.builtinOverrides = {
+        ...current,
+        [id]: { ...(current[id] ?? {}), enabled },
+      }
+      await this.persist()
+    })
   }
 
   listSourcesSync(): RegisteredScriptSource[] {
@@ -212,6 +237,22 @@ export class ScriptDatafeedStore {
     })
   }
 
+  async setSourceEnabled(id: string, enabled: boolean): Promise<RegisteredScriptSource | null> {
+    return this.serializeWrite(async () => {
+      await this.ensureLoaded()
+      const existing = this.cache.sources[id]
+      if (!existing) return null
+      const updated: RegisteredScriptSource = {
+        ...existing,
+        enabled,
+        updatedAt: new Date().toISOString(),
+      }
+      this.cache.sources[id] = updated
+      await this.persist()
+      return updated
+    })
+  }
+
   async removeSource(id: string, opts: { removeBindings?: boolean } = {}): Promise<{ removed: boolean; removedBindings: number }> {
     return this.serializeWrite(async () => {
       await this.ensureLoaded()
@@ -241,12 +282,17 @@ export class ScriptDatafeedStore {
       const nativeSymbol = (input.nativeSymbol ?? symbol).trim()
       if (!nativeSymbol) throw new Error('nativeSymbol must not be empty')
       const assetKey = canonicalAssetKey(input.assetClass, symbol)
+      const existing = this.cache.bindings[assetKey]
+      const displayName = input.displayName !== undefined
+        ? input.displayName.trim() || undefined
+        : existing?.displayName
       const record: AssetDatafeedBinding = assetBindingSchema.parse({
         assetKey,
         assetClass: input.assetClass,
         symbol,
         sourceId,
         nativeSymbol,
+        ...(displayName ? { displayName } : {}),
         updatedAt: new Date().toISOString(),
       })
       this.cache.bindings[assetKey] = record

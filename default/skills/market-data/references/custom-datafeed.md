@@ -149,5 +149,11 @@ if __name__ == "__main__":
 3. **Register and bind** (server injects your current Workspace ID automatically):
    ```bash
    alice datafeed register --id my-source --entry datafeeds/example.ts --display-name "My Source"
-   alice datafeed bind --asset-class equity --symbol MY_SYM --source my-source --native-symbol MY_NATIVE_SYM
+   alice datafeed bind --asset-class equity --symbol MY_SYM --source my-source --native-symbol MY_NATIVE_SYM --display-name "Human Name"
+   ```
+   Providing `--display-name` makes the bound asset searchable by name in Market Search and clearly labelled in the Market Sidebar's **Bound Assets** list.
+4. **Fork / restore an official script** (`yfinance`, `eastmoney`, `twse`, `fmp`):
+   ```bash
+   alice datafeed fork --id eastmoney           # copies official script into datafeeds/eastmoney.ts with override=true
+   alice datafeed restore --id eastmoney        # removes Workspace override and restores official script
    ```

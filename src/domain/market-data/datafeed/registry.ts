@@ -22,6 +22,8 @@ import {
 import type {
   Datafeed,
   DatafeedConfiguration,
+  DatafeedHealth,
+  DatafeedHealthError,
   DatafeedRegistry,
   DatafeedSourceDescriptor,
   DynamicDatafeedProvider,
@@ -40,6 +42,42 @@ import { SUPPORTED_RESOLUTIONS } from './udf.js'
 export interface DatafeedRegistryOptions {
   /** Default sourceId per asset class when resolving bare symbols without `sourceId|`. */
   defaultSources?: Partial<Record<AssetClass, string>>
+  /** Optional provider returning matching Project-level bound assets to merge into federated search. */
+  bindingSearch?: (query: string) => SearchSymbolResultItem[]
+}
+
+const UNKNOWN_HEALTH: DatafeedHealth = { status: 'unknown', consecutiveFailures: 0 }
+
+interface DiagnosticLike {
+  readonly method?: string
+  readonly stderr?: string
+  readonly exitCode?: number | null
+  readonly timedOut?: boolean
+  readonly durationMs?: number
+}
+
+function extractHealthError(
+  err: unknown,
+  fallbackMethod: string,
+  context: { symbol?: string; resolution?: string } = {},
+): { error: DatafeedHealthError; durationMs?: number } {
+  const message = err instanceof Error ? err.message : String(err)
+  const diag = err && typeof err === 'object' && 'diagnostic' in err
+    ? (err as { diagnostic?: DiagnosticLike }).diagnostic
+    : undefined
+  return {
+    error: {
+      method: diag?.method ?? fallbackMethod,
+      ...(context.symbol ? { symbol: context.symbol } : {}),
+      ...(context.resolution ? { resolution: context.resolution } : {}),
+      message,
+      ...(diag?.stderr !== undefined ? { stderr: diag.stderr } : {}),
+      ...(diag?.exitCode !== undefined ? { exitCode: diag.exitCode } : {}),
+      ...(diag?.timedOut !== undefined ? { timedOut: diag.timedOut } : {}),
+      at: new Date().toISOString(),
+    },
+    ...(diag?.durationMs !== undefined ? { durationMs: diag.durationMs } : {}),
+  }
 }
 
 const FRESHNESS_RANK: Record<BarCapability, number> = {
@@ -76,6 +114,38 @@ function normalizeSearchItem(feed: Pick<Datafeed, 'id' | 'kind' | 'barCapability
 export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): DatafeedRegistry {
   const staticFeeds = new Map<string, { feed: Datafeed; override: boolean }>()
   const dynamicProviders: DynamicDatafeedProvider[] = []
+  const healthBySource = new Map<string, DatafeedHealth>()
+
+  function getHealth(sourceId: string): DatafeedHealth {
+    return healthBySource.get(sourceId) ?? UNKNOWN_HEALTH
+  }
+
+  function recordHealthOk(sourceId: string, durationMs: number): void {
+    const prev = healthBySource.get(sourceId)
+    healthBySource.set(sourceId, {
+      status: 'healthy',
+      consecutiveFailures: 0,
+      lastOkAt: new Date().toISOString(),
+      ...(prev?.lastErrorAt ? { lastErrorAt: prev.lastErrorAt } : {}),
+      lastDurationMs: durationMs,
+    })
+  }
+
+  function recordHealthError(sourceId: string, error: DatafeedHealthError, durationMs?: number): void {
+    const prev = healthBySource.get(sourceId)
+    healthBySource.set(sourceId, {
+      status: 'broken',
+      consecutiveFailures: (prev?.consecutiveFailures ?? 0) + 1,
+      ...(prev?.lastOkAt ? { lastOkAt: prev.lastOkAt } : {}),
+      lastErrorAt: error.at,
+      ...(durationMs !== undefined ? { lastDurationMs: durationMs } : {}),
+      lastError: error,
+    })
+  }
+
+  function clearHealth(sourceId: string): void {
+    healthBySource.delete(sourceId)
+  }
 
   async function allActiveFeeds(): Promise<Array<{ feed: Datafeed; override: boolean }>> {
     const byId = new Map<string, { feed: Datafeed; override: boolean }>()
@@ -125,6 +195,7 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
           supports_quotes: Boolean(cfg.supports_quotes || feed.getQuotes),
           supports_marks: Boolean(cfg.supports_marks || feed.getMarks),
           supports_depth: Boolean(cfg.supports_depth || feed.getDepth),
+          health: getHealth(feed.id),
         }
       }),
     )
@@ -181,12 +252,34 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
     const limit = Math.max(1, Math.min(100, Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 20))
     const searchOpts = { ...(opts.type ? { symbolType: opts.type } : {}), limit }
 
+    const collectBoundHits = (exchangeFilter?: string): SearchSymbolResultItem[] => {
+      if (!options.bindingSearch) return []
+      try {
+        const raw = options.bindingSearch(q)
+        return raw.filter((item) => {
+          if (exchangeFilter && item.exchange !== exchangeFilter) return false
+          if (opts.type && item.type !== opts.type) return false
+          return true
+        })
+      } catch {
+        return []
+      }
+    }
+
     // Scoped search targeting a single Datafeed (`exchange` === `sourceId`).
     if (opts.exchange) {
       const feed = await resolveFeed(opts.exchange)
-      if (!feed) return []
+      const boundHits = collectBoundHits(opts.exchange)
+      if (!feed) return boundHits.slice(0, limit)
       const hits = await feed.searchSymbols(q, searchOpts)
-      return hits.map((item) => normalizeSearchItem(feed, item)).slice(0, limit)
+      const out: SearchSymbolResultItem[] = []
+      const seen = new Set<string>()
+      for (const item of [...boundHits, ...hits.map((h) => normalizeSearchItem(feed, h))]) {
+        if (!item.symbol.trim() || !item.full_name.trim() || seen.has(item.full_name)) continue
+        seen.add(item.full_name)
+        out.push(item)
+      }
+      return out.slice(0, limit)
     }
 
     const overriddenIds = new Set<string>()
@@ -194,7 +287,9 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
       if (entry.override) overriddenIds.add(id)
     }
 
-    const tasks: Array<Promise<SearchSymbolResultItem[]>> = []
+    const tasks: Array<Promise<SearchSymbolResultItem[]>> = [
+      Promise.resolve(collectBoundHits()),
+    ]
 
     // Dynamic providers (using bulk searchAll when provided to avoid N redundant fanouts).
     for (const provider of dynamicProviders) {
@@ -244,10 +339,11 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
       }
     }
 
-    // User intent first, real/spot exposure second, freshness third.
+    // User intent first, explicit bound assets next on ties, real/spot exposure third, freshness fourth.
     out.sort(
       (a, b) =>
         candidateRelevance(q, b) - candidateRelevance(q, a) ||
+        Number(Boolean(b.bound)) - Number(Boolean(a.bound)) ||
         Number(isDerivativeBarId(a.full_name)) - Number(isDerivativeBarId(b.full_name)) ||
         (a.barCapability ? FRESHNESS_RANK[a.barCapability] : 5) -
         (b.barCapability ? FRESHNESS_RANK[b.barCapability] : 5),
@@ -268,15 +364,22 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
           `Cannot uniquely resolve asset class for "${trimmed}". Unknown datafeed "${parsed.sourceId}".`,
         )
       }
-      const info = await feed.resolveSymbol(parsed.nativeSymbol, hint)
-      return {
-        ...info,
-        sourceId: feed.id,
-        nativeSymbol: info.nativeSymbol || parsed.nativeSymbol,
-        full_name: formatBarId(feed.id, info.nativeSymbol || parsed.nativeSymbol),
-        ticker: formatBarId(feed.id, info.nativeSymbol || parsed.nativeSymbol),
-        sourceKind: info.sourceKind ?? feed.kind,
-        barCapability: info.barCapability ?? feed.barCapability,
+      const started = Date.now()
+      try {
+        const info = await feed.resolveSymbol(parsed.nativeSymbol, hint)
+        return {
+          ...info,
+          sourceId: feed.id,
+          nativeSymbol: info.nativeSymbol || parsed.nativeSymbol,
+          full_name: formatBarId(feed.id, info.nativeSymbol || parsed.nativeSymbol),
+          ticker: formatBarId(feed.id, info.nativeSymbol || parsed.nativeSymbol),
+          sourceKind: info.sourceKind ?? feed.kind,
+          barCapability: info.barCapability ?? feed.barCapability,
+        }
+      } catch (err) {
+        const { error, durationMs } = extractHealthError(err, 'resolveSymbol', { symbol: parsed.nativeSymbol })
+        recordHealthError(feed.id, error, durationMs ?? (Date.now() - started))
+        throw err
       }
     }
 
@@ -315,8 +418,19 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
     if (!feed) {
       throw new Error(`Datafeed "${symbolInfo.sourceId}" is not registered`)
     }
-    const result = await feed.getBars(symbolInfo, resolution, periodParams)
-    return { symbolInfo, result }
+    const started = Date.now()
+    try {
+      const result = await feed.getBars(symbolInfo, resolution, periodParams)
+      recordHealthOk(feed.id, Date.now() - started)
+      return { symbolInfo, result }
+    } catch (err) {
+      const { error, durationMs } = extractHealthError(err, 'getBars', {
+        symbol: symbolInfo.nativeSymbol,
+        resolution,
+      })
+      recordHealthError(feed.id, error, durationMs ?? (Date.now() - started))
+      throw err
+    }
   }
 
   async function getQuotes(symbols: string[]): Promise<QuoteData[]> {
@@ -386,6 +500,10 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
     },
     resolveFeed,
     listSources,
+    getHealth,
+    recordHealthOk,
+    recordHealthError,
+    clearHealth,
     getConfig,
     searchSymbols,
     resolveSymbol,

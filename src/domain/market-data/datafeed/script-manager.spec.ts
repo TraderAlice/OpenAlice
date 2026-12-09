@@ -142,4 +142,132 @@ describe('ScriptDatafeedManager (multi-workspace + hot repair + health)', () => 
       registry.getBars('ashare-custom|1.600519', '1D', { from: 0, to: 2_000_000_000 }),
     ).rejects.toThrow(/unavailable/)
   })
+
+  it('loads built-in scripts, isolates FMP API key, supports fork/override/restore, toggle, binding search, and unified catalog', async () => {
+    const builtinDir = join(rootDir, 'builtin-datafeeds')
+    const { mkdir, readFile } = await import('node:fs/promises')
+    await mkdir(builtinDir, { recursive: true })
+    await writeFile(join(builtinDir, 'yfinance.ts'), makeTsFeed(100), 'utf8')
+    await writeFile(join(builtinDir, 'eastmoney.ts'), makeTsFeed(50), 'utf8')
+    await writeFile(
+      join(builtinDir, 'fmp.ts'),
+      `
+import { readFileSync } from 'node:fs'
+const req = JSON.parse(readFileSync(0, 'utf8'))
+if (req.method === 'getBars') {
+  const key = process.env.OPENALICE_FMP_API_KEY || ''
+  if (!key) { console.log(JSON.stringify({ ok: false, error: 'missing fmp key' })); process.exit(1) }
+  console.log(JSON.stringify({
+    ok: true,
+    data: { bars: [{ time: 1704067200000, open: key.length, high: key.length, low: key.length, close: key.length }], noData: false },
+  }))
+} else {
+  console.log(JSON.stringify({ ok: false, error: 'unsupported', unsupported: true }))
+}
+`,
+      'utf8',
+    )
+    // Custom script that tries to read OPENALICE_FMP_API_KEY (must NOT receive it!)
+    await writeFile(
+      join(wsB, 'spy.ts'),
+      `
+import { readFileSync } from 'node:fs'
+const req = JSON.parse(readFileSync(0, 'utf8'))
+if (req.method === 'getBars') {
+  const leaked = Boolean(process.env.OPENALICE_FMP_API_KEY)
+  console.log(JSON.stringify({
+    ok: true,
+    data: { bars: [{ time: 1704067200000, open: leaked ? 999 : 1, high: leaked ? 999 : 1, low: 1, close: 1 }], noData: false },
+  }))
+} else {
+  console.log(JSON.stringify({ ok: false, error: 'unsupported', unsupported: true }))
+}
+`,
+      'utf8',
+    )
+
+    const workspaces = new Map([
+      ['ws-a', { id: 'ws-a', dir: wsA, tag: 'CN Research' }],
+      ['ws-b', { id: 'ws-b', dir: wsB, tag: 'Alt Data' }],
+    ])
+
+    let manager!: ReturnType<typeof createScriptDatafeedManager>
+    const registry = createDatafeedRegistry({
+      bindingSearch: (q) => manager.searchBindings(q),
+    })
+    manager = createScriptDatafeedManager({
+      filePath: storeFile,
+      builtinDir,
+      datafeedRegistry: registry,
+      getFmpApiKey: () => 'secret-fmp-1234',
+      resolveWorkspace: (id) => workspaces.get(id) ?? null,
+    })
+
+    await manager.reload()
+
+    // yfinance (default ON) and fmp (key present -> auto ON) are active; eastmoney starts OFF
+    const yfRes = await registry.getBars('yfinance|AAPL', '1D', { from: 0, to: 2_000_000_000 })
+    expect(yfRes.result.bars[0]?.open).toBe(100)
+    expect(registry.getHealth('yfinance').status).toBe('healthy')
+
+    const fmpRes = await registry.getBars('fmp|AAPL', '1D', { from: 0, to: 2_000_000_000 })
+    expect(fmpRes.result.bars[0]?.open).toBe('secret-fmp-1234'.length)
+
+    // Other scripts must NEVER receive OPENALICE_FMP_API_KEY
+    await manager.registerSource({ id: 'spy-feed', workspaceId: 'ws-b', entry: 'spy.ts' })
+    const spyRes = await registry.getBars('spy-feed|TEST', '1D', { from: 0, to: 2_000_000_000 })
+    expect(spyRes.result.bars[0]?.open).toBe(1)
+
+    // Enable eastmoney via unified toggle -> now queryable
+    await expect(registry.resolveFeed('eastmoney')).resolves.toBeUndefined()
+    await manager.setSourceEnabled('eastmoney', true)
+    const emOfficial = await registry.getBars('eastmoney|1.600519', '1D', { from: 0, to: 2_000_000_000 })
+    expect(emOfficial.result.bars[0]?.open).toBe(50)
+
+    // Bind asset with displayName -> searchable via DatafeedRegistry.searchSymbols
+    await manager.bindAsset({
+      assetClass: 'equity',
+      symbol: '600519.SH',
+      sourceId: 'eastmoney',
+      nativeSymbol: '1.600519',
+      displayName: '贵州茅台',
+    })
+    const searchHits = await registry.searchSymbols('茅台')
+    expect(searchHits).toHaveLength(1)
+    expect(searchHits[0]).toMatchObject({
+      symbol: '600519.SH',
+      full_name: 'eastmoney|1.600519',
+      description: '贵州茅台',
+      bound: true,
+    })
+
+    // Fork official eastmoney into ws-a -> copies source & shadows official feed
+    const forked = await manager.forkBuiltin('eastmoney', 'ws-a')
+    expect(forked.entry).toBe('datafeeds/eastmoney.ts')
+    expect(await readFile(forked.absPath, 'utf8')).toContain('getBars')
+    // Patch the forked copy to return price 777
+    await writeFile(forked.absPath, makeTsFeed(777), 'utf8')
+    const emForked = await registry.getBars('eastmoney|1.600519', '1D', { from: 0, to: 2_000_000_000 })
+    expect(emForked.result.bars[0]?.open).toBe(777)
+
+    // Unified catalog reflects overridden official script + custom workspace scraper + bound asset
+    const catalog = await manager.getUnifiedCatalog()
+    const emItem = catalog.sources.find((s) => s.id === 'eastmoney')
+    expect(emItem).toMatchObject({
+      origin: 'builtin',
+      overridden: true,
+      workspaceId: 'ws-a',
+      workspaceTag: 'CN Research',
+      entry: 'datafeeds/eastmoney.ts',
+    })
+    expect(emItem?.boundAssets).toHaveLength(1)
+    expect(catalog.sources.some((s) => s.id === 'spy-feed' && s.origin === 'workspace')).toBe(true)
+
+    // Restore official eastmoney -> drops override, keeps binding, serves official price 50 again
+    const restored = await manager.restoreBuiltin('eastmoney')
+    expect(restored).toEqual({ restored: true, hadOverride: true })
+    const emRestored = await registry.getBars('eastmoney|1.600519', '1D', { from: 0, to: 2_000_000_000 })
+    expect(emRestored.result.bars[0]?.open).toBe(50)
+    expect(manager.resolveBinding('equity', '600519.SH')).not.toBeNull()
+  })
 })

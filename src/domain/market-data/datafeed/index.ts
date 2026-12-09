@@ -18,6 +18,8 @@ export type {
   SearchSymbolsOpts,
   Datafeed,
   DynamicDatafeedProvider,
+  DatafeedHealth,
+  DatafeedHealthError,
   DatafeedSourceDescriptor,
   FederatedSearchOpts,
   DatafeedRegistry,
@@ -33,18 +35,13 @@ export {
   fromUdfHistoryResponse,
   toUdfSymbolInfo,
   parseBarTimestampMs,
+  assetClassToTvType,
   formatBarDate,
   type UdfHistoryResponse,
   type UdfSymbolInfo,
 } from './udf.js'
 
 export { createDatafeedRegistry, type DatafeedRegistryOptions } from './registry.js'
-export {
-  createVendorDatafeed,
-  createVendorDatafeedProvider,
-  assetClassToTvType,
-  type VendorDatafeedDeps,
-} from './adapters/vendor-datafeed.js'
 export { createUtaDatafeedProvider } from './adapters/uta-datafeed.js'
 
 export {
@@ -68,6 +65,7 @@ export {
   resolveEntryAbsPath,
   type RegisteredScriptSource,
   type AssetDatafeedBinding,
+  type BuiltinDatafeedOverride,
   type CustomDatafeedsFile,
   type UpsertScriptSourceInput,
   type UpsertAssetBindingInput,
@@ -93,11 +91,19 @@ export {
 export {
   ScriptDatafeedManager,
   createScriptDatafeedManager,
+  BUILTIN_DATAFEED_SPECS,
+  getBuiltinDatafeedSpec,
+  type BuiltinDatafeedSpec,
   type WorkspaceInfo,
   type WorkspaceInfoResolver,
   type ScriptSourceHealth,
   type ScriptSourceHealthError,
   type ScriptSourceInventoryItem,
   type ResolvedAssetBindingView,
+  type UnifiedDatafeedOrigin,
+  type UnifiedDatafeedBindingSummary,
+  type UnifiedDatafeedCatalogItem,
+  type UnifiedDatafeedCatalog,
+  type ForkBuiltinResult,
   type ScriptDatafeedManagerDeps,
 } from './script-manager.js'

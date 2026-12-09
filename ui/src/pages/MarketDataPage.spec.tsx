@@ -4,6 +4,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { MarketDataPage } from './MarketDataPage'
+import { useDatafeedCatalogStore } from '../live/datafeed-catalog'
+import { useWorkspace } from '../tabs/store'
+import { getFocusedTab } from '../tabs/types'
 
 const mocks = vi.hoisted(() => ({
   hubStatus: vi.fn(),
@@ -11,6 +14,13 @@ const mocks = vi.hoisted(() => ({
   updateConfig: vi.fn(),
   updateConfigImmediate: vi.fn(),
   retry: vi.fn(),
+  catalog: vi.fn().mockResolvedValue({ sources: [], bindings: [] }),
+}))
+
+vi.mock('../api/datafeed', () => ({
+  datafeedApi: {
+    catalog: mocks.catalog,
+  },
 }))
 
 vi.mock('../api', () => ({
@@ -51,6 +61,21 @@ vi.mock('../hooks/useConfigPage', () => ({
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.testProvider.mockResolvedValue({ ok: true })
+  mocks.catalog.mockResolvedValue({ sources: [], bindings: [] })
+  useDatafeedCatalogStore.setState({
+    sources: [],
+    bindings: [],
+    loading: false,
+    loaded: true,
+    error: null,
+    lastFetchedAt: Date.now(),
+  })
+  useWorkspace.setState({
+    tabs: {},
+    tree: { kind: 'leaf', group: { id: 'g1', tabIds: [], activeTabId: null } },
+    focusedGroupId: 'g1',
+    selectedSidebar: null,
+  })
 })
 
 afterEach(cleanup)
@@ -105,5 +130,11 @@ describe('MarketDataPage provider credentials', () => {
 
     expect(await screen.findByRole('button', { name: 'BLS key test failed' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Test FRED key' })).toBeTruthy()
+  })
+
+  it('links to the unified Market Datafeeds Center instead of duplicating chart vendor toggles', () => {
+    render(<MarketDataPage />)
+    fireEvent.click(screen.getByRole('button', { name: /Open Datafeeds Center/ }))
+    expect(getFocusedTab(useWorkspace.getState())?.spec).toEqual({ kind: 'market-datafeeds', params: {} })
   })
 })

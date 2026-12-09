@@ -173,6 +173,98 @@ export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry'
     return ctx.scriptDatafeedManager
   }
 
+  // GET /api/datafeed/catalog → unified catalog of Official scripts, Workspace scrapers, and UTA feeds
+  app.get('/catalog', async (c) => {
+    if (!ctx.scriptDatafeedManager) {
+      const live = await ctx.datafeedRegistry.listSources()
+      return c.json({
+        sources: live.map((d) => ({
+          id: d.id,
+          origin: d.kind === 'uta' ? 'uta' : d.kind === 'vendor' ? 'builtin' : 'workspace',
+          kind: d.kind,
+          displayName: d.displayName,
+          enabled: true,
+          active: true,
+          overridden: false,
+          ...(d.barCapability ? { barCapability: d.barCapability } : {}),
+          supportedResolutions: d.supported_resolutions,
+          health: d.health ?? ctx.datafeedRegistry.getHealth(d.id),
+          boundAssets: [],
+        })),
+        bindings: [],
+      })
+    }
+    return c.json(await ctx.scriptDatafeedManager.getUnifiedCatalog())
+  })
+
+  // POST /api/datafeed/sources/:id/toggle → enable/disable any official or custom script source
+  app.post('/sources/:id/toggle', async (c) => {
+    try {
+      const manager = requireManager()
+      const id = c.req.param('id')
+      const body = await c.req.json<{ enabled?: boolean }>()
+      if (typeof body.enabled !== 'boolean') {
+        return c.json({ ok: false, error: 'enabled (boolean) is required' }, 400)
+      }
+      const res = await manager.setSourceEnabled(id, body.enabled)
+      return c.json({ ok: true, ...res })
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400)
+    }
+  })
+
+  // POST /api/datafeed/sources/:id/fork → fork an official script into a Workspace with override=true
+  app.post('/sources/:id/fork', async (c) => {
+    try {
+      const manager = requireManager()
+      const id = c.req.param('id')
+      const body = await c.req.json<{ workspaceId?: string; entry?: string; force?: boolean }>()
+      if (!body.workspaceId?.trim()) {
+        return c.json({ ok: false, error: 'workspaceId is required' }, 400)
+      }
+      const res = await manager.forkBuiltin(id, body.workspaceId.trim(), {
+        ...(body.entry?.trim() ? { entry: body.entry.trim() } : {}),
+        ...(body.force ? { force: true } : {}),
+      })
+      return c.json({ ok: true, ...res })
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400)
+    }
+  })
+
+  // POST /api/datafeed/sources/:id/restore → drop Workspace override and restore official built-in script
+  app.post('/sources/:id/restore', async (c) => {
+    try {
+      const manager = requireManager()
+      const id = c.req.param('id')
+      const res = await manager.restoreBuiltin(id)
+      return c.json({ ok: true, id, ...res })
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400)
+    }
+  })
+
+  // POST /api/datafeed/sources/:id/verify → run contract verifier against any official or custom source
+  app.post('/sources/:id/verify', async (c) => {
+    try {
+      const manager = requireManager()
+      const id = c.req.param('id')
+      const body = await c.req.json<{
+        symbol?: string
+        resolution?: string
+        countBack?: number
+        timeoutMs?: number
+        allowEmpty?: boolean
+        checkQuotes?: boolean
+        checkDepth?: boolean
+      }>().catch(() => ({} as Record<string, never>))
+      const report = await manager.verifySource(id, body)
+      return c.json({ ok: report.passed, report })
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400)
+    }
+  })
+
   // GET /api/datafeed/custom → registered Workspace scripts (with health) + asset bindings
   app.get('/custom', (c) => {
     if (!ctx.scriptDatafeedManager) return c.json({ sources: [], bindings: [] })
@@ -296,6 +388,7 @@ export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry'
         symbol?: string
         sourceId?: string
         nativeSymbol?: string
+        displayName?: string
       }>()
       const assetClass = parseAssetClassHint(body.assetClass)
       if (!assetClass || !body.symbol?.trim() || !body.sourceId?.trim()) {
@@ -306,6 +399,7 @@ export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry'
         symbol: body.symbol.trim(),
         sourceId: body.sourceId.trim(),
         ...(body.nativeSymbol?.trim() ? { nativeSymbol: body.nativeSymbol.trim() } : {}),
+        ...(body.displayName?.trim() ? { displayName: body.displayName.trim() } : {}),
       })
       return c.json({ ok: true, binding, barId: `${binding.sourceId}|${binding.nativeSymbol}` })
     } catch (err) {

@@ -4,28 +4,28 @@
  * metadata, and that two independent vendors agree on a liquid close.
  */
 import { describe, it, expect, beforeAll } from 'vitest'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { getTestContext, type TestContext } from '../../../src/domain/market-data/__tests__/bbProviders/setup.js'
-import { getSDKExecutor } from '@/domain/market-data/client/typebb/executor.js'
-import { buildRouteMap } from '@/domain/market-data/client/typebb/route-map.js'
-import { SDKEquityClient } from '@/domain/market-data/client/typebb/equity-client.js'
-import { SDKCryptoClient } from '@/domain/market-data/client/typebb/crypto-client.js'
-import { SDKCurrencyClient } from '@/domain/market-data/client/typebb/currency-client.js'
-import { SDKCommodityClient } from '@/domain/market-data/client/typebb/commodity-client.js'
+import { defaultPath } from '@/core/paths.js'
 import { createBarService, type BarService } from '@/domain/market-data/bars/index.js'
+import { createDatafeedRegistry, createScriptDatafeedManager } from '@/domain/market-data/datafeed/index.js'
 import type { AssetClass } from '@/domain/market-data/aggregate-search.js'
 
 function build(provider: string, creds: Record<string, string>): BarService {
-  const executor = getSDKExecutor()
-  const routeMap = buildRouteMap()
-  const equityClient = new SDKEquityClient(executor, 'equity', provider, creds, routeMap)
-  const cryptoClient = new SDKCryptoClient(executor, 'crypto', provider, creds, routeMap)
-  const currencyClient = new SDKCurrencyClient(executor, 'currency', provider, creds, routeMap)
-  const commodityClient = new SDKCommodityClient(executor, 'commodity', provider, creds, routeMap)
+  const vendorProviders = { equity: provider, crypto: provider, currency: provider, commodity: provider }
+  const registry = createDatafeedRegistry({ defaultSources: vendorProviders })
+  const mgr = createScriptDatafeedManager({
+    filePath: join(tmpdir(), `oa-int-bars-${provider}-datafeeds.json`),
+    builtinDir: defaultPath('datafeeds'),
+    datafeedRegistry: registry,
+    getFmpApiKey: () => creds.fmp_api_key ?? process.env.FMP_API_KEY,
+    resolveWorkspace: () => null,
+  })
+  mgr.syncRegistry()
   return createBarService({
-    marketSearch: { symbolIndex: {} as never, equityVendors: [], equityClient: {} as never, cryptoClient, currencyClient, commodityCatalog: {} as never },
-    equityClient, cryptoClient, currencyClient, commodityClient,
-    utaManager: { has: async () => false, get: async () => undefined, searchContracts: async () => [] },
-    vendorProviders: { equity: provider, crypto: provider, currency: provider, commodity: provider },
+    datafeedRegistry: registry,
+    vendorProviders,
   })
 }
 

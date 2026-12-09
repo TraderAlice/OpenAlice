@@ -7,10 +7,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { BarSourceCandidate } from '../api/market'
 import { i18n } from '../i18n'
+import { useDatafeedCatalogStore } from '../live/datafeed-catalog'
 import { useWorkspace } from '../tabs/store'
 import { useWatchlist } from '../tabs/watchlist-store'
 import { getFocusedTab } from '../tabs/types'
 import { MarketSidebar } from './MarketSidebar'
+
+const searchMocks = vi.hoisted(() => ({
+  emptyForNoMatch: false,
+  unbindAsset: vi.fn().mockResolvedValue({ ok: true, removed: true }),
+  catalog: vi.fn().mockResolvedValue({ sources: [], bindings: [] }),
+}))
+
+vi.mock('../api/datafeed', () => ({
+  datafeedApi: {
+    catalog: searchMocks.catalog,
+    unbindAsset: searchMocks.unbindAsset,
+  },
+}))
 
 const searchResults: BarSourceCandidate[] = [
   {
@@ -37,14 +51,25 @@ const searchResults: BarSourceCandidate[] = [
 
 vi.mock('./market/useAssetSearch', () => ({
   useAssetSearch: (query: string) => ({
-    results: query.trim() ? searchResults : [],
+    results: query.trim() && !searchMocks.emptyForNoMatch ? searchResults : [],
     loading: false,
   }),
 }))
 
 beforeEach(async () => {
   window.localStorage.clear()
+  searchMocks.emptyForNoMatch = false
+  searchMocks.catalog.mockResolvedValue({ sources: [], bindings: [] })
+  searchMocks.unbindAsset.mockResolvedValue({ ok: true, removed: true })
   await i18n.changeLanguage('en')
+  useDatafeedCatalogStore.setState({
+    sources: [],
+    bindings: [],
+    loading: false,
+    loaded: true,
+    error: null,
+    lastFetchedAt: Date.now(),
+  })
   useWorkspace.setState({
     tabs: {},
     tree: { kind: 'leaf', group: { id: 'g1', tabIds: [], activeTabId: null } },
@@ -217,5 +242,66 @@ describe('MarketSidebar search keyboard controls', () => {
     const headings = screen.getAllByRole('heading')
     expect(headings[0].textContent).toContain(i18n.t('market.searchResults'))
     expect(headings[1].textContent).toBe('News')
+  })
+
+  it('shows Datafeeds entry, Bound Assets list, and zero-match connect scraper action', () => {
+    useDatafeedCatalogStore.setState({
+      sources: [
+        {
+          id: 'eastmoney-custom',
+          origin: 'workspace',
+          kind: 'custom',
+          displayName: 'Eastmoney Custom',
+          enabled: true,
+          active: true,
+          overridden: false,
+          supportedResolutions: ['1D'],
+          health: { status: 'healthy', consecutiveFailures: 0, lastDurationMs: 200 },
+          boundAssets: [],
+        },
+      ],
+      bindings: [
+        {
+          assetKey: 'equity:600519.sh',
+          assetClass: 'equity',
+          symbol: '600519.SH',
+          sourceId: 'eastmoney-custom',
+          nativeSymbol: '1.600519',
+          displayName: '贵州茅台',
+          barId: 'eastmoney-custom|1.600519',
+          updatedAt: '2026-12-09T00:00:00Z',
+          sourceOrigin: 'workspace',
+          sourceDisplayName: 'Eastmoney Custom',
+          workspaceMissing: false,
+          health: { status: 'healthy', consecutiveFailures: 0 },
+        },
+      ],
+      loading: false,
+      loaded: true,
+      error: null,
+      lastFetchedAt: Date.now(),
+    })
+
+    renderSidebar()
+
+    // Clicking Datafeeds opens market-datafeeds
+    fireEvent.click(screen.getByRole('button', { name: /Datafeeds/ }))
+    expect(getFocusedTab(useWorkspace.getState())?.spec).toEqual({ kind: 'market-datafeeds', params: {} })
+
+    // Clicking bound asset opens its K-line detail with exact barId source
+    fireEvent.click(screen.getByRole('button', { name: /^600519\.SH/ }))
+    expect(getFocusedTab(useWorkspace.getState())?.spec).toEqual({
+      kind: 'market-detail',
+      params: { assetClass: 'equity', symbol: '600519.SH', source: 'eastmoney-custom|1.600519' },
+    })
+
+    // Zero-match search lets user jump directly to asset & connect AI scraper
+    searchMocks.emptyForNoMatch = true
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search assets…' }), { target: { value: 'POLY-YES' } })
+    fireEvent.click(screen.getByRole('button', { name: /Open "POLY-YES" & connect AI scraper/ }))
+    expect(getFocusedTab(useWorkspace.getState())?.spec).toEqual({
+      kind: 'market-detail',
+      params: { assetClass: 'equity', symbol: 'POLY-YES' },
+    })
   })
 })
