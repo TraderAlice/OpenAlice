@@ -18,7 +18,6 @@ import { createEconomyTools } from '../../../src/tool/economy.js'
 import { createQuantTools } from '../../../src/tool/quant.js'
 import { createSnapshotTools } from '../../../src/tool/snapshot.js'
 import { createSimulateTools } from '../../../src/tool/simulate.js'
-import { createThinkingTools } from '../../../src/tool/thinking.js'
 import { inboxPushFactory } from '../../../src/tool/inbox-push.js'
 import { inboxReadFactory } from '../../../src/tool/inbox-read.js'
 import { workspacePathFactory } from '../../../src/tool/workspace-path.js'
@@ -49,7 +48,6 @@ const any = {} as never
 
 describe('CLI_EXPORTS — data export (global tools)', () => {
   const tc = new ToolCenter()
-  tc.register(createThinkingTools(), 'thinking')
   tc.register(createMarketSearchTools(any), 'market-search')
   tc.register(createVendorTools(any), 'market-vendors')
   tc.register(createEquityTools(any), 'equity')

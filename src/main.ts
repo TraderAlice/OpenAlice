@@ -20,7 +20,6 @@ import { McpPlugin } from './server/mcp.js'
 import { LocalToolGatewayPlugin } from './server/local-tool-gateway.js'
 import { WebPlugin } from './webui/index.js'
 import { createWorkspaceServiceRef } from './webui/plugin.js'
-import { createThinkingTools } from './tool/thinking.js'
 import { createUTAClient } from '@traderalice/uta-protocol'
 import { UTAManagerSDK } from './services/uta-client/index.js'
 import { waitForUTAReady } from './services/uta-supervisor/health.js'
@@ -277,8 +276,6 @@ async function main() {
   })
 
   // ==================== Tool Registration ====================
-
-  toolCenter.register(createThinkingTools(), 'thinking')
 
   // One unified set of trading tools — routes via `source` parameter at runtime.
   // The getter reads `config.agent.allowAiTrading` live (config is mutated in
