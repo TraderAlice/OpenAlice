@@ -29,8 +29,10 @@ import type {
   DynamicDatafeedProvider,
   ExchangeDescriptor,
   FederatedSearchOpts,
+  GetOptionChainOpts,
   HistoryResult,
   LibrarySymbolInfo,
+  OptionChainSnapshot,
   PeriodParams,
   QuoteData,
   ResolutionString,
@@ -195,6 +197,7 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
           supports_quotes: Boolean(cfg.supports_quotes || feed.getQuotes),
           supports_marks: Boolean(cfg.supports_marks || feed.getMarks),
           supports_depth: Boolean(cfg.supports_depth || feed.getDepth),
+          supports_options: Boolean(cfg.supports_options),
           health: getHealth(feed.id),
         }
       }),
@@ -209,6 +212,7 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
     let supportsQuotes = false
     let supportsMarks = false
     let supportsDepth = false
+    let supportsOptions = false
 
     for (const src of sources) {
       for (const r of src.supported_resolutions) resolutionSet.add(r)
@@ -220,6 +224,7 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
       if (src.supports_quotes) supportsQuotes = true
       if (src.supports_marks) supportsMarks = true
       if (src.supports_depth) supportsDepth = true
+      if (src.supports_options) supportsOptions = true
     }
 
     const orderedResolutions = SUPPORTED_RESOLUTIONS.filter((r) => resolutionSet.has(r))
@@ -232,10 +237,12 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
       supports_time: true,
       supports_quotes: supportsQuotes,
       supports_depth: supportsDepth,
+      supports_options: supportsOptions,
       exchanges,
       symbols_types: [
         { name: 'All types', value: '' },
         { name: 'Stock', value: 'stock' },
+        { name: 'Option', value: 'option' },
         { name: 'Crypto', value: 'crypto' },
         { name: 'Forex', value: 'forex' },
         { name: 'Commodity', value: 'commodity' },
@@ -488,6 +495,95 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
     return results
   }
 
+  async function getOptionChain(
+    underlyingSymbol: string,
+    opts: GetOptionChainOpts = {},
+  ): Promise<OptionChainSnapshot> {
+    const trimmed = underlyingSymbol.trim()
+    if (!trimmed) throw new Error('underlyingSymbol is required')
+
+    const parsed = parseBarId(trimmed)
+    const explicitSourceId = opts.sourceId?.trim() || parsed?.sourceId
+    const cleanUnderlying = parsed ? parsed.nativeSymbol : trimmed
+
+    const runOnFeed = async (feed: Datafeed): Promise<OptionChainSnapshot> => {
+      if (!feed.getOptionChain) {
+        throw new Error(`Datafeed "${feed.id}" does not support option chains`)
+      }
+      const started = Date.now()
+      try {
+        const snapshot = await feed.getOptionChain(cleanUnderlying, {
+          ...(opts.expiration ? { expiration: opts.expiration } : {}),
+          ...(opts.assetClass ? { assetClass: opts.assetClass } : {}),
+        })
+        recordHealthOk(feed.id, Date.now() - started)
+        return {
+          ...snapshot,
+          sourceId: feed.id,
+          contracts: snapshot.contracts.map((c) => ({
+            ...c,
+            barId: c.barId || formatBarId(feed.id, c.contractSymbol),
+          })),
+        }
+      } catch (err) {
+        const { error, durationMs } = extractHealthError(err, 'getOptionChain', { symbol: cleanUnderlying })
+        recordHealthError(feed.id, error, durationMs ?? (Date.now() - started))
+        throw err
+      }
+    }
+
+    if (explicitSourceId) {
+      const feed = await resolveFeed(explicitSourceId)
+      if (!feed) throw new Error(`Unknown datafeed "${explicitSourceId}"`)
+      return runOnFeed(feed)
+    }
+
+    // Choose best active option-capable feed for the asset class.
+    const active = await allActiveFeeds()
+    const optionFeeds: Datafeed[] = []
+    for (const { feed } of active) {
+      if (!feed.getOptionChain) continue
+      const cfg = await feed.getConfig().catch(() => null)
+      if (cfg?.supports_options) optionFeeds.push(feed)
+    }
+    if (optionFeeds.length === 0) {
+      throw new Error(`No active datafeed supports option chains for "${cleanUnderlying}"`)
+    }
+
+    const preferredIds = opts.assetClass === 'crypto'
+      ? ['deribit']
+      : opts.assetClass === 'equity'
+        ? ['yfinance']
+        : ['yfinance', 'deribit']
+
+    // Keep custom workspace option scrapers plus only builtin feeds suited to this asset class.
+    const eligibleFeeds = optionFeeds.filter(
+      (f) => f.kind === 'custom' || preferredIds.includes(f.id),
+    )
+    if (eligibleFeeds.length === 0) {
+      throw new Error(`No active datafeed supports option chains for "${cleanUnderlying}"`)
+    }
+
+    eligibleFeeds.sort((a, b) => {
+      // Custom workspace option scrapers override defaults if explicitly registered.
+      if (a.kind === 'custom' && b.kind !== 'custom') return -1
+      if (b.kind === 'custom' && a.kind !== 'custom') return 1
+      const ia = preferredIds.indexOf(a.id)
+      const ib = preferredIds.indexOf(b.id)
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
+    })
+
+    let firstErr: unknown
+    for (const feed of eligibleFeeds) {
+      try {
+        return await runOnFeed(feed)
+      } catch (err) {
+        if (!firstErr) firstErr = err
+      }
+    }
+    throw firstErr instanceof Error ? firstErr : new Error(`Option chain unavailable for "${cleanUnderlying}"`)
+  }
+
   return {
     register(feed, opts) {
       staticFeeds.set(feed.id, { feed, override: Boolean(opts?.override) })
@@ -509,5 +605,6 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
     resolveSymbol,
     getBars,
     getQuotes,
+    getOptionChain,
   }
 }

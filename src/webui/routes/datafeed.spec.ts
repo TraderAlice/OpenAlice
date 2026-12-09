@@ -13,6 +13,7 @@ function makeTestApp() {
       supported_resolutions: ['1', '60', '1D'],
       supports_search: true,
       supports_quotes: true,
+      supports_options: true,
     }),
     searchSymbols: async (q) => [
       {
@@ -61,6 +62,29 @@ function makeTestApp() {
       }
     },
     getQuotes: async (symbols) => symbols.map((n) => ({ s: 'ok', n, v: { lp: 185.2 } })),
+    getOptionChain: async (underlyingSymbol, opts) => ({
+      sourceId: 'demo',
+      underlyingSymbol,
+      underlyingPrice: 200,
+      currency: 'USD',
+      expirations: ['2026-12-18', '2027-01-15'],
+      selectedExpiration: opts?.expiration ?? '2026-12-18',
+      contracts: [
+        {
+          contractSymbol: 'AAPL261218C00200000',
+          underlyingSymbol,
+          expiration: opts?.expiration ?? '2026-12-18',
+          strike: 200,
+          optionType: 'call',
+          contractSize: 100,
+          bid: 5.1,
+          ask: 5.3,
+          mark: 5.2,
+          impliedVolatility: 0.32,
+        },
+      ],
+      asOf: '2026-12-09T00:00:00Z',
+    }),
   }
   registry.register(feed)
   return createDatafeedRoutes({ datafeedRegistry: registry })
@@ -144,6 +168,29 @@ describe('TradingView UDF /api/datafeed routes', () => {
     expect(await res.json()).toEqual({
       s: 'ok',
       d: [{ s: 'ok', n: 'demo|AAPL', v: { lp: 185.2 } }],
+    })
+  })
+
+  it('GET /options returns federated OptionChainSnapshot with barId populated', async () => {
+    const app = makeTestApp()
+    const res = await app.request('/options?symbol=AAPL&expiration=2027-01-15')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      ok: true,
+      chain: {
+        sourceId: 'demo',
+        underlyingSymbol: 'AAPL',
+        underlyingPrice: 200,
+        selectedExpiration: '2027-01-15',
+        contracts: [
+          expect.objectContaining({
+            contractSymbol: 'AAPL261218C00200000',
+            barId: 'demo|AAPL261218C00200000',
+            strike: 200,
+            optionType: 'call',
+          }),
+        ],
+      },
     })
   })
 

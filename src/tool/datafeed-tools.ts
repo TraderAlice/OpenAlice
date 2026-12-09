@@ -249,11 +249,11 @@ export const datafeedForkFactory: WorkspaceToolFactory = {
   build(ctx) {
     return tool({
       description: [
-        'Fork an official shipped K-line Datafeed script (yfinance, eastmoney, twse, or fmp) into THIS Workspace',
+        'Fork an official shipped K-line Datafeed script (yfinance, deribit, eastmoney, twse, or fmp) into THIS Workspace',
         'and register it with override=true so you can inspect, patch, and customize it in place.',
       ].join(' '),
       inputSchema: z.object({
-        id: z.enum(['yfinance', 'eastmoney', 'twse', 'fmp']).describe('Official built-in datafeed id to fork'),
+        id: z.enum(['yfinance', 'deribit', 'eastmoney', 'twse', 'fmp']).describe('Official built-in datafeed id to fork'),
         entry: z.string().optional().describe('Workspace-relative destination path (default: datafeeds/<id>.ts)'),
         force: z.boolean().optional().describe('Overwrite destination file if it already exists'),
       }),
@@ -277,9 +277,9 @@ export const datafeedRestoreFactory: WorkspaceToolFactory = {
   name: 'datafeed_restore',
   build(ctx) {
     return tool({
-      description: 'Restore an official built-in Datafeed script (yfinance, eastmoney, twse, or fmp) by removing its Workspace override.',
+      description: 'Restore an official built-in Datafeed script (yfinance, deribit, eastmoney, twse, or fmp) by removing its Workspace override.',
       inputSchema: z.object({
-        id: z.enum(['yfinance', 'eastmoney', 'twse', 'fmp']).describe('Official built-in datafeed id to restore'),
+        id: z.enum(['yfinance', 'deribit', 'eastmoney', 'twse', 'fmp']).describe('Official built-in datafeed id to restore'),
       }),
       execute: async ({ id }) => {
         try {

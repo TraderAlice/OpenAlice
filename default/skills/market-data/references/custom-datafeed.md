@@ -29,9 +29,10 @@ Workspace's own Git history, `node_modules` / `tsx`, `.venv`, or `uv` /
   - `params`: `{ symbol, assetClass? }` → `data`: partial TradingView `LibrarySymbolInfo` (`name`, `description`, `timezone`, `session`, `pricescale`, `supported_resolutions`, ...)
 - **`searchSymbols` (optional)**:
   - `params`: `{ query, symbolType?, limit? }` → `data`: `Array<{ symbol, description, type?, assetClass? }>`
-- **`getQuotes` / `getDepth` (optional)**:
+- **`getQuotes` / `getDepth` / `getOptionChain` (optional)**:
   - `getQuotes`: `{ symbols: string[] }` → `Array<{ s: 'ok'|'error', n: string, v: Record<string, unknown> }>`
   - `getDepth`: `{ symbol: string }` → `{ snapshot: true, asks: [{ price, volume }], bids: [{ price, volume }] }`
+  - `getOptionChain` (set `supports_options: true` in `getConfig`): `{ symbol: string, expiration?: 'YYYY-MM-DD', assetClass?: string }` → `{ underlyingSymbol, underlyingPrice, currency?, expirations: string[], selectedExpiration, contracts: Array<{ contractSymbol, underlyingSymbol, expiration, strike, optionType: 'call'|'put', contractSize, bid?, ask?, mark?, last?, volume?, openInterest?, impliedVolatility?, inTheMoney?, delta?, gamma?, theta?, vega?, rho? }> }`
 
 ---
 

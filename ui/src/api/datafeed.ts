@@ -92,6 +92,7 @@ export interface UnifiedDatafeedCatalogItem {
   overridden: boolean
   barCapability?: string
   supportedResolutions: string[]
+  supportsOptions?: boolean
   defaultSampleSymbol?: string
   requiresApiKey?: string
   apiKeyConfigured?: boolean
@@ -128,6 +129,42 @@ export interface VerifyScriptReport {
   errors: string[]
   warnings: string[]
   stderr: string
+}
+
+export interface OptionContractQuote {
+  contractSymbol: string
+  barId?: string
+  underlyingSymbol: string
+  expiration: string
+  expirationTimestamp?: number
+  strike: number
+  optionType: 'call' | 'put'
+  contractSize: number
+  currency?: string
+  bid?: number | null
+  ask?: number | null
+  mark?: number | null
+  last?: number | null
+  volume?: number | null
+  openInterest?: number | null
+  impliedVolatility?: number | null
+  inTheMoney?: boolean
+  delta?: number | null
+  gamma?: number | null
+  theta?: number | null
+  vega?: number | null
+  rho?: number | null
+}
+
+export interface OptionChainSnapshot {
+  sourceId: string
+  underlyingSymbol: string
+  underlyingPrice: number | null
+  currency?: string
+  expirations: string[]
+  selectedExpiration: string | null
+  contracts: OptionContractQuote[]
+  asOf: string
 }
 
 export const datafeedApi = {
@@ -212,5 +249,18 @@ export const datafeedApi = {
 
   async reload(): Promise<{ ok: boolean; activeCount: number; totalSources: number; totalBindings: number }> {
     return fetchJson('/api/datafeed/custom/reload', { method: 'POST' })
+  },
+
+  async optionChain(params: {
+    symbol: string
+    assetClass?: AssetClass
+    sourceId?: string
+    expiration?: string
+  }): Promise<{ ok: boolean; chain?: OptionChainSnapshot; error?: string }> {
+    const qs = new URLSearchParams({ symbol: params.symbol })
+    if (params.assetClass) qs.set('assetClass', params.assetClass)
+    if (params.sourceId) qs.set('sourceId', params.sourceId)
+    if (params.expiration) qs.set('expiration', params.expiration)
+    return fetchJson(`/api/datafeed/options?${qs}`)
   },
 }

@@ -6,11 +6,12 @@ const BUILTIN_DIR = resolve(process.cwd(), 'default', 'datafeeds')
 
 describe('shipped official datafeed scripts (default/datafeeds/*.ts)', () => {
   it.each([
-    { entry: 'yfinance.ts', expectedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'] },
-    { entry: 'eastmoney.ts', expectedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'] },
-    { entry: 'twse.ts', expectedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'] },
-    { entry: 'fmp.ts', expectedResolutions: ['1', '5', '15', '30', '60', '240', '1D'] },
-  ])('$entry implements getConfig over Stdio JSON v1', async ({ entry, expectedResolutions }) => {
+    { entry: 'yfinance.ts', expectedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'], supportsOptions: true },
+    { entry: 'deribit.ts', expectedResolutions: ['1', '5', '15', '30', '60', '240', '1D'], supportsOptions: true },
+    { entry: 'eastmoney.ts', expectedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'], supportsOptions: false },
+    { entry: 'twse.ts', expectedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'], supportsOptions: false },
+    { entry: 'fmp.ts', expectedResolutions: ['1', '5', '15', '30', '60', '240', '1D'], supportsOptions: false },
+  ])('$entry implements getConfig over Stdio JSON v1', async ({ entry, expectedResolutions, supportsOptions }) => {
     const res = await runDatafeedScript({
       workspaceDir: BUILTIN_DIR,
       entry,
@@ -19,6 +20,7 @@ describe('shipped official datafeed scripts (default/datafeeds/*.ts)', () => {
     expect(res.data).toMatchObject({
       supported_resolutions: expectedResolutions,
       supports_search: true,
+      ...(supportsOptions ? { supports_options: true } : {}),
     })
   })
 
@@ -59,6 +61,30 @@ describe('shipped official datafeed scripts (default/datafeeds/*.ts)', () => {
       type: 'commodity',
       supported_resolutions: ['1D'],
       has_intraday: false,
+    })
+
+    const option = await runDatafeedScript({
+      workspaceDir: BUILTIN_DIR,
+      entry: 'yfinance.ts',
+      method: 'resolveSymbol',
+      params: { symbol: 'AAPL261218C00250000' },
+    })
+    expect(option.data).toMatchObject({
+      name: 'AAPL261218C00250000',
+      type: 'option',
+    })
+
+    const deribitOpt = await runDatafeedScript({
+      workspaceDir: BUILTIN_DIR,
+      entry: 'deribit.ts',
+      method: 'resolveSymbol',
+      params: { symbol: 'BTC-18DEC26-100000-C' },
+    })
+    expect(deribitOpt.data).toMatchObject({
+      name: 'BTC-18DEC26-100000-C',
+      type: 'option',
+      timezone: 'Etc/UTC',
+      session: '24x7',
     })
   })
 

@@ -9,7 +9,13 @@
  * to customize headers, proxies, retries, or alternate endpoints.
  */
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const CRUMB_CACHE_PATH = join(tmpdir(), 'openalice-yahoo-crumb-v1.json')
+const CRUMB_TTL_MS = 45 * 60_000
+const OCC_OPTION_RE = /^[A-Z]{1,6}\d{6}[CP]\d{8}$/
 
 const CHART_HOSTS = [
   'https://query1.finance.yahoo.com',
@@ -144,15 +150,186 @@ async function handleSearch(params: Record<string, unknown>) {
   return out
 }
 
+async function loadYahooCrumb(forceRefresh = false): Promise<{ cookie: string; crumb: string }> {
+  if (!forceRefresh) {
+    try {
+      const st = statSync(CRUMB_CACHE_PATH)
+      if (Date.now() - st.mtimeMs < CRUMB_TTL_MS) {
+        const cached = JSON.parse(readFileSync(CRUMB_CACHE_PATH, 'utf8')) as { cookie?: string; crumb?: string }
+        if (cached.cookie && cached.crumb) return { cookie: cached.cookie, crumb: cached.crumb }
+      }
+    } catch {
+      // cache miss
+    }
+  }
+  const r1 = await fetch('https://fc.yahoo.com', {
+    headers: { 'User-Agent': HEADERS['User-Agent'] },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(10_000),
+  })
+  const setCookies = typeof r1.headers.getSetCookie === 'function' ? r1.headers.getSetCookie() : []
+  const cookie = setCookies.map((c) => c.split(';')[0]).filter(Boolean).join('; ')
+  const r2 = await fetch('https://query2.finance.yahoo.com/v1/test/getcrumb', {
+    headers: { 'User-Agent': HEADERS['User-Agent'], Cookie: cookie },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!r2.ok) {
+    throw new Error(`Yahoo Finance crumb request failed (HTTP ${r2.status})`)
+  }
+  const crumb = (await r2.text()).trim()
+  if (!crumb) throw new Error('Yahoo Finance returned an empty crumb')
+  try {
+    writeFileSync(CRUMB_CACHE_PATH, JSON.stringify({ cookie, crumb }), 'utf8')
+  } catch {
+    // ignore tmp write failure
+  }
+  return { cookie, crumb }
+}
+
+interface YahooOptionRow {
+  contractSymbol?: string
+  strike?: number
+  currency?: string
+  lastPrice?: number
+  bid?: number
+  ask?: number
+  volume?: number
+  openInterest?: number
+  impliedVolatility?: number
+  inTheMoney?: boolean
+  expiration?: number
+}
+
+interface YahooOptionChainPayload {
+  optionChain?: {
+    result?: Array<{
+      underlyingSymbol?: string
+      expirationDates?: number[]
+      quote?: { regularMarketPrice?: number; currency?: string }
+      options?: Array<{
+        expirationDate?: number
+        calls?: YahooOptionRow[]
+        puts?: YahooOptionRow[]
+      }>
+    }>
+    error?: { code?: string; description?: string } | null
+  }
+}
+
+async function fetchYahooOptionsRaw(symbol: string, dateSec?: number, forceRefresh = false): Promise<YahooOptionChainPayload> {
+  const { cookie, crumb } = await loadYahooCrumb(forceRefresh)
+  const qs = new URLSearchParams({ crumb })
+  if (dateSec !== undefined) qs.set('date', String(dateSec))
+  const res = await fetch(
+    `https://query2.finance.yahoo.com/v7/finance/options/${encodeURIComponent(symbol)}?${qs.toString()}`,
+    {
+      headers: { ...HEADERS, Cookie: cookie },
+      signal: AbortSignal.timeout(12_000),
+    },
+  )
+  if ((res.status === 401 || res.status === 403) && !forceRefresh) {
+    return fetchYahooOptionsRaw(symbol, dateSec, true)
+  }
+  if (!res.ok) {
+    const snippet = (await res.text().catch(() => '')).slice(0, 200)
+    throw new Error(`Yahoo options HTTP ${res.status}: ${snippet || res.statusText}`)
+  }
+  return (await res.json()) as YahooOptionChainPayload
+}
+
+async function handleGetOptionChain(params: Record<string, unknown>) {
+  const rawSymbol = String(params['symbol'] ?? '').trim().toUpperCase()
+  if (!rawSymbol) throw new Error('symbol is required for getOptionChain')
+  const requestedExp = typeof params['expiration'] === 'string' && params['expiration'].trim()
+    ? params['expiration'].trim().slice(0, 10)
+    : undefined
+
+  let payload = await fetchYahooOptionsRaw(rawSymbol)
+  if (payload.optionChain?.error) {
+    throw new Error(`Yahoo options error: ${payload.optionChain.error.description ?? payload.optionChain.error.code ?? 'unknown'}`)
+  }
+  let result = payload.optionChain?.result?.[0]
+  const rawExpSecs = result?.expirationDates ?? []
+  if (!result || rawExpSecs.length === 0) {
+    throw new Error(`No Yahoo options chain available for "${rawSymbol}"`)
+  }
+
+  const expByDate = new Map<string, number>()
+  for (const ts of rawExpSecs) {
+    if (!Number.isFinite(ts)) continue
+    expByDate.set(new Date(ts * 1000).toISOString().slice(0, 10), Math.trunc(ts))
+  }
+  const expirations = [...expByDate.keys()].sort()
+  const activeExp = requestedExp && expByDate.has(requestedExp) ? requestedExp : expirations[0]!
+  const activeExpSec = expByDate.get(activeExp)!
+
+  const firstReturnedSec = result.options?.[0]?.expirationDate
+  if (firstReturnedSec !== activeExpSec) {
+    payload = await fetchYahooOptionsRaw(rawSymbol, activeExpSec)
+    result = payload.optionChain?.result?.[0] ?? result
+  }
+
+  const underlyingPrice = typeof result.quote?.regularMarketPrice === 'number' && Number.isFinite(result.quote.regularMarketPrice)
+    ? result.quote.regularMarketPrice
+    : null
+  const currency = result.quote?.currency ?? 'USD'
+  const bucket = result.options?.[0]
+  const contracts: Array<Record<string, unknown>> = []
+
+  const pushSide = (rows: YahooOptionRow[] | undefined, optionType: 'call' | 'put') => {
+    for (const row of rows ?? []) {
+      if (!row.contractSymbol || typeof row.strike !== 'number' || !Number.isFinite(row.strike)) continue
+      const bid = typeof row.bid === 'number' && Number.isFinite(row.bid) ? row.bid : null
+      const ask = typeof row.ask === 'number' && Number.isFinite(row.ask) ? row.ask : null
+      const last = typeof row.lastPrice === 'number' && Number.isFinite(row.lastPrice) ? row.lastPrice : null
+      const mark = bid !== null && ask !== null && (bid > 0 || ask > 0)
+        ? Number(((bid + ask) / 2).toFixed(4))
+        : last
+      contracts.push({
+        contractSymbol: row.contractSymbol,
+        underlyingSymbol: rawSymbol,
+        expiration: activeExp,
+        expirationTimestamp: activeExpSec,
+        strike: row.strike,
+        optionType,
+        contractSize: 100,
+        currency: row.currency ?? currency,
+        bid,
+        ask,
+        mark,
+        last,
+        volume: typeof row.volume === 'number' && Number.isFinite(row.volume) ? row.volume : null,
+        openInterest: typeof row.openInterest === 'number' && Number.isFinite(row.openInterest) ? row.openInterest : null,
+        impliedVolatility: typeof row.impliedVolatility === 'number' && Number.isFinite(row.impliedVolatility) ? row.impliedVolatility : null,
+        ...(typeof row.inTheMoney === 'boolean' ? { inTheMoney: row.inTheMoney } : {}),
+      })
+    }
+  }
+
+  pushSide(bucket?.calls, 'call')
+  pushSide(bucket?.puts, 'put')
+
+  return {
+    underlyingSymbol: result.underlyingSymbol ?? rawSymbol,
+    underlyingPrice,
+    currency,
+    expirations,
+    selectedExpiration: activeExp,
+    contracts,
+    asOf: new Date().toISOString(),
+  }
+}
+
 async function handleResolve(params: Record<string, unknown>) {
   const symbol = String(params['symbol'] ?? '').trim()
   const assetClass = typeof params['assetClass'] === 'string' ? params['assetClass'] : undefined
+  const isOption = OCC_OPTION_RE.test(symbol.toUpperCase())
   const is24x7 = assetClass === 'crypto' || assetClass === 'currency'
   const supported = assetClass === 'commodity' ? ['1D'] : [...SUPPORTED_RESOLUTIONS]
   return {
     name: symbol,
-    description: `${symbol} (Yahoo Finance)`,
-    type: assetClass === 'crypto' ? 'crypto' : assetClass === 'currency' ? 'forex' : assetClass === 'commodity' ? 'commodity' : symbol.startsWith('^') ? 'index' : 'stock',
+    description: isOption ? `${symbol} (Option · Yahoo Finance)` : `${symbol} (Yahoo Finance)`,
+    type: isOption ? 'option' : assetClass === 'crypto' ? 'crypto' : assetClass === 'currency' ? 'forex' : assetClass === 'commodity' ? 'commodity' : symbol.startsWith('^') ? 'index' : 'stock',
     timezone: is24x7 ? 'Etc/UTC' : 'America/New_York',
     session: is24x7 ? '24x7' : '0930-1600',
     minmov: 1,
@@ -275,6 +452,7 @@ async function main() {
         supports_search: true,
         supports_quotes: false,
         supports_depth: false,
+        supports_options: true,
       },
     }))
     return
@@ -289,6 +467,10 @@ async function main() {
   }
   if (req.method === 'getBars') {
     console.log(JSON.stringify({ ok: true, data: await handleGetBars(params) }))
+    return
+  }
+  if (req.method === 'getOptionChain') {
+    console.log(JSON.stringify({ ok: true, data: await handleGetOptionChain(params) }))
     return
   }
 
