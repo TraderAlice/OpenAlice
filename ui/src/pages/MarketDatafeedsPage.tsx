@@ -184,6 +184,7 @@ type ModalMode =
 export function MarketDatafeedsPage() {
   const { t } = useTranslation()
   const openOrFocus = useWorkspace((s) => s.openOrFocus)
+  const setSidebar = useWorkspace((s) => s.setSidebar)
   const {
     sources,
     loading,
@@ -283,8 +284,10 @@ export function MarketDatafeedsPage() {
 
   const launchWorkspaceSession = (wsId: string, prompt: string) => {
     const ws = workspaces.find((w) => w.id === wsId)
+    const kind = landingKindForWorkspace(ws)
+    setSidebar?.(kind === 'auto-quant-landing' ? 'auto-quant' : kind === 'auto-prediction-landing' ? 'prediction' : 'chat')
     openOrFocus({
-      kind: landingKindForWorkspace(ws),
+      kind,
       params: { targetWsId: wsId, initialPrompt: prompt },
     })
   }

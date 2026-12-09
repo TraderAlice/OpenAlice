@@ -114,14 +114,17 @@ function buildConnectScraperPrompt(assetClass: AssetClass, symbol: string, inter
 function buildRepairScraperPrompt(opts: {
   assetClass: AssetClass
   symbol: string
+  nativeSymbol?: string
   sourceId: string
   entry: string
   error: string
   diagnostic?: ScriptBarDiagnostic | null
 }): string {
+  const verifySymbol = opts.nativeSymbol || opts.symbol
   const lines = [
     `Repair the custom K-line scraper for ${opts.assetClass}:${opts.symbol}.`,
     `- Source ID: ${opts.sourceId}`,
+    `- Native symbol: ${verifySymbol}`,
     `- Script path (in this Workspace): ${opts.entry}`,
     `- Error: ${opts.error}`,
   ]
@@ -130,7 +133,7 @@ function buildRepairScraperPrompt(opts: {
   }
   lines.push(
     '',
-    `Inspect \`${opts.entry}\`, fix the upstream fetch/parsing issue, run \`alice datafeed verify --entry ${opts.entry} --symbol <nativeSymbol> --resolution 1D\` until all checks pass, and report what changed.`,
+    `Inspect \`${opts.entry}\`, fix the upstream fetch/parsing issue, run \`alice datafeed verify --entry ${opts.entry} --symbol ${verifySymbol} --resolution 1D\` until all checks pass, and report what changed.`,
   )
   return lines.join('\n')
 }
@@ -139,6 +142,7 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
   const effectiveTheme = useEffectiveTheme()
   const effectivePalette = useEffectivePalette()
   const openOrFocus = useWorkspace((s) => s.openOrFocus)
+  const setSidebar = useWorkspace((s) => s.setSidebar)
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const [localInterval, setLocalInterval] = useState(embeddedInterval ?? DEFAULT_INTERVAL)
@@ -232,6 +236,7 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
   const openWorkspaceWithPrompt = useCallback((wsId: string | undefined, prompt: string) => {
     const targetWs = wsId ? workspaces.find((w) => w.id === wsId) : undefined
     const kind = landingKindForWorkspace(targetWs)
+    setSidebar?.(kind === 'auto-quant-landing' ? 'auto-quant' : kind === 'auto-prediction-landing' ? 'prediction' : 'chat')
     openOrFocus({
       kind,
       params: {
@@ -239,7 +244,7 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
         initialPrompt: prompt,
       },
     })
-  }, [workspaces, openOrFocus])
+  }, [workspaces, openOrFocus, setSidebar])
 
   const handleConnectScraper = useCallback(() => {
     if (!selectionSymbol || !selectionAssetClass) return
@@ -251,6 +256,11 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
   const repairWorkspaceId = diagnostic?.workspaceId ?? resolvedBinding?.source?.workspaceId
   const repairEntry = diagnostic?.entry ?? resolvedBinding?.source?.entry
 
+  const repairNativeSymbol = resolvedBinding?.binding.nativeSymbol
+    ?? (selectedBarId?.includes('|') ? selectedBarId.slice(selectedBarId.indexOf('|') + 1) : undefined)
+    ?? selectionSymbol
+    ?? undefined
+
   const handleRepairScraper = useCallback(() => {
     if (!selectionSymbol || !selectionAssetClass || !repairSourceId || !repairEntry) return
     openWorkspaceWithPrompt(
@@ -258,13 +268,14 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
       buildRepairScraperPrompt({
         assetClass: selectionAssetClass,
         symbol: selectionSymbol,
+        nativeSymbol: repairNativeSymbol,
         sourceId: repairSourceId,
         entry: repairEntry,
         error: error ?? resolvedBinding?.health?.lastError?.message ?? 'Custom scraper health check failed',
         diagnostic,
       }),
     )
-  }, [selectionSymbol, selectionAssetClass, repairSourceId, repairEntry, repairWorkspaceId, error, resolvedBinding, diagnostic, openWorkspaceWithPrompt])
+  }, [selectionSymbol, selectionAssetClass, repairNativeSymbol, repairSourceId, repairEntry, repairWorkspaceId, error, resolvedBinding, diagnostic, openWorkspaceWithPrompt])
 
   const handleUnbind = useCallback(async () => {
     if (!selectionSymbol || !selectionAssetClass) return
@@ -555,20 +566,20 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
       <div className="oa-data-surface relative min-h-0 flex-1 overflow-hidden rounded-lg border">
         <div ref={containerRef} className="absolute inset-0" />
         {!selection && !requestedBarId && (
-          <div className="absolute inset-0 flex items-center justify-center text-[13px] leading-5 text-muted-foreground">
+          <div className="absolute inset-0 z-10 flex items-center justify-center text-[13px] leading-5 text-muted-foreground">
             Pick an asset to see the K-line.
           </div>
         )}
         {(selection || requestedBarId) && loading && !bars && (
-          <div className="absolute inset-0 p-2" aria-hidden="true">
+          <div className="absolute inset-0 z-10 p-2" aria-hidden="true">
             <Skeleton className="w-full h-full rounded" />
           </div>
         )}
         {(selection || requestedBarId) && loading && (
-          <div className="absolute top-2 right-2 text-[11px] text-muted-foreground">Loading…</div>
+          <div className="absolute top-2 right-2 z-10 text-[11px] text-muted-foreground">Loading…</div>
         )}
         {(selection || requestedBarId) && error && !loading && (
-          <div className="absolute inset-0 flex items-center justify-center flex-col gap-3 text-[13px] leading-5 text-muted-foreground px-8 text-center overflow-auto">
+          <div className="absolute inset-0 z-20 flex items-center justify-center flex-col gap-3 bg-background/95 text-[13px] leading-5 text-muted-foreground px-8 text-center overflow-auto">
             <p className="max-w-lg break-words text-foreground/90">{error}</p>
             {repairEntry && (
               <p className="font-mono text-[11px] text-muted-foreground">
