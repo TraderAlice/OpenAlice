@@ -17,6 +17,30 @@ const SUGGEST_TOKEN = 'D43BF722C8E33BDC906FB84D85E326E8'
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   Referer: 'https://quote.eastmoney.com/',
+  Connection: 'close',
+}
+
+function formatError(err: unknown): string {
+  if (!(err instanceof Error)) return String(err)
+  const cause = (err as { cause?: unknown }).cause
+  if (cause instanceof Error) {
+    const code = (cause as { code?: string }).code
+    return `${err.message} (${code ? `${code}: ` : ''}${cause.message})`
+  }
+  return err.message
+}
+
+async function fetchWithRetry(url: string, timeoutMs: number, attempts = 2): Promise<Response> {
+  let lastErr: unknown
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(timeoutMs) })
+    } catch (err) {
+      lastErr = err
+      if (i + 1 < attempts) await new Promise((r) => setTimeout(r, 250 * (i + 1)))
+    }
+  }
+  throw lastErr
 }
 
 const SUPPORTED_RESOLUTIONS = ['1', '5', '15', '30', '60', '1D', '1W'] as const
@@ -56,7 +80,7 @@ async function handleSearch(params: Record<string, unknown>) {
   if (!query) return []
   const limit = Math.max(1, Math.min(20, Number(params['limit'] ?? 12) || 12))
   const url = `${SUGGEST_URL}?input=${encodeURIComponent(query)}&type=14&count=${limit}&token=${SUGGEST_TOKEN}`
-  const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(10_000) })
+  const res = await fetchWithRetry(url, 10_000)
   if (!res.ok) throw new Error(`Eastmoney search HTTP ${res.status}: ${res.statusText}`)
   const raw = (await res.json()) as {
     QuotationCodeTable?: {
@@ -116,7 +140,7 @@ async function handleGetBars(params: Record<string, unknown>) {
     `${KLINE_URL}?secid=${encodeURIComponent(secid)}&klt=${klt}&fqt=1&beg=${beg}&end=${end}` +
     '&fields1=f1,f2,f3,f4,f5&fields2=f51,f52,f53,f54,f55,f56,f57'
 
-  const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(12_000) })
+  const res = await fetchWithRetry(url, 12_000)
   if (!res.ok) throw new Error(`Eastmoney kline HTTP ${res.status}: ${res.statusText}`)
   const raw = (await res.json()) as { data?: { klines?: string[] } | null }
   const klines = raw.data?.klines ?? []
@@ -194,8 +218,8 @@ async function main() {
 }
 
 main().catch((err) => {
-  const msg = err instanceof Error ? err.message : String(err)
-  console.error(err instanceof Error ? err.stack ?? msg : msg)
+  const msg = formatError(err)
+  console.error(err instanceof Error ? `${err.stack ?? msg}${err.cause ? `\nCaused by: ${String(err.cause)}` : ''}` : msg)
   console.log(JSON.stringify({ ok: false, error: msg }))
   process.exit(1)
 })

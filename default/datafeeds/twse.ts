@@ -244,8 +244,10 @@ async function main() {
 }
 
 main().catch((err) => {
-  const msg = err instanceof Error ? err.message : String(err)
-  console.error(err instanceof Error ? err.stack ?? msg : msg)
+  const cause = err instanceof Error ? (err as { cause?: unknown }).cause : undefined
+  const causeMsg = cause instanceof Error ? `${(cause as { code?: string }).code ? `${(cause as { code?: string }).code}: ` : ''}${cause.message}` : ''
+  const msg = err instanceof Error ? (causeMsg ? `${err.message} (${causeMsg})` : err.message) : String(err)
+  console.error(err instanceof Error ? `${err.stack ?? msg}${cause ? `\nCaused by: ${String(cause)}` : ''}` : msg)
   console.log(JSON.stringify({ ok: false, error: msg }))
   process.exit(1)
 })
