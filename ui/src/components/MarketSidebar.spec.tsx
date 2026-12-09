@@ -76,7 +76,7 @@ beforeEach(async () => {
     focusedGroupId: 'g1',
     selectedSidebar: null,
   })
-  useWatchlist.setState({ entries: [] })
+  useWatchlist.setState({ entries: [], dismissedBoundKeys: [] })
 })
 
 afterEach(cleanup)
@@ -244,7 +244,7 @@ describe('MarketSidebar search keyboard controls', () => {
     expect(headings[1].textContent).toBe('News')
   })
 
-  it('shows Datafeeds entry, Bound Assets list, and zero-match connect scraper action', () => {
+  it('shows Datafeeds entry, unifies bound assets into Watchlist (dismissible), and supports zero-match connect scraper', () => {
     useDatafeedCatalogStore.setState({
       sources: [
         {
@@ -284,16 +284,24 @@ describe('MarketSidebar search keyboard controls', () => {
 
     renderSidebar()
 
+    // Bound assets is no longer a separate sidebar list — unified under Watchlist
+    expect(screen.queryByRole('button', { name: 'Bound assets' })).toBeNull()
+
     // Clicking Datafeeds opens market-datafeeds
     fireEvent.click(screen.getByRole('button', { name: /Datafeeds/ }))
     expect(getFocusedTab(useWorkspace.getState())?.spec).toEqual({ kind: 'market-datafeeds', params: {} })
 
-    // Clicking bound asset opens its K-line detail with exact barId source
+    // Bound asset appears inside unified Watchlist and opens with its bound barId source
     fireEvent.click(screen.getByRole('button', { name: /^600519\.SH/ }))
     expect(getFocusedTab(useWorkspace.getState())?.spec).toEqual({
       kind: 'market-detail',
       params: { assetClass: 'equity', symbol: '600519.SH', source: 'eastmoney-custom|1.600519' },
     })
+
+    // Removing from Watchlist removes it cleanly without re-adding or calling unbindAsset
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 600519.SH' }))
+    expect(screen.queryByRole('button', { name: /^600519\.SH/ })).toBeNull()
+    expect(searchMocks.unbindAsset).not.toHaveBeenCalled()
 
     // Zero-match search lets user jump directly to asset & connect AI scraper
     searchMocks.emptyForNoMatch = true

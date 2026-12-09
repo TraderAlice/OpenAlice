@@ -1,5 +1,5 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { Bot, ChevronDown, Database, X } from 'lucide-react'
@@ -48,11 +48,10 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
-  const [boundOpen, setBoundOpen] = useState(true)
   const [watchlistOpen, setWatchlistOpen] = useState(true)
   // Shared with the main search box — one search logic, no drift.
   const { results, loading } = useAssetSearch(query)
-  const { sources: datafeedSources, bindings, unbindAsset } = useDatafeedCatalog()
+  const { sources: datafeedSources, bindings } = useDatafeedCatalog()
   const activeFeedCount = datafeedSources.filter((s) => s.active).length
   const brokenFeedCount = datafeedSources.filter((s) => s.enabled && s.health.status === 'broken').length
   const [highlight, setHighlight] = useState(0)
@@ -63,6 +62,19 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
 
   const watchlist = useWatchlist((s) => s.entries)
   const removeFromWatchlist = useWatchlist((s) => s.remove)
+  const syncBoundAssets = useWatchlist((s) => s.syncBoundAssets)
+
+  useEffect(() => {
+    if (bindings.length > 0) syncBoundAssets(bindings)
+  }, [bindings, syncBoundAssets])
+
+  const bindingByKey = useMemo(() => {
+    const map = new Map<string, (typeof bindings)[number]>()
+    for (const b of bindings) {
+      map.set(`${b.assetClass}:${b.symbol.toLowerCase()}`, b)
+    }
+    return map
+  }, [bindings])
   const openTab = useWorkspace((s) => s.openOrFocus)
   const openOrFocus = (spec: ViewSpec) => {
     openTab(spec)
@@ -211,65 +223,6 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
               </span>
             }
           />
-          <Collapsible open={boundOpen} onOpenChange={setBoundOpen}>
-            <CollapsibleTrigger aria-label={t('market.boundAssets')} className="oa-nav-row group mx-2 flex min-h-10 w-[calc(100%-1rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] leading-[18px] text-sidebar-foreground hover:bg-sidebar-accent/60 focus-visible:outline-2 focus-visible:outline-ring md:min-h-8">
-              <span>{t('market.boundAssets')}</span>
-              {bindings.length > 0 && <span className="text-[11px] tabular-nums text-muted-foreground">{bindings.length}</span>}
-              <ChevronDown aria-hidden className="ml-auto size-3.5 text-muted-foreground transition-transform duration-[180ms] group-aria-[expanded=false]:-rotate-90 motion-reduce:transition-none" />
-            </CollapsibleTrigger>
-            <CollapsibleContent aria-hidden={!boundOpen} inert={!boundOpen}>
-              <div className="ml-3 border-l border-border/50">
-                {bindings.length === 0 ? (
-                  <p className="px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
-                    {t('market.emptyBoundAssetsHint')}
-                  </p>
-                ) : (
-                  bindings.map((b) => {
-                    const dotColor = b.health.status === 'healthy'
-                      ? 'bg-success'
-                      : b.health.status === 'broken'
-                        ? 'bg-destructive'
-                        : 'bg-muted-foreground/50'
-                    return (
-                      <SidebarRow
-                        key={b.assetKey}
-                        title={`${b.symbol}${b.displayName ? ` · ${b.displayName}` : ''} · ${b.barId}`}
-                        label={
-                          <span className="flex items-center gap-1.5 min-w-0">
-                            <span className={`size-1.5 rounded-full shrink-0 ${dotColor}`} aria-hidden />
-                            <span className="text-[12.5px] font-medium tabular-nums shrink-0">{b.symbol}</span>
-                            {b.displayName && <span className="text-[12px] text-muted-foreground truncate">{b.displayName}</span>}
-                          </span>
-                        }
-                        active={isFocusedDetail(b.assetClass, b.symbol, b.barId) || isFocusedDetail(b.assetClass, b.symbol)}
-                        onClick={() =>
-                          openOrFocus({
-                            kind: 'market-detail',
-                            params: { assetClass: b.assetClass, symbol: b.symbol, source: b.barId },
-                          })
-                        }
-                        trail={
-                          <Button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void unbindAsset(b.assetClass, b.symbol)
-                            }}
-                            variant="ghost"
-                            size="icon-xs"
-                            className="size-5 text-muted-foreground/55 hover:text-destructive focus-visible:text-destructive"
-                            aria-label={t('market.unbindAsset', { symbol: b.symbol })}
-                          >
-                            <X className="size-3" aria-hidden />
-                          </Button>
-                        }
-                      />
-                    )
-                  })
-                )}
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
           <Collapsible open={watchlistOpen} onOpenChange={setWatchlistOpen}>
             <CollapsibleTrigger aria-label={t('market.watchlist')} className="oa-nav-row group mx-2 flex min-h-10 w-[calc(100%-1rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] leading-[18px] text-sidebar-foreground hover:bg-sidebar-accent/60 focus-visible:outline-2 focus-visible:outline-ring md:min-h-8">
               <span>{t('market.watchlist')}</span>
@@ -283,37 +236,66 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
                     {t('market.emptyWatchlistHint')}
                   </p>
                 ) : (
-                  watchlist.map((entry) => (
-                    <SidebarRow
-                      key={`${entry.assetClass}:${entry.symbol}`}
-                      label={<span className="text-[12.5px] font-medium tabular-nums truncate">{entry.symbol}</span>}
-                      active={isFocusedDetail(entry.assetClass, entry.symbol)}
-                      onClick={() =>
-                        openOrFocus({
-                          kind: 'market-detail',
-                          params: { assetClass: entry.assetClass, symbol: entry.symbol },
-                        })
-                      }
-                      trail={
-                        <>
-                          <AssetClassChip cls={entry.assetClass} />
-                          <Button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              removeFromWatchlist(entry.assetClass, entry.symbol)
-                            }}
-                            variant="ghost"
-                            size="icon-xs"
-                            className="size-5 text-muted-foreground/55 hover:text-destructive focus-visible:text-destructive"
-                            aria-label={t('market.removeFromWatchlist', { symbol: entry.symbol })}
-                          >
-                            <X className="size-3" aria-hidden />
-                          </Button>
-                        </>
-                      }
-                    />
-                  ))
+                  watchlist.map((entry) => {
+                    const binding = bindingByKey.get(`${entry.assetClass}:${entry.symbol.toLowerCase()}`)
+                    const dotColor = binding
+                      ? binding.health.status === 'healthy'
+                        ? 'bg-success'
+                        : binding.health.status === 'broken'
+                          ? 'bg-destructive'
+                          : 'bg-muted-foreground/50'
+                      : null
+                    return (
+                      <SidebarRow
+                        key={`${entry.assetClass}:${entry.symbol}`}
+                        title={binding ? `${entry.symbol}${binding.displayName ? ` · ${binding.displayName}` : ''} · ${binding.barId}` : undefined}
+                        label={
+                          binding ? (
+                            <span className="flex items-center gap-1.5 min-w-0">
+                              <span className={`size-1.5 rounded-full shrink-0 ${dotColor}`} aria-hidden />
+                              <span className="text-[12.5px] font-medium tabular-nums shrink-0">{entry.symbol}</span>
+                              {binding.displayName && (
+                                <span className="text-[12px] text-muted-foreground truncate">{binding.displayName}</span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="text-[12.5px] font-medium tabular-nums truncate">{entry.symbol}</span>
+                          )
+                        }
+                        active={
+                          binding
+                            ? isFocusedDetail(entry.assetClass, entry.symbol, binding.barId) || isFocusedDetail(entry.assetClass, entry.symbol)
+                            : isFocusedDetail(entry.assetClass, entry.symbol)
+                        }
+                        onClick={() =>
+                          openOrFocus({
+                            kind: 'market-detail',
+                            params: binding
+                              ? { assetClass: entry.assetClass, symbol: entry.symbol, source: binding.barId }
+                              : { assetClass: entry.assetClass, symbol: entry.symbol },
+                          })
+                        }
+                        trail={
+                          <>
+                            {!binding && <AssetClassChip cls={entry.assetClass} />}
+                            <Button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                removeFromWatchlist(entry.assetClass, entry.symbol)
+                              }}
+                              variant="ghost"
+                              size="icon-xs"
+                              className="size-5 text-muted-foreground/55 hover:text-destructive focus-visible:text-destructive"
+                              aria-label={t('market.removeFromWatchlist', { symbol: entry.symbol })}
+                            >
+                              <X className="size-3" aria-hidden />
+                            </Button>
+                          </>
+                        }
+                      />
+                    )
+                  })
                 )}
               </div>
             </CollapsibleContent>

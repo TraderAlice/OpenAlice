@@ -2335,7 +2335,6 @@ export const en = {
     datafeedIdle: 'Ready',
     datafeedDisabled: 'Off',
     boundAssets: 'Bound assets',
-    emptyBoundAssetsHint: 'Assets bound via custom scrapers appear here automatically.',
     unbindAsset: 'Unbind {{symbol}}',
     openAndConnectScraper: 'Open "{{symbol}}" & connect AI scraper',
     datafeedErrorSummary: '{{method}} failed: {{message}}',

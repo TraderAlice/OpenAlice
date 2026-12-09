@@ -2303,7 +2303,6 @@ export const zhHant: Resources = {
     datafeedIdle: '就緒',
     datafeedDisabled: '已關閉',
     boundAssets: '已綁定資產',
-    emptyBoundAssetsHint: '透過熱爬蟲綁定的資產會自動顯示在這裡。',
     unbindAsset: '解綁 {{symbol}}',
     openAndConnectScraper: '開啟「{{symbol}}」並接入 AI 熱爬蟲',
     datafeedErrorSummary: '{{method}} 失敗：{{message}}',
