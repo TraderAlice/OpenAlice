@@ -237,8 +237,8 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
                         label={
                           <span className="flex items-center gap-1.5 min-w-0">
                             <span className={`size-1.5 rounded-full shrink-0 ${dotColor}`} aria-hidden />
-                            <span className="font-mono font-semibold shrink-0">{b.symbol}</span>
-                            {b.displayName && <span className="text-muted-foreground truncate">{b.displayName}</span>}
+                            <span className="text-[12.5px] font-medium tabular-nums shrink-0">{b.symbol}</span>
+                            {b.displayName && <span className="text-[12px] text-muted-foreground truncate">{b.displayName}</span>}
                           </span>
                         }
                         active={isFocusedDetail(b.assetClass, b.symbol, b.barId) || isFocusedDetail(b.assetClass, b.symbol)}
@@ -256,8 +256,8 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
                               void unbindAsset(b.assetClass, b.symbol)
                             }}
                             variant="ghost"
-                            size="icon-sm"
-                            className="text-muted-foreground/70 hover:text-destructive focus-visible:text-destructive"
+                            size="icon-xs"
+                            className="size-5 text-muted-foreground/55 hover:text-destructive focus-visible:text-destructive"
                             aria-label={t('market.unbindAsset', { symbol: b.symbol })}
                           >
                             <X className="size-3" aria-hidden />
@@ -286,7 +286,7 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
                   watchlist.map((entry) => (
                     <SidebarRow
                       key={`${entry.assetClass}:${entry.symbol}`}
-                      label={<span className="font-mono font-semibold truncate">{entry.symbol}</span>}
+                      label={<span className="text-[12.5px] font-medium tabular-nums truncate">{entry.symbol}</span>}
                       active={isFocusedDetail(entry.assetClass, entry.symbol)}
                       onClick={() =>
                         openOrFocus({
@@ -304,8 +304,8 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
                               removeFromWatchlist(entry.assetClass, entry.symbol)
                             }}
                             variant="ghost"
-                            size="icon-sm"
-                            className="text-muted-foreground/70 hover:text-destructive focus-visible:text-destructive"
+                            size="icon-xs"
+                            className="size-5 text-muted-foreground/55 hover:text-destructive focus-visible:text-destructive"
                             aria-label={t('market.removeFromWatchlist', { symbol: entry.symbol })}
                           >
                             <X className="size-3" aria-hidden />
