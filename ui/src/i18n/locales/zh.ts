@@ -1431,7 +1431,6 @@ export const zh: Resources = {
       emptyTitle: '尚未注册任何工具。',
       emptyDescription: '引擎启动后工具会显示在这里。',
       group: {
-        thinking: '思考工具集',
         cron: 'Cron 调度器',
         equity: '股票数据',
         cryptoData: '加密货币数据',

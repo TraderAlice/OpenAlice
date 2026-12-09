@@ -1428,7 +1428,6 @@ export const ja: Resources = {
       emptyTitle: '登録されたツールはありません。',
       emptyDescription: 'エンジンが起動するとツールがここに表示されます。',
       group: {
-        thinking: 'シンキングキット',
         cron: 'Cron スケジューラー',
         equity: '株式データ',
         cryptoData: '暗号資産データ',

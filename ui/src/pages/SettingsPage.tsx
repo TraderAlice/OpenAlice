@@ -604,7 +604,6 @@ export function ToolsSection() {
   const { t } = useTranslation()
   const groupLabel = (key: string): string => {
     switch (key) {
-      case 'thinking': return t('settings.tools.group.thinking')
       case 'cron': return t('settings.tools.group.cron')
       case 'equity': return t('settings.tools.group.equity')
       case 'crypto-data': return t('settings.tools.group.cryptoData')

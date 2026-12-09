@@ -1,24 +1,6 @@
 import type { ToolDetail, ToolInfo } from '../../api/tools'
 
 export const demoToolDetails = {
-  calculate: {
-    name: 'calculate',
-    group: 'thinking',
-    description:
-      'Perform mathematical calculations with precision. Supports basic operators: +, -, *, /, (), and decimals.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        expression: {
-          type: 'string',
-          description: 'Mathematical expression to evaluate, e.g. "(1000 * 0.1) / 2".',
-        },
-      },
-      required: ['expression'],
-      additionalProperties: false,
-      examples: [{ expression: '(1000 * 0.1) / 2' }],
-    },
-  },
   marketSearchForResearch: {
     name: 'marketSearchForResearch',
     group: 'market-search',
@@ -90,7 +72,6 @@ export const demoToolInventory: ToolInfo[] = Object.values(demoToolDetails).map(
 )
 
 export const demoToolResults: Record<DemoToolName, unknown> = {
-  calculate: 50,
   marketSearchForResearch: {
     results: [
       {

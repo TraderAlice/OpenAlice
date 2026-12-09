@@ -1446,7 +1446,6 @@ export const en = {
       emptyTitle: 'No tools registered.',
       emptyDescription: 'Tools will appear here when the engine starts.',
       group: {
-        thinking: 'Thinking Kit',
         cron: 'Cron Scheduler',
         equity: 'Equity Data',
         cryptoData: 'Crypto Data',
