@@ -270,4 +270,64 @@ if (req.method === 'getBars') {
     expect(emRestored.result.bars[0]?.open).toBe(50)
     expect(manager.resolveBinding('equity', '600519.SH')).not.toBeNull()
   })
+
+  it('probes active keyless scripts sequentially, skips API-keyed & fresh sources, and backs off broken feeds', async () => {
+    const { mkdir } = await import('node:fs/promises')
+    const builtinDir = join(rootDir, 'default-datafeeds')
+    await mkdir(builtinDir, { recursive: true })
+    await mkdir(join(wsA, 'datafeeds'), { recursive: true })
+
+    // Built-ins: yfinance (healthy keyless), fmp (API-keyed -> must be skipped to preserve quota)
+    await writeFile(join(builtinDir, 'yfinance.ts'), makeTsFeed(100), 'utf8')
+    await writeFile(join(builtinDir, 'fmp.ts'), makeTsFeed(200), 'utf8')
+    // Workspace custom scripts: one bound & healthy, one bound & broken, one unbound (skipped)
+    await writeFile(join(wsA, 'datafeeds', 'ok.ts'), makeTsFeed(300), 'utf8')
+    await writeFile(join(wsA, 'datafeeds', 'bad.ts'), makeTsFeed(0, true), 'utf8')
+    await writeFile(join(wsA, 'datafeeds', 'unbound.ts'), makeTsFeed(400), 'utf8')
+
+    const registry = createDatafeedRegistry()
+    const manager = createScriptDatafeedManager({
+      filePath: storeFile,
+      builtinDir,
+      datafeedRegistry: registry,
+      getFmpApiKey: () => 'demo-fmp-key',
+      resolveWorkspace: (id) => (id === 'ws-a' ? { id: 'ws-a', dir: wsA, tag: 'Desk' } : null),
+    })
+    await manager.reload()
+    await manager.registerSource({ id: 'ws-ok', workspaceId: 'ws-a', entry: 'datafeeds/ok.ts' })
+    await manager.registerSource({ id: 'ws-bad', workspaceId: 'ws-a', entry: 'datafeeds/bad.ts' })
+    await manager.registerSource({ id: 'ws-unbound', workspaceId: 'ws-a', entry: 'datafeeds/unbound.ts' })
+    await manager.bindAsset({ assetClass: 'equity', symbol: 'OK1', sourceId: 'ws-ok', nativeSymbol: 'OK1' })
+    await manager.bindAsset({ assetClass: 'equity', symbol: 'BAD1', sourceId: 'ws-bad', nativeSymbol: 'BAD1' })
+
+    // Sweep 1: checks yfinance, ws-ok, ws-bad; skips fmp (API key) and ws-unbound (no sample symbol)
+    const sweep1 = await manager.runHealthSweep({ stepDelayMs: 0, freshnessWindowMs: 60_000 })
+    expect(sweep1.checked).toContain('yfinance')
+    expect(sweep1.checked).toContain('ws-ok')
+    expect(sweep1.checked).toContain('ws-bad')
+    expect(sweep1.checked).not.toContain('fmp')
+    expect(sweep1.checked).not.toContain('ws-unbound')
+    expect(sweep1.passed).toEqual(expect.arrayContaining(['yfinance', 'ws-ok']))
+    expect(sweep1.failed).toContain('ws-bad')
+    expect(manager.getHealth('yfinance').status).toBe('healthy')
+    expect(manager.getHealth('ws-ok').status).toBe('healthy')
+    expect(manager.getHealth('ws-bad').status).toBe('broken')
+    expect(manager.getHealth('fmp').status).toBe('unknown')
+
+    // Sweep 2 immediately after: all 3 recently checked sources are skipped within freshnessWindowMs
+    const sweep2 = await manager.runHealthSweep({ stepDelayMs: 0, freshnessWindowMs: 60_000 })
+    expect(sweep2.checked).toEqual([])
+
+    // Backoff check: after 3 consecutive failures, brokenBackoffMs skips ws-bad even when freshnessWindowMs is 0
+    registry.recordHealthError('ws-bad', { method: 'getBars', message: 'fail 2', at: new Date().toISOString() }, 10)
+    registry.recordHealthError('ws-bad', { method: 'getBars', message: 'fail 3', at: new Date().toISOString() }, 10)
+    expect(manager.getHealth('ws-bad').consecutiveFailures).toBe(3)
+    const sweep3 = await manager.runHealthSweep({ stepDelayMs: 0, freshnessWindowMs: 0, brokenBackoffMs: 60_000 })
+    expect(sweep3.checked).not.toContain('ws-bad')
+    expect(sweep3.checked).toContain('ws-ok')
+
+    // Lifecycle start/stop cleans up cleanly without throwing
+    manager.startHealthMonitor({ initialDelayMs: 60_000, intervalMs: 60_000 })
+    manager.stopHealthMonitor()
+  })
 })
