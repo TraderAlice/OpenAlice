@@ -24,6 +24,7 @@ import {
 import type { AssetClass } from '../api/market'
 import { listWorkspaces, type Workspace } from '../components/workspace/api'
 import { PageHeader } from '../components/PageHeader'
+import { SegmentedControl } from '../components/SegmentedControl'
 import { Toggle } from '../components/Toggle'
 import { CenteredLoading } from '../components/StateViews'
 import { Button } from '../components/ui/button'
@@ -181,6 +182,8 @@ type ModalMode =
   | { kind: 'fork'; item: UnifiedDatafeedCatalogItem }
   | null
 
+type ScriptFilterMode = 'all' | 'builtin' | 'workspace'
+
 export function MarketDatafeedsPage() {
   const { t } = useTranslation()
   const openOrFocus = useWorkspace((s) => s.openOrFocus)
@@ -203,6 +206,7 @@ export function MarketDatafeedsPage() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [verifyResults, setVerifyResults] = useState<Record<string, { ok: boolean; report?: VerifyScriptReport; error?: string }>>({})
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null)
+  const [scriptFilter, setScriptFilter] = useState<ScriptFilterMode>('all')
 
   // Modal state (native <dialog>)
   const [modal, setModal] = useState<ModalMode>(null)
@@ -267,8 +271,23 @@ export function MarketDatafeedsPage() {
     }
   }, [modal])
 
-  const officialSources = useMemo(() => sources.filter((s) => s.origin === 'builtin'), [sources])
-  const customSources = useMemo(() => sources.filter((s) => s.origin === 'workspace'), [sources])
+  const scriptSources = useMemo(
+    () => sources.filter((s) => s.origin === 'builtin' || s.origin === 'workspace'),
+    [sources],
+  )
+  const builtinCount = useMemo(
+    () => scriptSources.filter((s) => s.origin === 'builtin').length,
+    [scriptSources],
+  )
+  const workspaceCount = useMemo(
+    () => scriptSources.filter((s) => s.origin === 'workspace' || s.overridden).length,
+    [scriptSources],
+  )
+  const filteredScriptSources = useMemo(() => {
+    if (scriptFilter === 'builtin') return scriptSources.filter((s) => s.origin === 'builtin')
+    if (scriptFilter === 'workspace') return scriptSources.filter((s) => s.origin === 'workspace' || s.overridden)
+    return scriptSources
+  }, [scriptSources, scriptFilter])
   const utaSources = useMemo(() => sources.filter((s) => s.origin === 'uta'), [sources])
   const brokenCount = useMemo(
     () => sources.filter((s) => s.enabled && s.health.status === 'broken').length,
@@ -457,187 +476,38 @@ export function MarketDatafeedsPage() {
               </div>
             )}
 
-            {/* 1. Official K-Line Scripts */}
-            <section aria-labelledby="df-official-heading">
-              <div className="mb-3 flex items-baseline justify-between gap-2">
-                <div>
-                  <h2 id="df-official-heading" className="text-[14px] font-semibold text-foreground">
-                    {t('market.datafeedsOfficialHeading')}
+            {/* 1. Unified Script Datafeeds (Built-in restorable + Workspace-only) */}
+            <section aria-labelledby="df-scripts-heading">
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 id="df-scripts-heading" className="text-[14px] font-semibold text-foreground">
+                    {t('market.datafeedsScriptsHeading')}
                   </h2>
                   <p className="mt-0.5 text-[12px] text-muted-foreground">
-                    {t('market.datafeedsOfficialDesc')}
+                    {t('market.datafeedsScriptsDesc')}
                   </p>
                 </div>
+
+                {scriptSources.length > 0 && (
+                  <SegmentedControl<ScriptFilterMode>
+                    value={scriptFilter}
+                    onChange={setScriptFilter}
+                    ariaLabel={t('market.datafeedsFilterAria')}
+                    compact
+                    options={[
+                      { value: 'all', label: `${t('market.datafeedFilterAll')} (${scriptSources.length})` },
+                      { value: 'builtin', label: `${t('market.datafeedFilterBuiltin')} (${builtinCount})` },
+                      { value: 'workspace', label: `${t('market.datafeedFilterWorkspace')} (${workspaceCount})` },
+                    ]}
+                  />
+                )}
               </div>
 
-              <div className="space-y-3">
-                {officialSources.map((item) => {
-                  const busy = busyId === item.id
-                  const verify = verifyResults[item.id]
-                  const needsKey = item.requiresApiKey === 'fmp' && !item.apiKeyConfigured
-                  return (
-                    <div
-                      key={item.id}
-                      className="rounded-xl border border-border/70 bg-card px-4 py-3.5"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[14px] font-semibold text-foreground">{item.displayName}</span>
-                            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                              {item.id}
-                            </code>
-                            <HealthBadge item={item} />
-                            {item.supportsOptions && (
-                              <span className="inline-flex items-center rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-foreground">
-                                {t('market.optionsTabOptions')}
-                              </span>
-                            )}
-                            {item.overridden && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary">
-                                <GitFork className="size-3" aria-hidden />
-                                {t('market.datafeedOverriddenBadge', {
-                                  workspace: item.workspaceTag ?? item.workspaceId?.slice(0, 8) ?? 'Workspace',
-                                })}
-                              </span>
-                            )}
-                            {needsKey && (
-                              <button
-                                type="button"
-                                onClick={() => openOrFocus({ kind: 'settings', params: { category: 'market-data' } })}
-                                className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning hover:bg-warning/25 cursor-pointer"
-                              >
-                                <KeyRound className="size-3" aria-hidden />
-                                {t('market.datafeedApiKeyNeeded')}
-                              </button>
-                            )}
-                          </div>
-                          {item.description && (
-                            <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-                              {item.description}
-                            </p>
-                          )}
-                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground/80">
-                            <span className="font-mono">
-                              {item.overridden ? item.entry : `default/datafeeds/${item.entry}`}
-                            </span>
-                            <span>·</span>
-                            <span>{item.supportedResolutions.join(', ')}</span>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={busy || needsKey}
-                            onClick={() => void handleVerify(item)}
-                          >
-                            {busy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
-                            {t('market.datafeedVerify')}
-                          </Button>
-                          {item.overridden ? (
-                            <>
-                              {item.workspaceId && !item.workspaceMissing && (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => launchWorkspaceSession(item.workspaceId!, buildRepairPrompt(item))}
-                                >
-                                  <Wrench className="size-3.5" aria-hidden />
-                                  {t('market.datafeedRepairAi')}
-                                </Button>
-                              )}
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => void handleRestore(item)}
-                              >
-                                <RotateCcw className="size-3.5" aria-hidden />
-                                {t('market.datafeedRestoreOfficial')}
-                              </Button>
-                            </>
-                          ) : (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={busy || workspaces.length === 0}
-                              onClick={() => openForkModal(item)}
-                            >
-                              <GitFork className="size-3.5" aria-hidden />
-                              {t('market.datafeedForkCustomize')}
-                            </Button>
-                          )}
-                          <Toggle
-                            ariaLabel={`${item.displayName} enabled`}
-                            size="sm"
-                            checked={item.enabled}
-                            disabled={busy}
-                            onChange={(val) => void handleToggle(item, val)}
-                          />
-                        </div>
-                      </div>
-
-                      {verify && (
-                        <div
-                          className={`mt-2.5 flex items-center gap-2 rounded-md px-3 py-1.5 text-[12px] ${
-                            verify.ok
-                              ? 'bg-success/10 text-success'
-                              : 'bg-destructive/10 text-destructive'
-                          }`}
-                        >
-                          {verify.ok ? (
-                            <>
-                              <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
-                              <span>
-                                {t('market.datafeedVerifyPassed', {
-                                  bars: verify.report?.barCount ?? 0,
-                                  symbol: verify.report?.symbol ?? item.defaultSampleSymbol ?? '',
-                                  ms: verify.report?.durationMs ?? 0,
-                                })}
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
-                              <span>{verify.error ?? verify.report?.errors[0] ?? t('market.datafeedVerifyFailed')}</span>
-                            </>
-                          )}
-                        </div>
-                      )}
-
-                      <ErrorDisclosure item={item} />
-                      <BoundAssetChips bindings={item.boundAssets} onOpen={openBoundAsset} onUnbind={handleUnbind} />
-                    </div>
-                  )
-                })}
-              </div>
-            </section>
-
-            {/* 2. Custom Workspace Scrapers */}
-            <section aria-labelledby="df-custom-heading">
-              <div className="mb-3 flex items-baseline justify-between gap-2">
-                <div>
-                  <h2 id="df-custom-heading" className="text-[14px] font-semibold text-foreground">
-                    {t('market.datafeedsCustomHeading')}
-                  </h2>
-                  <p className="mt-0.5 text-[12px] text-muted-foreground">
-                    {t('market.datafeedsCustomDesc')}
-                  </p>
-                </div>
-              </div>
-
-              {customSources.length === 0 ? (
+              {filteredScriptSources.length === 0 ? (
                 <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-dashed border-border bg-card/50 px-5 py-5 sm:flex-row sm:items-center">
-                  <div>
-                    <p className="text-[13px] font-medium text-foreground">{t('market.datafeedsCustomEmptyTitle')}</p>
-                    <p className="mt-0.5 text-[12px] text-muted-foreground">{t('market.datafeedsCustomEmptyDesc')}</p>
-                  </div>
+                  <p className="text-[12px] text-muted-foreground">
+                    {t('market.datafeedScriptsFilterEmpty')}
+                  </p>
                   <Button type="button" variant="outline" size="sm" onClick={openNewScraperModal}>
                     <Bot className="size-3.5" aria-hidden />
                     {t('market.datafeedNewScraper')}
@@ -645,10 +515,20 @@ export function MarketDatafeedsPage() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {customSources.map((item) => {
+                  {filteredScriptSources.map((item) => {
                     const busy = busyId === item.id
                     const verify = verifyResults[item.id]
-                    const confirming = confirmRemoveId === item.id
+                    const hasBuiltinBaseline = item.origin === 'builtin'
+                    const runsFromWorkspace = item.origin === 'workspace' || item.overridden
+                    const needsKey = item.requiresApiKey === 'fmp' && !item.apiKeyConfigured
+                    const confirming = !hasBuiltinBaseline && confirmRemoveId === item.id
+                    const workspaceLabel = item.workspaceTag ?? item.workspaceId?.slice(0, 8) ?? 'Workspace'
+                    const verifyDisabled =
+                      busy ||
+                      needsKey ||
+                      (runsFromWorkspace && Boolean(item.workspaceMissing)) ||
+                      (!hasBuiltinBaseline && !item.defaultSampleSymbol)
+
                     return (
                       <div
                         key={item.id}
@@ -662,22 +542,70 @@ export function MarketDatafeedsPage() {
                                 {item.id}
                               </code>
                               <HealthBadge item={item} />
+                              {item.supportsOptions && (
+                                <span className="inline-flex items-center rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-foreground">
+                                  {t('market.optionsTabOptions')}
+                                </span>
+                              )}
+                              {hasBuiltinBaseline ? (
+                                item.overridden ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary">
+                                    <GitFork className="size-3" aria-hidden />
+                                    {t('market.datafeedOverriddenBadge', { workspace: workspaceLabel })}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center rounded-full bg-muted/70 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                    {t('market.datafeedBadgeBuiltin')}
+                                  </span>
+                                )
+                              ) : (
+                                <span className="inline-flex items-center rounded-full bg-muted/70 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                  {t('market.datafeedBadgeWorkspace', { workspace: workspaceLabel })}
+                                </span>
+                              )}
                               {item.workspaceMissing && (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive">
                                   {t('market.datafeedWorkspaceMissing')}
                                 </span>
                               )}
+                              {needsKey && (
+                                <button
+                                  type="button"
+                                  onClick={() => openOrFocus({ kind: 'settings', params: { category: 'market-data' } })}
+                                  className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning hover:bg-warning/25 cursor-pointer"
+                                >
+                                  <KeyRound className="size-3" aria-hidden />
+                                  {t('market.datafeedApiKeyNeeded')}
+                                </button>
+                              )}
                             </div>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-muted-foreground">
-                              <span className="font-medium text-foreground/80">
-                                {item.workspaceTag ?? item.workspaceId?.slice(0, 8)}
-                              </span>
-                              <span>·</span>
-                              <code className="font-mono text-[11px]">{item.entry}</code>
-                              {item.runtime && (
+
+                            {item.description && (
+                              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+                                {item.description}
+                              </p>
+                            )}
+
+                            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground/85">
+                              {runsFromWorkspace ? (
+                                <>
+                                  <span className="font-medium text-foreground/80">{workspaceLabel}</span>
+                                  <span>·</span>
+                                  <span className="font-mono">{item.entry}</span>
+                                  {item.runtime && (
+                                    <>
+                                      <span>·</span>
+                                      <span className="font-mono">{item.runtime}</span>
+                                    </>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="font-mono">{`default/datafeeds/${item.entry}`}</span>
+                              )}
+                              {item.supportedResolutions.length > 0 && (
                                 <>
                                   <span>·</span>
-                                  <span className="font-mono text-[11px]">{item.runtime}</span>
+                                  <span>{item.supportedResolutions.join(', ')}</span>
                                 </>
                               )}
                             </div>
@@ -688,14 +616,15 @@ export function MarketDatafeedsPage() {
                               type="button"
                               variant="outline"
                               size="sm"
-                              disabled={busy || item.workspaceMissing || !item.defaultSampleSymbol}
-                              title={!item.defaultSampleSymbol ? t('market.datafeedVerifyNeedsBound') : undefined}
+                              disabled={verifyDisabled}
+                              title={!hasBuiltinBaseline && !item.defaultSampleSymbol ? t('market.datafeedVerifyNeedsBound') : undefined}
                               onClick={() => void handleVerify(item)}
                             >
                               {busy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
                               {t('market.datafeedVerify')}
                             </Button>
-                            {item.workspaceId && !item.workspaceMissing && (
+
+                            {runsFromWorkspace && item.workspaceId && !item.workspaceMissing && (
                               <Button
                                 type="button"
                                 variant="outline"
@@ -706,17 +635,45 @@ export function MarketDatafeedsPage() {
                                 {t('market.datafeedRepairAi')}
                               </Button>
                             )}
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={busy}
-                              aria-label={t('market.datafeedRemoveAria', { id: item.id })}
-                              className="text-muted-foreground hover:text-destructive"
-                              onClick={() => setConfirmRemoveId(confirming ? null : item.id)}
-                            >
-                              <Trash2 className="size-3.5" aria-hidden />
-                            </Button>
+
+                            {hasBuiltinBaseline ? (
+                              item.overridden ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() => void handleRestore(item)}
+                                >
+                                  <RotateCcw className="size-3.5" aria-hidden />
+                                  {t('market.datafeedRestoreOfficial')}
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={busy || workspaces.length === 0}
+                                  onClick={() => openForkModal(item)}
+                                >
+                                  <GitFork className="size-3.5" aria-hidden />
+                                  {t('market.datafeedForkCustomize')}
+                                </Button>
+                              )
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={busy}
+                                aria-label={t('market.datafeedRemoveAria', { id: item.id })}
+                                className="text-muted-foreground hover:text-destructive"
+                                onClick={() => setConfirmRemoveId(confirming ? null : item.id)}
+                              >
+                                <Trash2 className="size-3.5" aria-hidden />
+                              </Button>
+                            )}
+
                             <Toggle
                               ariaLabel={`${item.displayName} enabled`}
                               size="sm"
@@ -802,7 +759,7 @@ export function MarketDatafeedsPage() {
               )}
             </section>
 
-            {/* 3. Broker Datafeeds (UTA) */}
+            {/* 2. Broker Datafeeds (UTA) */}
             <section aria-labelledby="df-uta-heading">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
