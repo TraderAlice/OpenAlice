@@ -144,13 +144,16 @@ describe('KlinePanel custom datafeed connect & self-healing UX', () => {
     expect(screen.getByText(/datafeeds\/eastmoney\.py/)).toBeTruthy()
     expect(screen.getByText(/curl_cffi\.HTTPError: 403 Forbidden/)).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: /Repair with AI/i }))
+    const repairBtn = screen.getByRole('button', { name: /Repair with AI/i })
+    // Error overlay must sit above TradingView lightweight-charts canvas layers (z-index 1-2).
+    expect(repairBtn.closest('.z-20')).toBeTruthy()
+    fireEvent.click(repairBtn)
 
     expect(mocks.openOrFocus).toHaveBeenCalledWith({
       kind: 'auto-quant-landing',
       params: {
         targetWsId: 'ws-quant',
-        initialPrompt: expect.stringContaining('datafeeds/eastmoney.py'),
+        initialPrompt: expect.stringContaining('--symbol 1.600519'),
       },
     })
   })
