@@ -35,3 +35,12 @@ process.env['GIT_CONFIG_NOSYSTEM'] = '1'
 process.env['OPENALICE_HOME'] = testHome
 process.env['AQ_LAUNCHER_ROOT'] = join(testHome, 'workspaces')
 process.env['OPENALICE_GLOBAL_DIR'] = join(testHome, 'global')
+
+// The Codex launch policy is resolved from the user's real Codex config
+// (~/.codex/config.toml) unless the workspace overrides it, so unit tests
+// must never inherit the developer's real home: a developer with
+// approval_policy="on-request" in their own config would otherwise flip
+// adapter argv assertions that expect the danger-full-access/never
+// defaults. Specs that need a specific home override $HOME themselves.
+process.env['HOME'] = testHome
+process.env['USERPROFILE'] = testHome
