@@ -13,7 +13,7 @@ import {
 // runs go through headless workspace dispatch (cron → workspace).
 import { loadConfig, readMarketDataConfig } from './core/config.js'
 import { printLegacyDataNotice } from './core/legacy-data-notice.js'
-import { userDataHome } from '@/core/paths.js'
+import { dataPath, userDataHome } from '@/core/paths.js'
 import { resolveLauncherRoot } from '@/workspaces/config.js'
 import type { Plugin, EngineContext } from './core/types.js'
 import { McpPlugin } from './server/mcp.js'
@@ -46,7 +46,8 @@ import { createVendorTools } from './tool/market-vendors.js'
 import { createQuantTools } from './tool/quant.js'
 import { createSnapshotTools } from './tool/snapshot.js'
 import { createSimulateTools } from './tool/simulate.js'
-import { createBarService } from './domain/market-data/bars/index.js'
+import { buildDefaultDatafeedRegistry, createBarService } from './domain/market-data/bars/index.js'
+import { createScriptDatafeedManager } from './domain/market-data/datafeed/index.js'
 import { createReferenceData } from './domain/market-data/reference/service.js'
 import { createSectorRotationTools } from './tool/sector-rotation.js'
 import { createReferenceBoardTools } from './tool/reference-board.js'
@@ -77,6 +78,7 @@ import { sessionRenameFactory } from './tool/session-rename.js'
 import { sessionToolFactories } from './tool/session-tools.js'
 import { headlessToolFactories } from './tool/headless-tools.js'
 import { workspaceRuntimeToolFactories } from './tool/workspace-runtime-tools.js'
+import { datafeedToolFactories } from './tool/datafeed-tools.js'
 import { provenanceShowFactory } from './tool/provenance-show.js'
 import { conversationToolFactories } from './tool/conversation.js'
 import { artifactConversationToolFactories } from './tool/conversation-artifacts.js'
@@ -127,6 +129,7 @@ async function main() {
   for (const f of sessionToolFactories) workspaceToolCenter.register(f)
   for (const f of headlessToolFactories) workspaceToolCenter.register(f)
   for (const f of workspaceRuntimeToolFactories) workspaceToolCenter.register(f)
+  for (const f of datafeedToolFactories) workspaceToolCenter.register(f)
   for (const f of conversationToolFactories) workspaceToolCenter.register(f)
   for (const f of artifactConversationToolFactories) workspaceToolCenter.register(f)
   for (const f of orchestrationToolFactories) workspaceToolCenter.register(f)
@@ -224,9 +227,13 @@ async function main() {
 
   const marketSearch = { symbolIndex, equityVendors: getEquityVendors, equityClient, cryptoClient, currencyClient, commodityCatalog }
 
-  // Federated bar layer — embedded vendor adapters + broker (UTA) OHLCV behind one
-  // barId-keyed interface. Vendor branch live now; UTA branch lands with Phase 1.
-  const barService = createBarService({
+  // Cross-plugin ref so datafeedManager, cron listener, and McpPlugin can reach
+  // WorkspaceService even though WebPlugin — its actual creator — starts later.
+  const workspaceServiceRef = createWorkspaceServiceRef()
+
+  // TradingView-native Datafeed registry + custom Workspace script manager +
+  // backwards-compatible BarService facade.
+  const barDeps = {
     marketSearch,
     equityClient,
     cryptoClient,
@@ -234,6 +241,24 @@ async function main() {
     commodityClient,
     utaManager,
     vendorProviders: config.marketData.providers,
+  }
+  const datafeedRegistry = buildDefaultDatafeedRegistry(barDeps)
+  const scriptDatafeedManager = createScriptDatafeedManager({
+    filePath: dataPath('datafeeds.json'),
+    datafeedRegistry,
+    resolveWorkspace: (id) => {
+      const svc = workspaceServiceRef.current
+      const meta = svc?.resolveRuntimeWorkspace?.(id) ?? svc?.registry.get(id)
+      return meta ? { id: meta.id, dir: meta.dir, tag: meta.tag } : null
+    },
+  })
+  const barService = createBarService({
+    ...barDeps,
+    datafeedRegistry,
+    resolveBinding: (assetClass, symbol) => {
+      const resolved = scriptDatafeedManager.resolveBinding(assetClass, symbol)
+      return resolved ? { sourceId: resolved.binding.sourceId, nativeSymbol: resolved.binding.nativeSymbol } : null
+    },
   })
 
   // Hub-first calendars: tools, CLI and boards all inherit through the
@@ -310,11 +335,8 @@ async function main() {
 
   // ==================== Cron Listener ====================
 
-  // Cross-plugin ref so the cron listener (and McpPlugin) can reach the
-  // WorkspaceService even though WebPlugin — its actual creator — starts later.
-  // `ref.current` is null until the plugin boots; an early cron fire is a loud
-  // skip (see cron listener). Created here so cron dispatch can hold it.
-  const workspaceServiceRef = createWorkspaceServiceRef()
+  // workspaceServiceRef was initialized above so scriptDatafeedManager, cron
+  // listener, and McpPlugin all share the same box WebPlugin fills on start.
   startInboxConnectorBridge(inboxStore, () => workspaceServiceRef.current)
   startConnectorActionBridge(inboxStore, () => workspaceServiceRef.current, {
     utaManager,
@@ -381,6 +403,7 @@ async function main() {
       inboxStore,
       entityStore,
       getWorkspaceService: () => workspaceServiceRef.current,
+      scriptDatafeedManager,
     }))
   }
 
@@ -418,6 +441,8 @@ async function main() {
     bbEngine: getSDKExecutor(),
     marketSearch,
     equityClient,
+    datafeedRegistry,
+    scriptDatafeedManager,
     barService,
     reference,
     utaManager,

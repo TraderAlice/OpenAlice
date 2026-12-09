@@ -6,7 +6,9 @@ import { DEMO_AUTO_QUANT_WORKSPACE_ID, DEMO_AUTO_PREDICTION_WORKSPACE_ID, DEMO_C
 export const demoProjectUpdatesReady = typeof location !== 'undefined' && new URLSearchParams(location.search).get('updates') === 'ready'
 if (demoProjectUpdatesReady) Object.assign(demoChatWorkspace, { upgradeAvailable: { from: '0.1.0', to: '0.2.0' } })
 let preferences = {
+  schemaVersion: 2,
   autoCheckApp: true,
+  autoUpdateWorkspaces: true,
   autoUpdateAutoQuant: true,
   autoUpdateAutoPrediction: true,
 }

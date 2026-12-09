@@ -62,9 +62,14 @@ const harnessPreferenceUpdateSchema = z.object({
 })
 const updatePreferenceSchema = z.object({
   autoCheckApp: z.boolean(),
-  autoUpdateAutoQuant: z.boolean(),
-  autoUpdateAutoPrediction: z.boolean(),
-})
+  autoUpdateWorkspaces: z.boolean().optional(),
+  autoUpdateAutoQuant: z.boolean().optional(),
+  autoUpdateAutoPrediction: z.boolean().optional(),
+}).refine(
+  (value) => value.autoUpdateWorkspaces !== undefined
+    || (value.autoUpdateAutoQuant !== undefined && value.autoUpdateAutoPrediction !== undefined),
+  { message: 'autoUpdateWorkspaces (or legacy autoUpdateAutoQuant + autoUpdateAutoPrediction) is required' },
+)
 
 const agentRuntimesPreferenceUpdateSchema = z.object({
   quickAccessIds: z.array(z.string().trim().min(1).max(128)).max(AGENT_RUNTIME_QUICK_ACCESS_LIMIT),

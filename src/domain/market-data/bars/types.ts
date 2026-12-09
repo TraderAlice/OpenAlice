@@ -1,4 +1,5 @@
 import type { BarQuality } from './quality.js'
+import type { DatafeedRegistry } from '../datafeed/types.js'
 import type { BarFreshness } from './freshness.js'
 /**
  * Federated bar layer — types.
@@ -66,7 +67,7 @@ export interface OhlcvBar {
   [key: string]: unknown
 }
 
-export type BarSourceKind = 'vendor' | 'uta'
+export type BarSourceKind = 'vendor' | 'uta' | 'custom'
 export type BarCapability = 'free' | 'delayed' | 'subscription' | 'iex' | 'realtime'
 
 /** Data-source metadata — structurally a superset of `DataSourceMeta`. */
@@ -82,6 +83,8 @@ export interface BarMeta {
   barId?: string
   provider?: string
   barCapability?: BarCapability
+  /** True when the request resolved through a Project-level asset binding. */
+  bound?: boolean
   /** Requested interval. Sources may reject unsupported intervals. */
   interval?: string
   /** Local response ceiling; not a guarantee of upstream history completeness. */
@@ -173,4 +176,8 @@ export interface BarServiceDeps {
   utaManager: UtaBarGateway
   /** Configured default provider per asset class — the `provider` we report. */
   vendorProviders: Record<AssetClass, string>
+  /** Optional shared DatafeedRegistry. When omitted, createBarService builds one from deps. */
+  datafeedRegistry?: DatafeedRegistry
+  /** Optional asset-to-source binding resolver (checked before built-in vendor defaults). */
+  resolveBinding?: (assetClass: AssetClass, symbol: string) => { sourceId: string; nativeSymbol: string } | null
 }

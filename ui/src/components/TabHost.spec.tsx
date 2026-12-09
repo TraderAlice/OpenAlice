@@ -19,14 +19,17 @@ vi.mock('../tabs/registry', () => {
   }
 
   return {
-    getView: (kind: string) => ({
-      kind,
-      lifecycle: 'active-only',
-      Component: MockView,
-    }),
+    getView: (kind: string) => (
+      kind === 'removed-view'
+        ? undefined
+        : {
+          kind,
+          lifecycle: 'active-only',
+          Component: MockView,
+        }
+    ),
     getViewShell: (spec: { kind: string; params: { source?: string } }) => (
       spec.kind === 'chat-landing' ||
-      spec.kind === 'workspace-manager' ||
       ((spec.kind === 'workspace' || spec.kind === 'file-viewer') && spec.params.source === 'chat')
         ? 'chat'
         : null
@@ -132,5 +135,30 @@ describe('TabHost shared product shells', () => {
 
     view.unmount()
     expect(mocks.shellUnmounted).toHaveBeenCalledTimes(1)
+  })
+
+  it('prunes persisted tabs with an unknown ViewKind without crashing', async () => {
+    const staleTab = {
+      id: 'stale-tab',
+      spec: { kind: 'removed-view', params: {} },
+    } as unknown as Tab
+    useWorkspace.setState({
+      tabs: { [staleTab.id]: staleTab, [workspaceTab.id]: workspaceTab },
+      tree: {
+        kind: 'leaf',
+        group: { id: 'g1', tabIds: [staleTab.id, workspaceTab.id], activeTabId: staleTab.id },
+      },
+      focusedGroupId: 'g1',
+      selectedSidebar: 'chat',
+    })
+
+    render(<TabHost />)
+
+    await waitFor(() => {
+      const state = useWorkspace.getState()
+      expect(state.tabs[staleTab.id]).toBeUndefined()
+      expect(state.tree.kind === 'leaf' && state.tree.group.activeTabId).toBe(workspaceTab.id)
+    })
+    expect(screen.getByTestId('view-content').textContent).toBe('workspace')
   })
 })

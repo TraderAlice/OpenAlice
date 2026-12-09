@@ -23,6 +23,7 @@ import {
 import { SelectionIndicator } from './SelectionIndicator'
 import { Button } from '@/components/ui/button'
 import { ChatWorkspaceSection } from './workspace/ChatWorkspaceSection'
+import { useOptionalWorkspaces } from '../contexts/workspaces-context'
 import { useUpdateLifecycle } from '../hooks/useUpdateLifecycle'
 import { focusVersionOverviewAfterNavigation } from '../lib/updates/focusVersionOverview'
 
@@ -33,6 +34,7 @@ import { focusVersionOverviewAfterNavigation } from '../lib/updates/focusVersion
 function activitySectionFor(page: Page): ActivitySection {
   switch (page) {
     case 'chat':                 return 'chat'
+    case 'commander':            return 'commander'
     case 'auto-quant':           return 'auto-quant'
     case 'prediction':           return 'prediction'
     case 'inbox':                return 'inbox'
@@ -105,12 +107,19 @@ export function ActivityBar({
   const { t } = useTranslation()
   const { project } = useAliceProject()
   const officeNav = useBetaFeatures((s) => s.office)
+  const autoPredictionNav = useBetaFeatures((s) => s.autoPrediction)
+  const commanderNav = useBetaFeatures((s) => s.commander)
   const { layout } = useUiLayout()
   const navSections = useMemo(
-    () => joinNavLayout(NAV_SECTIONS, layout, { product: project?.product, office: officeNav })
+    () => joinNavLayout(NAV_SECTIONS, layout, {
+      product: project?.product,
+      office: officeNav,
+      autoPrediction: autoPredictionNav,
+      commander: commanderNav,
+    })
       .map(section => ({ ...section, items: section.items.filter(item => item.page !== 'auto-quant' && item.page !== 'prediction') }))
       .filter(section => section.items.length > 0),
-    [layout, officeNav, project?.product],
+    [layout, officeNav, autoPredictionNav, commanderNav, project?.product],
   )
   const selectedSidebar = useWorkspace((state) => state.selectedSidebar)
   const focusedKind = useWorkspace((state) => getFocusedTab(state)?.spec.kind)
@@ -119,6 +128,7 @@ export function ActivityBar({
   const unreadInbox = useUnreadInboxCount()
   const pendingPush = usePendingPushCount()
   const connectorWarnings = useConnectorWarningCount()
+  const commanderUnreadReports = useOptionalWorkspaces()?.commander?.unreadReports ?? 0
   const updateGuidance = useUpdateLifecycle({ optional: true })?.guidance
   const updateGuidanceCount = (updateGuidance?.availableCount ?? 0) + (updateGuidance?.needsAttentionCount ?? 0) + (updateGuidance?.setupCount ?? 0)
   const collapsedSections = useActivityBarCollapse((s) => s.collapsedSections)
@@ -130,7 +140,7 @@ export function ActivityBar({
   const denseRail = desktopStatic && shortRailHeight
   const mobileDrawerRef = useRef<HTMLDivElement>(null)
   const harnesses = (['chat', 'auto-quant', 'prediction'] as const)
-    .filter(mode => mode === 'chat' || !layout.hidden.includes(mode))
+    .filter(mode => mode === 'chat' || ((mode !== 'prediction' || autoPredictionNav) && !layout.hidden.includes(mode)))
   const railContent = (
     <>
         <div className={`oa-activity-brand ${denseRail ? 'h-10 md:h-8' : 'h-10'} flex shrink-0 items-center ${compactRail ? 'justify-center px-0' : narrowRail ? 'gap-1.5 px-2.5' : 'gap-2.5 px-3.5'}`}>
@@ -194,10 +204,20 @@ export function ActivityBar({
                   <div className={`flex flex-col ${denseRail ? 'gap-1 md:gap-px' : 'gap-px'}`} id={`activity-section-${section.id}`}>
                     {section.items.map((item) => {
                       const sec = activitySectionFor(item.page)
-                      const isActive = item.page === 'chat' ? focusedKind === 'quick-start' : selectedSidebar === sec
+                      const isActive = item.page === 'chat'
+                        ? focusedKind === 'quick-start'
+                        : item.page === 'commander'
+                          ? focusedKind === 'commander' || selectedSidebar === 'commander'
+                          : selectedSidebar === sec
                       const Icon = item.icon
                       let badge: { count: number; label: string; tone: string } | null = null
-                      if (item.page === 'inbox' && unreadInbox > 0) {
+                      if (item.page === 'commander' && commanderUnreadReports > 0) {
+                        badge = {
+                          count: commanderUnreadReports,
+                          label: t('commander.pendingReports', { count: commanderUnreadReports }),
+                          tone: 'bg-primary text-primary-foreground',
+                        }
+                      } else if (item.page === 'inbox' && unreadInbox > 0) {
                         badge = {
                           count: unreadInbox,
                           label: t('nav.unread', { count: unreadInbox }),

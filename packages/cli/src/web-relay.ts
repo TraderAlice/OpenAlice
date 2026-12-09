@@ -237,7 +237,13 @@ export class WebRelay {
 
   private announce(): void {
     const message = `data: ${JSON.stringify(this.status)}\n\n`
-    for (const response of this.subscribers) response.write(message)
+    for (const response of this.subscribers) {
+      if (response.destroyed || response.writableEnded) {
+        this.subscribers.delete(response)
+        continue
+      }
+      response.write(message)
+    }
     for (const listener of this.listeners) listener()
   }
 
@@ -486,10 +492,14 @@ export class WebRelay {
         return json(res, 200, await this.applyMachine(input.id))
       }
       if (url.pathname === '/relay/v1/events' && req.method === 'GET') {
+        const cleanup = () => this.subscribers.delete(res)
+        req.on('close', cleanup)
+        req.on('error', cleanup)
+        res.on('close', cleanup)
+        res.on('error', cleanup)
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' })
         res.write(`data: ${JSON.stringify(this.status)}\n\n`)
         this.subscribers.add(res)
-        req.on('close', () => this.subscribers.delete(res))
         return
       }
       if (url.pathname === '/relay/v1/projects/control' && req.method === 'POST') {
@@ -528,7 +538,12 @@ export class WebRelay {
     const generation = this.generation
     const endpoint = new URL(target.endpoint)
     const headers = upstreamHeaders(req, endpoint, target, surface)
+    const recover = () => {
+      if (this.target === target && this.generation === generation) void this.recoverTarget(target)
+    }
     const upstream = httpRequest({ hostname: LOOPBACK, port: endpoint.port, method: req.method, path: req.url, headers }, (response) => {
+      response.on('error', (error) => { recover(); res.destroy(error) })
+      if (res.destroyed) { response.destroy(); return }
       if (this.generation !== generation) { response.destroy(); return json(res, 409, { error: 'Relay target changed during request.' }) }
       const responseHeaders = { ...response.headers }
       delete responseHeaders['set-cookie']
@@ -543,14 +558,44 @@ export class WebRelay {
     if (req.url?.startsWith('/api/auth/status')) {
       upstream.setTimeout(4_000, () => upstream.destroy(new Error('Backend heartbeat timed out')))
     }
+    req.on('error', () => upstream.destroy())
+    res.on('error', () => upstream.destroy())
     upstream.on('error', (error) => {
-      if (this.target === target && this.generation === generation) void this.recoverTarget(target)
+      recover()
       if (!res.headersSent) json(res, 502, { error: error.message }); else res.destroy(error)
     })
     req.pipe(upstream)
   }
 
+  private pipeUpgrade(
+    socket: Duplex,
+    peer: Duplex,
+    statusCode: number | undefined,
+    responseHeaders: Record<string, string | string[] | undefined>,
+    head: Buffer,
+    peerHead: Buffer,
+    onPeerError?: () => void,
+  ): void {
+    socket.on('error', () => { this.sockets.delete(socket); peer.destroy() })
+    peer.on('error', () => { onPeerError?.(); socket.destroy() })
+    if (socket.destroyed || peer.destroyed) {
+      this.sockets.delete(socket)
+      socket.destroy()
+      peer.destroy()
+      return
+    }
+    const lines = [`HTTP/1.1 ${statusCode ?? 101} Switching Protocols`, ...Object.entries(responseHeaders).map(([key, value]) => `${key}: ${value}`), '', '']
+    if (socket.writable) socket.write(lines.join('\r\n'))
+    if (peerHead.length && socket.writable) socket.write(peerHead)
+    if (head.length && peer.writable) peer.write(head)
+    this.sockets.add(socket)
+    socket.on('close', () => { this.sockets.delete(socket); peer.destroy() })
+    peer.on('close', () => socket.destroy())
+    socket.pipe(peer).pipe(socket)
+  }
+
   private upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+    socket.on('error', () => { this.sockets.delete(socket); socket.destroy() })
     const surfaceOrigin = this.surfaceOrigin(req)
     if (!this.validRequest(req, false, surfaceOrigin ?? this.origin)) { socket.destroy(); return }
     if (!surfaceOrigin && !req.url?.startsWith('/api/')) {
@@ -560,21 +605,19 @@ export class WebRelay {
     }
     const target = this.target
     if (!target) { socket.destroy(); return }
+    const generation = this.generation
+    const recover = () => {
+      if (this.target === target && this.generation === generation) void this.recoverTarget(target)
+    }
     const endpoint = new URL(target.endpoint)
     const headers = upstreamHeaders(req, endpoint, target, !!surfaceOrigin)
     headers['connection'] = 'Upgrade'
     const upstream = httpRequest({ hostname: LOOPBACK, port: endpoint.port, method: 'GET', path: req.url, headers })
+    socket.on('close', () => upstream.destroy())
     upstream.on('upgrade', (response, peer, peerHead) => {
-      const lines = [`HTTP/1.1 ${response.statusCode ?? 101} Switching Protocols`, ...Object.entries(response.headers).map(([key, value]) => `${key}: ${value}`), '', '']
-      socket.write(lines.join('\r\n'))
-      if (peerHead.length) socket.write(peerHead)
-      if (head.length) peer.write(head)
-      this.sockets.add(socket)
-      socket.on('close', () => { this.sockets.delete(socket); peer.destroy() })
-      peer.on('close', () => socket.destroy())
-      socket.pipe(peer).pipe(socket)
+      this.pipeUpgrade(socket, peer, response.statusCode, response.headers, head, peerHead, recover)
     })
-    upstream.on('error', () => socket.destroy())
+    upstream.on('error', () => { recover(); socket.destroy() })
     upstream.end()
   }
 
@@ -585,11 +628,15 @@ export class WebRelay {
     delete headers['authorization']
     if (headers['origin']) headers['origin'] = endpoint.origin
     const upstream = httpRequest({ hostname: endpoint.hostname, port: endpoint.port, method: req.method, path: req.url, headers }, (response) => {
+      response.on('error', (error) => res.destroy(error))
+      if (res.destroyed) { response.destroy(); return }
       const responseHeaders = { ...response.headers }
       delete responseHeaders['set-cookie']
       res.writeHead(response.statusCode ?? 502, responseHeaders)
       response.pipe(res)
     })
+    req.on('error', () => upstream.destroy())
+    res.on('error', () => upstream.destroy())
     upstream.on('error', (error) => { if (!res.headersSent) json(res, 502, { error: error.message }); else res.destroy(error) })
     req.pipe(upstream)
   }
@@ -600,15 +647,9 @@ export class WebRelay {
     delete headers['cookie']
     delete headers['authorization']
     const upstream = httpRequest({ hostname: endpoint.hostname, port: endpoint.port, method: 'GET', path: req.url, headers })
+    socket.on('close', () => upstream.destroy())
     upstream.on('upgrade', (response, peer, peerHead) => {
-      const lines = [`HTTP/1.1 ${response.statusCode ?? 101} Switching Protocols`, ...Object.entries(response.headers).map(([key, value]) => `${key}: ${value}`), '', '']
-      socket.write(lines.join('\r\n'))
-      if (peerHead.length) socket.write(peerHead)
-      if (head.length) peer.write(head)
-      this.sockets.add(socket)
-      socket.on('close', () => { this.sockets.delete(socket); peer.destroy() })
-      peer.on('close', () => socket.destroy())
-      socket.pipe(peer).pipe(socket)
+      this.pipeUpgrade(socket, peer, response.statusCode, response.headers, head, peerHead)
     })
     upstream.on('error', () => socket.destroy())
     upstream.end()
@@ -624,7 +665,11 @@ export class WebRelay {
       const file = await stat(path)
       if (!file.isFile()) throw new Error('Not a file')
       res.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'application/octet-stream', 'content-length': file.size, 'cache-control': 'no-store' })
-      createReadStream(path).pipe(res)
+      const stream = createReadStream(path)
+      stream.on('error', () => res.destroy())
+      res.on('error', () => stream.destroy())
+      res.on('close', () => stream.destroy())
+      stream.pipe(res)
     } catch { json(res, 404, { error: 'UI bundle unavailable; build ui/dist first.' }) }
   }
 }
@@ -666,7 +711,7 @@ function upstreamHeaders(req: IncomingMessage, endpoint: URL, target: ActiveTarg
 }
 
 function json(res: ServerResponse, status: number, body: unknown): void {
-  if (res.headersSent) return
+  if (res.headersSent || res.destroyed || res.writableEnded) return
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
   res.end(JSON.stringify(body))
 }

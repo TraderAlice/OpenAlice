@@ -12,13 +12,15 @@ import { WorkspacePlanStore } from '../lib/updates/workspacePlans'
 import { selectWorkspaceUpdateGuidance, type UpdateGuidance } from '../lib/updates/guidance'
 
 export interface UpdatePreferences {
+  schemaVersion?: number
   autoCheckApp: boolean
+  autoUpdateWorkspaces?: boolean
   autoUpdateAutoQuant: boolean
   autoUpdateAutoPrediction: boolean
 }
 export interface WorkspaceUpdateState {
   workspaceId: string
-  template: 'chat' | 'auto-quant-v2' | 'auto-prediction'
+  template: string
   phase: 'checking' | 'available' | 'applying' | 'current' | 'updated' | 'blocked' | 'failed'
   checkedAt: string | null
   fromVersion?: string

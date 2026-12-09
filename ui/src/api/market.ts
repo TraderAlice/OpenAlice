@@ -140,7 +140,7 @@ export const marketApi = {
 
 // ==================== Federated bars (multi-source K-lines) ====================
 
-export type BarSource = 'vendor' | 'uta'
+export type BarSource = 'vendor' | 'uta' | 'custom'
 export type BarCapability = 'realtime' | 'iex' | 'delayed' | 'subscription' | 'free'
 
 /** A selectable K-line source for a symbol — the provider is always explicit
@@ -193,12 +193,26 @@ export interface BarMeta {
   barId: string
   provider: string
   barCapability?: BarCapability
+  bound?: boolean
+}
+
+export interface ScriptBarDiagnostic {
+  sourceId?: string
+  workspaceId?: string
+  entry: string
+  method: string
+  command: string[]
+  exitCode: number | null
+  timedOut: boolean
+  durationMs: number
+  stderr: string
 }
 
 export interface BarsResponse {
   results: HistoricalBar[] | null
   meta: BarMeta | null
   error?: string
+  diagnostic?: ScriptBarDiagnostic
 }
 
 export const barsApi = {

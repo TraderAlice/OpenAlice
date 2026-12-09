@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Building2,
+  Compass,
   Inbox,
   LineChart,
   ListChecks,
@@ -24,6 +25,7 @@ import {
 
 type NavItemKey =
   | 'nav.quickStart'
+  | 'nav.item.commander'
   | 'nav.item.inbox' | 'nav.item.tracked' | 'nav.item.chat' | 'nav.item.autoQuant' | 'nav.item.autoPrediction' | 'nav.item.workspaces'
   | 'nav.item.market' | 'nav.item.office' | 'nav.item.issue'
   | 'nav.item.trading' | 'nav.item.connectors' | 'nav.item.automation'
@@ -64,10 +66,15 @@ export interface EditorNavGroup {
 
 export function filterNavSections(
   sections: readonly NavSection[],
-  flags: { office: boolean },
+  flags: { office: boolean; autoPrediction?: boolean; commander?: boolean },
 ): NavSection[] {
   return sections.flatMap((section) => {
-    const items = section.items.filter((item) => item.page !== 'office' || flags.office)
+    const items = section.items.filter((item) => {
+      if (item.page === 'office' && !flags.office) return false
+      if (item.page === 'prediction' && !flags.autoPrediction) return false
+      if (item.page === 'commander' && !flags.commander) return false
+      return true
+    })
     return items.length === 0 ? [] : [{ ...section, items }]
   })
 }
@@ -80,6 +87,7 @@ export const NAV_SECTIONS: NavSection[] = [
     sectionLabel: '',
     items: [
       { page: 'chat',       labelKey: 'nav.quickStart',      icon: SquarePen, defaultTab: { kind: 'quick-start', params: {} } },
+      { page: 'commander',  labelKey: 'nav.item.commander',  icon: Compass, defaultTab: { kind: 'commander', params: {} } },
       { page: 'inbox',      labelKey: 'nav.item.inbox',      icon: Inbox, defaultTab: { kind: 'inbox', params: {} } },
       { page: 'issue',      labelKey: 'nav.item.issue',      icon: ListChecks, defaultTab: { kind: 'issue', params: {} } },
       { page: 'auto-quant', labelKey: 'nav.item.autoQuant',  icon: Microscope, defaultTab: { kind: 'auto-quant-landing', params: {} } },
@@ -127,12 +135,12 @@ function pageAllowedForProduct(page: Page, product?: string | null): boolean {
 
 /**
  * Join the code catalog with a home-scoped overlay, then apply product and
- * Office-beta gates. Hidden items stay out of the rail.
+ * beta gates. Hidden items stay out of the rail.
  */
 export function joinNavLayout(
   catalog: readonly NavSection[],
   layout: UiLayout,
-  flags: { product?: string | null; office: boolean },
+  flags: { product?: string | null; office: boolean; autoPrediction?: boolean; commander?: boolean },
 ): NavSection[] {
   const catalogIndex = catalogByPage(catalog)
   const normalized = normalizeUiLayout(layout)
@@ -143,6 +151,8 @@ export function joinNavLayout(
       if (hidden.has(page)) return []
       if (!pageAllowedForProduct(page, flags.product)) return []
       if (page === 'office' && !flags.office) return []
+      if (page === 'prediction' && !flags.autoPrediction) return []
+      if (page === 'commander' && !flags.commander) return []
       const leaf = catalogIndex.get(page)
       return leaf ? [leaf] : []
     })

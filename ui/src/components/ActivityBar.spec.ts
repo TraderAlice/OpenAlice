@@ -11,6 +11,7 @@ describe('ActivityBar navigation hierarchy', () => {
 
     expect(primary?.items.map((item) => item.page)).toEqual([
       'chat',
+      'commander',
       'inbox',
       'issue',
       'auto-quant',
@@ -28,6 +29,7 @@ describe('ActivityBar navigation hierarchy', () => {
     const pages = navSectionsForProduct('nano').flatMap((section) => section.items.map((item) => item.page))
     expect(pages).toEqual([
       'chat',
+      'commander',
       'inbox',
       'issue',
       'auto-quant',
@@ -76,15 +78,19 @@ describe('ActivityBar navigation hierarchy', () => {
     expect(nano.flatMap((section) => section.items.map((item) => item.page))).not.toContain('market')
   })
 
-  it('hides Office unless the beta flag is on', () => {
-    const hidden = filterNavSections(NAV_SECTIONS, { office: false })
-    const shown = filterNavSections(NAV_SECTIONS, { office: true })
+  it('hides Office, Auto Prediction, and Commander unless their beta flags are on', () => {
+    const hidden = filterNavSections(NAV_SECTIONS, { office: false, autoPrediction: false, commander: false })
+    const shown = filterNavSections(NAV_SECTIONS, { office: true, autoPrediction: true, commander: true })
     const hiddenPrimary = hidden.find((section) => section.id === 'primary')
     const shownPrimary = shown.find((section) => section.id === 'primary')
 
     expect(hiddenPrimary?.items.map((item) => item.page)).not.toContain('office')
+    expect(hiddenPrimary?.items.map((item) => item.page)).not.toContain('prediction')
+    expect(hiddenPrimary?.items.map((item) => item.page)).not.toContain('commander')
     expect(hiddenPrimary?.items.length).toBeGreaterThan(0)
     expect(shownPrimary?.items.map((item) => item.page)).toContain('office')
+    expect(shownPrimary?.items.map((item) => item.page)).toContain('prediction')
+    expect(shownPrimary?.items.map((item) => item.page)).toContain('commander')
     expect(shownPrimary?.items[0]?.page).toBe('chat')
   })
 
@@ -97,9 +103,13 @@ describe('ActivityBar navigation hierarchy', () => {
       ],
       hidden: ['portfolio'],
     }
-    const rail = joinNavLayout(NAV_SECTIONS, layout, { office: false })
+    const rail = joinNavLayout(NAV_SECTIONS, layout, { office: false, autoPrediction: false })
     expect(rail.map(group => group.id)).toEqual(['primary'])
-    expect(rail[0].items.map(item => item.page).slice(-2)).toEqual(['market', 'prediction'])
+    expect(rail[0].items.map(item => item.page)).not.toContain('prediction')
+    expect(rail[0].items.map(item => item.page)).not.toContain('office')
+
+    const railWithPrediction = joinNavLayout(NAV_SECTIONS, layout, { office: false, autoPrediction: true })
+    expect(railWithPrediction[0].items.map(item => item.page).slice(-2)).toEqual(['market', 'prediction'])
     const editor = editorGroupsFromLayout(NAV_SECTIONS, layout)
     expect(editor.some(group => group.id === 'beta')).toBe(false)
     expect(editor[0].items.find(item => item.page === 'portfolio')?.hidden).toBe(true)
