@@ -161,15 +161,26 @@ beforeEach(async () => {
 afterEach(cleanup)
 
 describe('MarketDatafeedsPage', () => {
-  it('renders Official Scripts, Custom Workspace Scrapers, and Broker UTA sections with health and bound assets', async () => {
+  it('renders unified Script Datafeeds (Built-in, Modified, Workspace-only) and Broker UTA sections with filters and bound assets', async () => {
     render(<MarketDatafeedsPage />)
 
     expect(await screen.findByText('Yahoo Finance')).toBeTruthy()
     expect(screen.getByText('Eastmoney Custom')).toBeTruthy()
     expect(screen.getByText('Alpaca Paper')).toBeTruthy()
     expect(screen.getByText('145ms')).toBeTruthy()
-    expect(screen.getByText(/Overridden · CN Desk/)).toBeTruthy()
+    expect(screen.getByText(/Modified · CN Desk/)).toBeTruthy()
+    expect(screen.getByText(/Workspace · CN Desk/)).toBeTruthy()
     expect(screen.getByText(/getBars failed: HTTP 403/)).toBeTruthy()
+
+    // Filter to Workspace scripts (shows both overridden built-in and workspace-only, hides stock built-in)
+    fireEvent.click(screen.getByRole('button', { name: /Workspace \(2\)/ }))
+    expect(screen.queryByText('Yahoo Finance')).toBeNull()
+    expect(screen.getByText('Eastmoney (东方财富)')).toBeTruthy()
+    expect(screen.getByText('Eastmoney Custom')).toBeTruthy()
+
+    // Back to All
+    fireEvent.click(screen.getByRole('button', { name: /All \(3\)/ }))
+    expect(screen.getByText('Yahoo Finance')).toBeTruthy()
 
     // Clicking a bound asset chip navigates straight to market-detail with barId source
     fireEvent.click(screen.getByRole('button', { name: /^600519\.SH/ }))
@@ -183,7 +194,7 @@ describe('MarketDatafeedsPage', () => {
     })
   })
 
-  it('supports toggling, verifying, forking, and restoring official scripts', async () => {
+  it('supports toggling, forking, and resetting built-in scripts to stock', async () => {
     render(<MarketDatafeedsPage />)
     await screen.findByText('Yahoo Finance')
 
@@ -194,8 +205,8 @@ describe('MarketDatafeedsPage', () => {
       expect(mocks.toggleSource).toHaveBeenCalledWith('yfinance', false)
     })
 
-    // Restore overridden Eastmoney
-    fireEvent.click(screen.getByRole('button', { name: 'Restore official' }))
+    // Reset modified Eastmoney back to built-in baseline
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to built-in' }))
     await waitFor(() => {
       expect(mocks.restoreBuiltin).toHaveBeenCalledWith('eastmoney')
     })
