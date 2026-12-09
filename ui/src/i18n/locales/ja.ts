@@ -1132,6 +1132,7 @@ export const ja: Resources = {
       clientCheck: 'このアプリの更新を自動確認', clientCheckDescription: 'この端末に保存されます。プロジェクトを切り替えても変更されません。',
       autoQuant: 'Auto Quant を自動更新', autoQuantDescription: '上流の最新安定版に追従し、マージが妨げられた場合は確認を待ちます。',
       autoPrediction: 'Auto Prediction を自動更新', autoPredictionDescription: '上流の最新安定版に追従し、マージが妨げられた場合は確認を待ちます。',
+      autoUpdateWorkspaces: 'Workspace を自動更新', autoUpdateWorkspacesDescription: 'アクティブなすべての Workspace で内蔵 Skills・管理テンプレート・Harness リポジトリを自動同期します。実行中や競合時はローカル変更を守って静かに延期します。',
       client: 'このアプリ', backend: '接続中のバックエンド', available: 'v{{version}} を利用可能', currentOrManaged: '最新または外部管理',
       blocked: '確認が必要', failed: '確認に失敗', review: '{{name}} の更新を確認',
       unsupported: 'このバックエンドは Workspace の更新管理にまだ対応していません。上にはバージョンが表示されます。バックエンドを更新すると Workspace の自動更新を利用できます。',

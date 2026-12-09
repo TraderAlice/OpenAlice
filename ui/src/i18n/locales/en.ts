@@ -1150,6 +1150,7 @@ export const en = {
       clientCheck: 'Check this app for updates automatically', clientCheckDescription: 'Saved on this device. Switching projects does not change this preference.',
       autoQuant: 'Auto-update Auto Quant', autoQuantDescription: 'Follow its newest stable upstream release. A blocked merge waits for review.',
       autoPrediction: 'Auto-update Auto Prediction', autoPredictionDescription: 'Follow its newest stable upstream release. A blocked merge waits for review.',
+      autoUpdateWorkspaces: 'Auto-update Workspaces', autoUpdateWorkspacesDescription: 'Automatically keep built-in Skills, managed templates, and Harness repositories up to date across every active Workspace. Active sessions or conflicts pause cleanly without overwriting your edits.',
       client: 'This app', backend: 'Connected backend', available: 'v{{version}} available', currentOrManaged: 'Current or managed externally',
       blocked: 'Needs review', failed: 'Check failed', review: 'Review {{name}} update',
       unsupported: 'This backend does not provide Workspace update controls yet. Its version is still available above; update the backend to enable automatic Workspace updates.',

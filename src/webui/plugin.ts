@@ -303,6 +303,12 @@ export class WebPlugin implements Plugin {
     this.workspaceUpdates = new WorkspaceUpdateService(this.workspaceService)
     const defaultWorkspaceService = this.workspaceService
     const workspaceUpdates = this.workspaceUpdates
+    // Kick off Workspace auto-updates immediately on backend boot (non-blocking)
+    // so existing Workspaces receive Skills/template/Harness updates without waiting
+    // for a browser to hit `/api/updates/activate`.
+    setImmediate(() => {
+      if (this.workspaceUpdates === workspaceUpdates) workspaceUpdates.start()
+    })
     let updatesActivated = false
     app.route('/api/updates', createUpdateRoutes(workspaceUpdates, () => {
       if (updatesActivated) return
@@ -314,7 +320,10 @@ export class WebPlugin implements Plugin {
         },
       }).catch((error: unknown) => console.warn('[workspace setup] Could not prepare default Workspaces:', error))
         .finally(() => {
-          if (this.workspaceUpdates === workspaceUpdates) workspaceUpdates.start()
+          if (this.workspaceUpdates === workspaceUpdates) {
+            workspaceUpdates.start()
+            void workspaceUpdates.refreshAndApplyPolicy({ background: true }).catch(() => undefined)
+          }
         })
     }))
     this.workspacesIpc = attachWorkspacesIpc(this.workspaceService)

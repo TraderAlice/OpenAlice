@@ -22,9 +22,18 @@ interface WorkspaceObservation {
 }
 
 interface WorkspacePolicy {
+  autoUpdateWorkspaces?: boolean
   autoUpdateAutoQuant: boolean
   autoUpdateAutoPrediction: boolean
 }
+
+const TRANSIENT_DEFER_REASONS = new Set([
+  'active_runtime',
+  'active_sessions',
+  'staged_changes',
+  'working_tree_changes',
+  'busy',
+])
 
 /** Project observations and inventory are two views of the same target. A
  * blocked automatic merge is visible on its row, but does not ask the user to
@@ -50,16 +59,22 @@ export function selectWorkspaceUpdateGuidance(
     }
     if (state?.phase === 'blocked') {
       const blockers = state.reason?.split(/\s*,\s*/).filter(Boolean) ?? []
-      if (blockers.length === 0 || blockers.some(blocker => blocker !== 'active_runtime')) needsAttention.push(workspace.id)
+      if (blockers.length === 0 || blockers.some(blocker => !TRANSIENT_DEFER_REASONS.has(blocker))) {
+        needsAttention.push(workspace.id)
+      }
       continue
     }
     if (state?.phase === 'checking' || state?.phase === 'applying' || state?.phase === 'current') continue
     if (state?.phase === 'updated' && state.toVersion === candidate) continue
     if (!candidate) continue
-    if ((workspace.template === 'auto-quant-v2' || workspace.template === 'auto-prediction') && !policy) continue
-    const autoUpdate = workspace.template === 'auto-quant-v2'
-      ? policy?.autoUpdateAutoQuant
-      : workspace.template === 'auto-prediction' ? policy?.autoUpdateAutoPrediction : false
+    if (!policy) continue
+    const autoUpdate = policy.autoUpdateWorkspaces !== undefined
+      ? policy.autoUpdateWorkspaces
+      : workspace.template === 'auto-quant-v2'
+        ? policy.autoUpdateAutoQuant
+        : workspace.template === 'auto-prediction'
+          ? policy.autoUpdateAutoPrediction
+          : false
     if (!autoUpdate) available.push(workspace.id)
   }
   return { workspaceIds: available, needsAttentionWorkspaceIds: needsAttention }
