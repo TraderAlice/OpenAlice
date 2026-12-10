@@ -5,7 +5,7 @@
  * starts a new one, drives turns with `turn/start`, and answers command,
  * file-change, permission, and user-input requests from the browser.
  */
-import { isCodexNativeUnavailableModel } from '../adapters/codex.js'
+import { isCodexNativeUnavailableModel, resolveCodexLaunchPolicy, toCodexWebApprovalPolicy } from '../adapters/codex.js'
 import { JsonRpcPeer } from './json-rpc.js'
 import {
   isJsonObject,
@@ -73,10 +73,17 @@ export class CodexAppServerTransport implements WebSessionTransport {
       })
       model = undefined
     }
+    // Approval policy / sandbox come from the user's own Codex
+    // configuration (workspace `.codex/config.toml`, then
+    // `~/.codex/config.toml`), defaulting to `never` /
+    // `danger-full-access` when unset — see `resolveCodexLaunchPolicy`.
+    // `on-request` is safe here: this transport already forwards Codex
+    // approval requests to the browser as permission requests.
+    const policy = resolveCodexLaunchPolicy(this.ctx.input.cwd, 'web')
     const options = {
       cwd: this.ctx.input.cwd,
-      approvalPolicy: 'never',
-      sandbox: 'danger-full-access',
+      approvalPolicy: toCodexWebApprovalPolicy(policy.approval),
+      sandbox: policy.sandbox,
       ...(model ? { model } : {}),
     }
     const result = this.threadId
