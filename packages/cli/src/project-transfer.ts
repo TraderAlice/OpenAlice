@@ -502,7 +502,7 @@ function exclusionReason(path: string): ProjectTransferExclusion['reason'] | nul
   if (matchesFileFamily(path, 'sealing.key')) return 'machine-local'
   if (matchesFileFamily(path, 'provider-keys.json')) return 'credential-plane'
   if (parts[0] === 'workspaces' && parts[1] === 'state') {
-    if (['sessions', 'resume-identities.json', 'headless-tasks.json', 'headless-logs',
+    if (['sessions', 'resume-identities.json', 'headless-tasks.json', 'headless-tasks.journal.jsonl', 'headless-logs',
       'agent-conversations.jsonl', 'agent-runtime.jsonl', 'scrollback',
       'workspace-manager-sessions'].includes(parts[2] ?? '')) return 'session-plane'
     if (
