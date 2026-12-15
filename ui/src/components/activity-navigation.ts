@@ -80,20 +80,21 @@ export function filterNavSections(
 }
 
 export const NAV_SECTIONS: NavSection[] = [
-  // Ask Alice is the product front door. Workspaces is deliberately absent:
-  // it is the engineering container/debug surface beneath conversations.
+  // Market is the trading workspace front door, with Quick Start right below
+  // for ad-hoc AI tasks. Workspaces is deliberately absent: it is the
+  // engineering container/debug surface beneath conversations.
   {
     id: 'primary',
     sectionLabel: '',
     items: [
+      // News is a Market navigator leaf, not a rail item.
+      { page: 'market',     labelKey: 'nav.item.market',     icon: BarChart3, defaultTab: { kind: 'market-list', params: {} } },
       { page: 'chat',       labelKey: 'nav.quickStart',      icon: SquarePen, defaultTab: { kind: 'quick-start', params: {} } },
       { page: 'commander',  labelKey: 'nav.item.commander',  icon: Compass, defaultTab: { kind: 'commander', params: {} } },
       { page: 'inbox',      labelKey: 'nav.item.inbox',      icon: Inbox, defaultTab: { kind: 'inbox', params: {} } },
       { page: 'issue',      labelKey: 'nav.item.issue',      icon: ListChecks, defaultTab: { kind: 'issue', params: {} } },
       { page: 'auto-quant', labelKey: 'nav.item.autoQuant',  icon: Microscope, defaultTab: { kind: 'auto-quant-landing', params: {} } },
       { page: 'tracked',    labelKey: 'nav.item.tracked',    icon: Telescope, defaultTab: { kind: 'tracked', params: {} } },
-      // News is a Market navigator leaf, not a rail item.
-      { page: 'market',     labelKey: 'nav.item.market',     icon: BarChart3, defaultTab: { kind: 'market-list', params: {} } },
       { page: 'prediction', labelKey: 'nav.item.autoPrediction', icon: Binary, defaultTab: { kind: 'auto-prediction-landing', params: {} } },
       { page: 'office',     labelKey: 'nav.item.office',     icon: Building2, defaultTab: { kind: 'office', params: {} } },
       // Trading as Git and broker accounts are Trading navigator leaves, not rail items.

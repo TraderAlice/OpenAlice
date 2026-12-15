@@ -10,13 +10,13 @@ describe('ActivityBar navigation hierarchy', () => {
     const system = NAV_SECTIONS.find((section) => section.sectionLabel === 'System')
 
     expect(primary?.items.map((item) => item.page)).toEqual([
+      'market',
       'chat',
       'commander',
       'inbox',
       'issue',
       'auto-quant',
       'tracked',
-      'market',
       'prediction',
       'office',
       'portfolio',
@@ -91,7 +91,8 @@ describe('ActivityBar navigation hierarchy', () => {
     expect(shownPrimary?.items.map((item) => item.page)).toContain('office')
     expect(shownPrimary?.items.map((item) => item.page)).toContain('prediction')
     expect(shownPrimary?.items.map((item) => item.page)).toContain('commander')
-    expect(shownPrimary?.items[0]?.page).toBe('chat')
+    expect(shownPrimary?.items[0]?.page).toBe('market')
+    expect(shownPrimary?.items[1]?.page).toBe('chat')
   })
 
   it('flattens saved Beta entries consistently in the rail and editor', () => {

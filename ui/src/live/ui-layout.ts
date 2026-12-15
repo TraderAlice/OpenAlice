@@ -45,7 +45,7 @@ export function defaultUiLayout(): UiLayout {
   return {
     version: 1,
     groups: [
-      { id: 'primary', items: ['chat', 'commander', 'inbox', 'issue', 'auto-quant', 'tracked', 'market', 'prediction', 'office', 'portfolio', 'connectors'] },
+      { id: 'primary', items: ['market', 'chat', 'commander', 'inbox', 'issue', 'auto-quant', 'tracked', 'prediction', 'office', 'portfolio', 'connectors'] },
       { id: 'system', items: ['workspaces', 'automation'] },
     ],
     hidden: [],

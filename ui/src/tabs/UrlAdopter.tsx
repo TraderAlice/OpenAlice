@@ -30,7 +30,7 @@ export function UrlAdopter() {
       <Routes>
         {/* Adopt the launch surface directly so a previously focused tab cannot
             race a redirect and replace the default entry during startup. */}
-        <Route path="/" element={<AdoptStatic spec={{ kind: 'quick-start', params: {} }} />} />
+        <Route path="/" element={<AdoptTraderStatic spec={{ kind: 'market-list', params: {} }} fallback="/quick-start" />} />
         <Route path="/quick-start" element={<AdoptStatic spec={{ kind: 'quick-start', params: {} }} />} />
         <Route path="/commander" element={<AdoptStatic spec={{ kind: 'commander', params: {} }} />} />
         <Route path="/design/:project" element={<AdoptDesignProject />} />
@@ -189,9 +189,9 @@ function TraderOnly({
   return children
 }
 
-function AdoptTraderStatic({ spec }: { spec: ViewSpec }) {
+function AdoptTraderStatic({ spec, fallback = '/chat' }: { spec: ViewSpec; fallback?: string }) {
   return (
-    <TraderOnly fallback="/chat">
+    <TraderOnly fallback={fallback}>
       <AdoptStatic spec={spec} />
     </TraderOnly>
   )
