@@ -48,8 +48,14 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
-it.each(['/', '/quick-start'])('adopts %s as the independent Quick Start entry', async path => {
-  render(<MemoryRouter initialEntries={[path]}><UrlAdopter /></MemoryRouter>)
+it('adopts / as the Market default entry on trader projects', async () => {
+  render(<MemoryRouter initialEntries={['/']}><UrlAdopter /></MemoryRouter>)
+  await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'market-list', params: {} }))
+  expect(mocks.setSidebar).toHaveBeenCalledWith('market')
+})
+
+it('adopts /quick-start as the independent Quick Start entry', async () => {
+  render(<MemoryRouter initialEntries={['/quick-start']}><UrlAdopter /></MemoryRouter>)
   await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'quick-start', params: {} }))
   expect(mocks.setSidebar).toHaveBeenCalledWith('quick-start')
 })
