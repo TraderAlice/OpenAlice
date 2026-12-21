@@ -84,14 +84,6 @@ export const newsCollectorSchema = z.object({
       enabled: false,
     },
     {
-      name: 'Yahoo Finance',
-      url: 'https://finance.yahoo.com/news/rssindex',
-      source: 'yahoo-finance',
-      categories: ['markets', 'us'],
-      description: 'Retail-oriented US stock movers and earnings.',
-      enabled: false,
-    },
-    {
       name: 'Seeking Alpha',
       url: 'https://seekingalpha.com/feed.xml',
       source: 'seekingalpha',

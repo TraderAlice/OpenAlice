@@ -15,6 +15,7 @@ import { OfficePage } from '../pages/OfficePage'
 import { NewsPage } from '../pages/NewsPage'
 import { MarketPage } from '../pages/MarketPage'
 import { MarketDatafeedsPage } from '../pages/MarketDatafeedsPage'
+import { MarketNewsfeedsPage } from '../pages/MarketNewsfeedsPage'
 import { MarketRotationPage } from '../pages/MarketRotationPage'
 import { MarketBoardPage } from '../pages/MarketBoardPage'
 import { MARKET_BOARD_TITLES } from '../pages/market-board-titles'
@@ -245,6 +246,14 @@ const marketDatafeedsModule: ViewModule<'market-datafeeds'> = {
   Component: () => <MarketDatafeedsPage />,
 }
 
+const marketNewsfeedsModule: ViewModule<'market-newsfeeds'> = {
+  kind: 'market-newsfeeds',
+  title: () => 'Newsfeeds',
+  toUrl: () => '/market/newsfeeds',
+  shell: 'market',
+  Component: () => <MarketNewsfeedsPage />,
+}
+
 const marketRotationModule: ViewModule<'market-rotation'> = {
   kind: 'market-rotation',
   title: () => 'Sector Rotation',
@@ -314,7 +323,7 @@ function SettingsRouter({ spec }: ViewProps<'settings'>) {
     case 'connectors': return <ConnectorsPage />
     case 'mcp': return <MCPPage />
     case 'market-data': return <MarketDataPage />
-    case 'news-collector': return <NewsCollectorPage />
+    case 'news-collector': return <MarketNewsfeedsPage />
     case 'workspace-injection': return <WorkspaceInjectionPage />
     case 'beta': return <BetaSettingsPage />
   }
@@ -607,6 +616,7 @@ const VIEWS = {
   news: newsModule,
   'market-list': marketListModule,
   'market-datafeeds': marketDatafeedsModule,
+  'market-newsfeeds': marketNewsfeedsModule,
   'market-rotation': marketRotationModule,
   'market-board': marketBoardModule,
   'market-detail': marketDetailModule,

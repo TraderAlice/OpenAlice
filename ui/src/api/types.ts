@@ -255,12 +255,17 @@ export interface NewsCollectorConfig {
 // ==================== News Articles ====================
 
 export interface NewsArticle {
+  id?: number
   time: string
   title: string
   content: string
   source: string | null
+  feedId?: string | null
   link: string | null
   categories: string | null
+  symbols?: string[]
+  importance?: 'normal' | 'important' | null
+  sentiment?: 'positive' | 'negative' | 'neutral' | null
   image?: string | null
 }
 

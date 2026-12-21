@@ -74,6 +74,7 @@ export function UrlAdopter() {
         <Route path="/news" element={<Navigate to="/market/news" replace />} />
         <Route path="/market" element={<AdoptTraderStatic spec={{ kind: 'market-list', params: {} }} />} />
         <Route path="/market/datafeeds" element={<AdoptTraderStatic spec={{ kind: 'market-datafeeds', params: {} }} />} />
+        <Route path="/market/newsfeeds" element={<AdoptTraderStatic spec={{ kind: 'market-newsfeeds', params: {} }} />} />
         <Route path="/market/rotation" element={<AdoptTraderStatic spec={{ kind: 'market-rotation', params: {} }} />} />
         <Route path="/market/news" element={<AdoptNewsSelection />} />
         {/* Static `boards` segment outranks /market/:assetClass/:symbol in
@@ -102,7 +103,7 @@ export function UrlAdopter() {
         <Route path="/settings/harness" element={<Navigate to="/settings/visibility" replace />} />
         <Route path="/settings/mcp" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'mcp' } }} />} />
         <Route path="/settings/market-data" element={<AdoptTraderSettings category="market-data" />} />
-        <Route path="/settings/news-collector" element={<AdoptTraderSettings category="news-collector" />} />
+        <Route path="/settings/news-collector" element={<Navigate to="/market/newsfeeds" replace />} />
         <Route path="/settings/connectors" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'connectors' } }} />} />
         <Route path="/settings/beta" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'beta' } }} />} />
         <Route path="/settings/developer" element={<AdoptStatic spec={{ kind: 'dev', params: { tab: 'tools' } }} />} />
@@ -145,7 +146,7 @@ export function UrlAdopter() {
         <Route path="/trading" element={<Navigate to="/settings/trading" replace />} />
         <Route path="/trading-accounts" element={<Navigate to="/settings/trading" replace />} />
         <Route path="/market-data" element={<Navigate to="/settings/market-data" replace />} />
-        <Route path="/news-collector" element={<Navigate to="/settings/news-collector" replace />} />
+        <Route path="/news-collector" element={<Navigate to="/market/newsfeeds" replace />} />
         <Route path="/data-sources" element={<Navigate to="/settings/market-data" replace />} />
         <Route path="/tools" element={<Navigate to="/settings/tools" replace />} />
         <Route path="/uta/:id" element={<RedirectUtaDetail />} />
@@ -511,6 +512,7 @@ function specToSection(spec: ViewSpec): ActivitySection {
     case 'news':
     case 'market-list':
     case 'market-datafeeds':
+    case 'market-newsfeeds':
     case 'market-rotation':
     case 'market-board':
     case 'market-detail':      return 'market'

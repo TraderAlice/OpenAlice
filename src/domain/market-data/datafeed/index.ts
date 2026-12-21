@@ -76,6 +76,7 @@ export {
 
 export {
   runDatafeedScript,
+  buildScriptEnv,
   resolveScriptCommand,
   ScriptExecError,
   type ScriptDiagnostic,

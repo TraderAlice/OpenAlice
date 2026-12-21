@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { ViewSpec } from './types'
+import { newsApi } from '../api/news'
 import { reloadOnHotUpdate } from '../lib/hmr'
 
 reloadOnHotUpdate('tabs/watchlist-store')
@@ -39,6 +40,16 @@ function entryKey(assetClass: AssetClass, symbol: string): string {
  * Backed by `openalice.watchlist.v1`. Phase 3+ may sync to the backend
  * once the persistence story for personal config solidifies.
  */
+function pushWatchlistToBackend(state: Pick<WatchlistState, 'entries' | 'dismissedBoundKeys'>): void {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return
+  // Skip automatic network calls under vitest jsdom so isolated unit tests don't see unexpected fetch calls
+  if ((import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === 'test') return
+  void newsApi.putWatchlist({
+    entries: state.entries,
+    dismissedBoundKeys: state.dismissedBoundKeys ?? [],
+  }).catch(() => undefined)
+}
+
 export const useWatchlist = create<WatchlistState & WatchlistActions>()(
   persist(
     (set, get) => ({
@@ -49,12 +60,15 @@ export const useWatchlist = create<WatchlistState & WatchlistActions>()(
           const key = entryKey(assetClass, symbol)
           const dismissed = (state.dismissedBoundKeys ?? []).filter((k) => k !== key)
           if (state.entries.some((e) => entryKey(e.assetClass, e.symbol) === key)) {
-            return dismissed.length === (state.dismissedBoundKeys ?? []).length
-              ? state
-              : { dismissedBoundKeys: dismissed }
+            if (dismissed.length === (state.dismissedBoundKeys ?? []).length) return state
+            const nextState = { ...state, dismissedBoundKeys: dismissed }
+            pushWatchlistToBackend(nextState)
+            return { dismissedBoundKeys: dismissed }
           }
+          const nextEntries = [{ assetClass, symbol, addedAt: Date.now() }, ...state.entries]
+          pushWatchlistToBackend({ entries: nextEntries, dismissedBoundKeys: dismissed })
           return {
-            entries: [{ assetClass, symbol, addedAt: Date.now() }, ...state.entries],
+            entries: nextEntries,
             dismissedBoundKeys: dismissed,
           }
         })
@@ -63,9 +77,12 @@ export const useWatchlist = create<WatchlistState & WatchlistActions>()(
         set((state) => {
           const key = entryKey(assetClass, symbol)
           const dismissed = state.dismissedBoundKeys ?? []
+          const nextEntries = state.entries.filter((e) => entryKey(e.assetClass, e.symbol) !== key)
+          const nextDismissed = dismissed.includes(key) ? dismissed : [...dismissed, key]
+          pushWatchlistToBackend({ entries: nextEntries, dismissedBoundKeys: nextDismissed })
           return {
-            entries: state.entries.filter((e) => entryKey(e.assetClass, e.symbol) !== key),
-            dismissedBoundKeys: dismissed.includes(key) ? dismissed : [...dismissed, key],
+            entries: nextEntries,
+            dismissedBoundKeys: nextDismissed,
           }
         })
       },
@@ -87,13 +104,31 @@ export const useWatchlist = create<WatchlistState & WatchlistActions>()(
             additions.push({ assetClass: item.assetClass, symbol: item.symbol, addedAt: now })
           }
           if (additions.length === 0) return state
-          return { entries: [...additions, ...state.entries] }
+          const nextEntries = [...additions, ...state.entries]
+          pushWatchlistToBackend({ entries: nextEntries, dismissedBoundKeys: state.dismissedBoundKeys })
+          return { entries: nextEntries }
         })
       },
     }),
     {
       name: 'openalice.watchlist.v1',
       version: 1,
+      onRehydrateStorage: () => (state) => {
+        if (!state || typeof window === 'undefined' || typeof fetch === 'undefined') return
+        if ((import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === 'test') return
+        void newsApi
+          .mergeWatchlist({
+            entries: state.entries,
+            dismissedBoundKeys: state.dismissedBoundKeys ?? [],
+          })
+          .then((merged) => {
+            useWatchlist.setState({
+              entries: merged.entries,
+              dismissedBoundKeys: merged.dismissedBoundKeys,
+            })
+          })
+          .catch(() => undefined)
+      },
     },
   ),
 )

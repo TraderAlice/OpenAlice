@@ -91,3 +91,30 @@ Inspect active custom sources and health diagnostics anytime with
 `alice datafeed list`. Edits to an already-registered script take effect
 immediately on the next fetch (no server restart needed); run
 `alice datafeed verify` after every repair to confirm bars pass all contract checks.
+
+## News archive & hot-scraper newsfeeds (`alice news` / `alice newsfeed`)
+
+Read and search the unified news archive (7×24 script scrapers + RSS feeds) or
+run live per-symbol/keyword news queries with `alice news`:
+
+```bash
+alice news glob --pattern "FOMC|rate" --lookback 1d
+alice news grep --pattern "回购|增持" --lookback 2d
+alice news window --from 2026-12-15 --to 2026-12-20 --pattern "NVDA|AI"
+alice news read --id 42
+alice news search --symbol AAPL --limit 10
+```
+
+Official newsfeeds (`cls`, `jin10`, `eastmoney`, `yfinance`, `fomc`, `gelonghui`,
+`fmp`) and custom Workspace news scrapers run on the hot-reloadable
+`ScriptNewsfeedManager`. Read `references/custom-newsfeed.md` for the Stdio JSON /
+NDJSON v1 protocol (`poll` self-paced mode and `stream` resident WebSocket/SSE mode):
+
+```bash
+alice newsfeed list
+alice newsfeed verify --entry newsfeeds/<name>.ts
+alice newsfeed register --id <sourceId> --entry newsfeeds/<name>.ts --display-name "<Name>"
+alice newsfeed pull --id <sourceId>
+alice newsfeed fork --id cls
+alice newsfeed restore --id cls
+```

@@ -19,6 +19,7 @@ Each row below corresponds to an active migration in `src/migrations/`. The runn
 | `0044_dispatch_communication` | 0.93.1-beta | 2026-09-18 | state/headless-tasks.json | Mark historical headless communication as unknown without inferring outbound delivery; preserve original records and a backup. |
 | `0045_auto_update_workspaces` | 0.95.0 | 2026-12-09 | data/update-preferences.json | Upgrade update-preferences.json to schemaVersion 2 and enable default-on Workspace auto-updates for existing users. |
 | `0046_market_first_activity_bar` | 0.95.0 | 2026-12-15 | data/ui-layout.json | Promote Market to the top of the primary Activity Bar group in existing default-ordered ui-layout.json files. |
+| `0047_retire_dead_yahoo_rss` | 0.95.0 | 2026-12-21 | data/config/news.json | Remove the dead shipped Yahoo Finance RSS URL (404) from existing news.json configs in favor of the built-in yfinance script newsfeed. |
 
 ## Client Supervisor migrations
 

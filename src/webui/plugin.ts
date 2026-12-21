@@ -25,6 +25,7 @@ import { createAgentConversationRoutes } from './routes/agent-conversations.js'
 import { createAgentRuntimeLogRoutes } from './routes/agent-runtime.js'
 import { createOfficeRoutes } from './routes/office.js'
 import { createNewsRoutes } from './routes/news.js'
+import { createNewsfeedRoutes } from './routes/newsfeed.js'
 import { createMarketRoutes } from './routes/market.js'
 import { createBarsRoutes } from './routes/bars.js'
 import { createDatafeedRoutes } from './routes/datafeed.js'
@@ -214,6 +215,7 @@ export class WebPlugin implements Plugin {
         entityStore: ctx.entityStore,
         getWorkspaceService: () => this.workspaceServiceRef?.current ?? this.workspaceService,
         ...(ctx.scriptDatafeedManager ? { scriptDatafeedManager: ctx.scriptDatafeedManager } : {}),
+        ...(ctx.scriptNewsfeedManager ? { scriptNewsfeedManager: ctx.scriptNewsfeedManager } : {}),
       })
     }
 
@@ -246,6 +248,7 @@ export class WebPlugin implements Plugin {
       entityStore: ctx.entityStore,
       getWorkspaceService: () => this.workspaceServiceRef?.current ?? this.workspaceService,
       ...(ctx.scriptDatafeedManager ? { scriptDatafeedManager: ctx.scriptDatafeedManager } : {}),
+      ...(ctx.scriptNewsfeedManager ? { scriptNewsfeedManager: ctx.scriptNewsfeedManager } : {}),
     }, true)
 
     // ==================== Mount route modules ====================
@@ -280,6 +283,7 @@ export class WebPlugin implements Plugin {
     app.route('/api/tools', createToolsRoutes(ctx.toolCenter))
     app.route('/api/agent-status', createAgentStatusRoutes(ctx))
     app.route('/api/news', createNewsRoutes(ctx))
+    app.route('/api/newsfeed', createNewsfeedRoutes(ctx))
     app.route('/api/market', createMarketRoutes(ctx))
     app.route('/api/bars', createBarsRoutes(ctx))
     app.route('/api/datafeed', createDatafeedRoutes(ctx))
@@ -338,6 +342,11 @@ export class WebPlugin implements Plugin {
       // Periodic low-frequency background health probe (30m interval, 15s boot delay,
       // skips quota-limited API-key feeds and recently verified feeds).
       ctx.scriptDatafeedManager.startHealthMonitor()
+    }
+    if (ctx.scriptNewsfeedManager) {
+      await ctx.scriptNewsfeedManager.reload().catch((err: unknown) => {
+        console.warn('[newsfeed] Failed to load custom script newsfeeds:', err)
+      })
     }
     app.route('/api/workspaces', createWorkspaceRoutes(this.workspaceService))
     app.route('/api/harness-surfaces', createHarnessSurfaceRoutes(this.workspaceService.harnessSurfaces, {
