@@ -234,6 +234,7 @@ export class CcxtBroker implements IBroker<CcxtBrokerMeta> {
   /** Public-data-only mode — skip credential validation in init(). */
   private keyless: boolean
   private initialized = false
+  private retryMarketLoad = false
   private overrides: CcxtExchangeOverrides
   // orderId → ccxtSymbol cache (CCXT needs symbol to cancel)
   private orderSymbolCache = new Map<string, string>()
@@ -307,6 +308,8 @@ export class CcxtBroker implements IBroker<CcxtBrokerMeta> {
         throw new BrokerError('CONFIG', `${this.exchangeName} has no CCXT demo-trading endpoint. Turn off Demo Trading; if this exchange has a testnet, enable Sandbox instead, or use the dedicated ${this.exchangeName} preset.`)
       }
     }
+
+    this.installMarketRetries()
   }
 
   // ---- Helpers ----
@@ -321,26 +324,9 @@ export class CcxtBroker implements IBroker<CcxtBrokerMeta> {
     }
   }
 
-  // ---- Lifecycle ----
-
-  async init(): Promise<void> {
-    // Keyless (public-data-only) accounts skip credential validation — they
-    // only ever call public endpoints (loadMarkets / fetchOHLCV / fetchTicker).
-    // Validate credentials per the exchange's own requiredCredentials map otherwise.
-    // Hyperliquid needs walletAddress + privateKey; OKX needs apiKey + secret + password; etc.
-    if (!this.keyless) try {
-      this.exchange.checkRequiredCredentials()
-    } catch (err) {
-      const required = Object.entries(this.exchange.requiredCredentials ?? {})
-        .filter(([, needed]) => needed)
-        .map(([k]) => k)
-      const missing = required.filter(k => !(this.exchange as unknown as Record<string, unknown>)[k])
-      throw new BrokerError(
-        'CONFIG',
-        `${this.exchangeName} requires credentials: ${required.join(', ')}. Missing: ${missing.join(', ') || 'unknown'}. (${err instanceof Error ? err.message : String(err)})`,
-      )
-    }
-
+  // Recovery calls init() again on the same exchange. Wrapping fetchMarkets
+  // on every attempt would multiply the per-type retry budget.
+  private installMarketRetries(): void {
     const origFetchMarkets = this.exchange.fetchMarkets.bind(this.exchange)
     const accountId = this.id
 
@@ -397,14 +383,49 @@ export class CcxtBroker implements IBroker<CcxtBrokerMeta> {
         fmOpts['types'] = originalTypes
       }
     }
+  }
 
+  private async loadCatalog(refresh = false): Promise<number> {
+    // CCXT caches rejected loadMarkets promises too. Bypass a failed load on
+    // the next probe, whether it came from init or a scheduled refresh.
     try {
-      await this.exchange.loadMarkets()
+      await this.exchange.loadMarkets(refresh || this.retryMarketLoad)
+      const count = Object.keys(this.markets).length
+      this.retryMarketLoad = count === 0
+      return count
+    } catch (err) {
+      this.retryMarketLoad = true
+      throw err
+    }
+  }
+
+  // ---- Lifecycle ----
+
+  async init(): Promise<void> {
+    // Keyless (public-data-only) accounts skip credential validation — they
+    // only ever call public endpoints (loadMarkets / fetchOHLCV / fetchTicker).
+    // Validate credentials per the exchange's own requiredCredentials map otherwise.
+    // Hyperliquid needs walletAddress + privateKey; OKX needs apiKey + secret + password; etc.
+    if (!this.keyless) try {
+      this.exchange.checkRequiredCredentials()
+    } catch (err) {
+      const required = Object.entries(this.exchange.requiredCredentials ?? {})
+        .filter(([, needed]) => needed)
+        .map(([k]) => k)
+      const missing = required.filter(k => !(this.exchange as unknown as Record<string, unknown>)[k])
+      throw new BrokerError(
+        'CONFIG',
+        `${this.exchangeName} requires credentials: ${required.join(', ')}. Missing: ${missing.join(', ') || 'unknown'}. (${err instanceof Error ? err.message : String(err)})`,
+      )
+    }
+
+    let marketCount: number
+    try {
+      marketCount = await this.loadCatalog()
     } catch (err) {
       throw BrokerError.from(err, 'NETWORK')
     }
 
-    const marketCount = Object.keys(this.markets).length
     if (marketCount === 0) {
       throw new BrokerError('NETWORK', `CcxtBroker[${this.id}]: failed to load any markets`)
     }
@@ -424,8 +445,7 @@ export class CcxtBroker implements IBroker<CcxtBrokerMeta> {
    */
   async refreshCatalog(): Promise<void> {
     this.ensureInit()
-    await this.exchange.loadMarkets(true)
-    const marketCount = Object.keys(this.markets).length
+    const marketCount = await this.loadCatalog(true)
     console.log(`CcxtBroker[${this.id}]: catalog refreshed (${marketCount} markets)`)
   }
 
