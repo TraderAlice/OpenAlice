@@ -764,6 +764,85 @@ describe('CcxtBroker — modifyOrder field forwarding', () => {
 // ==================== closePosition ====================
 
 describe('CcxtBroker — closePosition', () => {
+  const usdt = 'BTC/USDT:USDT'
+  const usdc = 'BTC/USDC:USDC'
+  const long = { symbol: usdt, contracts: 2, side: 'long', entryPrice: 58000, markPrice: 60000 }
+  const short = { symbol: usdc, contracts: 0.5, side: 'short', entryPrice: 61000, markPrice: 60000 }
+
+  function accountWith(...positions: typeof long[]) {
+    const acc = makeAccount()
+    setInitialized(acc, {
+      [usdt]: makeSwapMarket('BTC', 'USDT'),
+      [usdc]: makeSwapMarket('BTC', 'USDC'),
+    })
+    const exchange = (acc as any).exchange
+    exchange.id = 'bybit'
+    exchange.fetchPositions.mockResolvedValue(positions)
+    exchange.createOrder.mockResolvedValue({ id: 'close-1', status: 'closed' })
+    return { acc, exchange }
+  }
+
+  it('closes the requested perp even when another BTC perp comes first', async () => {
+    const { acc, exchange } = accountWith(long, short)
+    const result = await acc.closePosition(acc.resolveNativeKey(usdc))
+
+    expect(result.success).toBe(true)
+    expect(exchange.createOrder).toHaveBeenCalledExactlyOnceWith(
+      usdc, 'market', 'buy', 0.5, undefined, { reduceOnly: true },
+    )
+  })
+
+  it('does not substitute a different perp after the requested position disappears', async () => {
+    const { acc, exchange } = accountWith(long)
+    const result = await acc.closePosition(acc.resolveNativeKey(usdc))
+
+    expect(result.success).toBe(false)
+    expect(result.error).toContain(usdc)
+    expect(exchange.createOrder).not.toHaveBeenCalled()
+  })
+
+  it('does not resolve a stale native key to the only remaining BTC market', async () => {
+    const { acc, exchange } = accountWith(long)
+    delete exchange.markets[usdc]
+    const result = await acc.closePosition(acc.resolveNativeKey(usdc))
+
+    expect(result.success).toBe(false)
+    expect(exchange.createOrder).not.toHaveBeenCalled()
+  })
+
+  it('refuses a base-only request that matches multiple perpetual markets', async () => {
+    const { acc, exchange } = accountWith(long, short)
+    const contract = new Contract()
+    contract.symbol = 'BTC'
+    contract.secType = 'CRYPTO_PERP'
+
+    const result = await acc.closePosition(contract)
+    expect(result.success).toBe(false)
+    expect(exchange.createOrder).not.toHaveBeenCalled()
+  })
+
+  it('does not pick a side when both legs use the same market key', async () => {
+    const { acc, exchange } = accountWith(long, { ...short, symbol: usdt })
+    const result = await acc.closePosition(acc.resolveNativeKey(usdt))
+
+    expect(result.success).toBe(false)
+    expect(exchange.createOrder).not.toHaveBeenCalled()
+  })
+
+  it('keeps uniquely resolved partial closes working without a native key', async () => {
+    const { acc, exchange } = accountWith(long, short)
+    const contract = new Contract()
+    contract.symbol = 'BTC'
+    contract.secType = 'CRYPTO_PERP'
+    contract.currency = 'USDC'
+
+    const result = await acc.closePosition(contract, new Decimal('0.2'))
+    expect(result.success).toBe(true)
+    expect(exchange.createOrder).toHaveBeenCalledExactlyOnceWith(
+      usdc, 'market', 'buy', 0.2, undefined, { reduceOnly: true },
+    )
+  })
+
   it('reverses position with market order and correct side', async () => {
     const acc = makeAccount()
     const market = makeSwapMarket('BTC', 'USDT', 'BTC/USDT:USDT')
