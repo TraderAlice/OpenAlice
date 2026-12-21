@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { Bot, ChevronDown, Database, X } from 'lucide-react'
 import { type AssetClass, type BarSourceCandidate } from '../api/market'
 import { useDatafeedCatalog } from '../live/datafeed-catalog'
+import { useNewsfeedCatalog } from '../live/newsfeed-catalog'
 import { useAssetSearch } from './market/useAssetSearch'
 import { useWorkspace } from '../tabs/store'
 import { useWatchlist } from '../tabs/watchlist-store'
@@ -52,8 +53,13 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
   // Shared with the main search box — one search logic, no drift.
   const { results, loading } = useAssetSearch(query)
   const { sources: datafeedSources, bindings } = useDatafeedCatalog()
+  const { sources: newsfeedSources, rssFeeds: newsRssFeeds } = useNewsfeedCatalog()
   const activeFeedCount = datafeedSources.filter((s) => s.active).length
   const brokenFeedCount = datafeedSources.filter((s) => s.enabled && s.health.status === 'broken').length
+  const activeNewsfeedCount = newsfeedSources.filter((s) => s.active).length + newsRssFeeds.filter((f) => f.active).length
+  const brokenNewsfeedCount =
+    newsfeedSources.filter((s) => s.enabled && s.health.status === 'broken').length +
+    newsRssFeeds.filter((f) => f.enabled && f.health.status === 'broken').length
   const [highlight, setHighlight] = useState(0)
 
   useEffect(() => {
@@ -185,14 +191,22 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
           </>
         )}
 
-        <NewsMarketNavigation active={isFocused('news')} category={focusedSpec?.kind === 'news' ? focusedSpec.params.category ?? null : null} onSelect={(category) => {
+        <NewsMarketNavigation
+          active={isFocused('news')}
+          category={focusedSpec?.kind === 'news' ? focusedSpec.params.category ?? null : null}
+          onSelect={(category) => {
             const next = new URLSearchParams()
             if (focusedSpec?.kind === 'news' && focusedSpec.params.view) next.set('view', focusedSpec.params.view)
             if (category) next.set('category', category)
             else next.delete('category')
             navigate({ pathname: '/market/news', search: next.toString() })
             onNavigate?.()
-          }} />
+          }}
+          newsfeedsActive={isFocused('market-newsfeeds')}
+          activeNewsfeedCount={activeNewsfeedCount}
+          brokenNewsfeedCount={brokenNewsfeedCount}
+          onOpenNewsfeeds={() => openOrFocus({ kind: 'market-newsfeeds', params: {} })}
+        />
         <MarketSection label={t('market.marketsSection')}>
           <SidebarRow
             label={t('market.browseMarkets')}

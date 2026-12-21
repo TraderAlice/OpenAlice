@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Rss } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SidebarRow } from '../SidebarRow.js'
 import { SidebarSectionHeader } from '../SidebarSectionHeader.js'
@@ -10,9 +10,21 @@ type NavigationProps = {
   active?: boolean
   category: string | null
   onSelect: (category: NewsCategoryId | null) => void
+  newsfeedsActive?: boolean
+  activeNewsfeedCount?: number
+  brokenNewsfeedCount?: number
+  onOpenNewsfeeds?: () => void
 }
 
-export function NewsMarketNavigation({ category, onSelect, active = true }: NavigationProps) {
+export function NewsMarketNavigation({
+  category,
+  onSelect,
+  active = true,
+  newsfeedsActive = false,
+  activeNewsfeedCount = 0,
+  brokenNewsfeedCount = 0,
+  onOpenNewsfeeds,
+}: NavigationProps) {
   const { t } = useTranslation()
   const selectedCategory = NEWS_CATEGORIES.find((item) => item.id === category)?.id ?? null
   return (
@@ -24,6 +36,34 @@ export function NewsMarketNavigation({ category, onSelect, active = true }: Navi
           <CategoryGroup key={group.labelKey} group={group} category={selectedCategory} active={active} onSelect={onSelect} />
         ))}
       </nav>
+      {onOpenNewsfeeds && (
+        <div className="ml-3">
+          <SidebarRow
+            label={
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Rss className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                <span className="truncate">{t('market.newsfeedsNav')}</span>
+              </span>
+            }
+            active={newsfeedsActive}
+            onClick={onOpenNewsfeeds}
+            trail={
+              <span className="flex items-center gap-1.5 shrink-0">
+                {brokenNewsfeedCount > 0 && (
+                  <span
+                    className="size-2 rounded-full bg-destructive"
+                    title={t('market.newsfeedBrokenBanner', { count: brokenNewsfeedCount })}
+                    aria-label={t('market.newsfeedBrokenBanner', { count: brokenNewsfeedCount })}
+                  />
+                )}
+                {activeNewsfeedCount > 0 && (
+                  <span className="text-[11px] tabular-nums text-muted-foreground">{activeNewsfeedCount}</span>
+                )}
+              </span>
+            }
+          />
+        </div>
+      )}
     </section>
   )
 }

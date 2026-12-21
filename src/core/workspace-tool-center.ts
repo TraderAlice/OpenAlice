@@ -45,6 +45,7 @@ import type {
 } from '../workspaces/template-upgrade.js'
 import type { OrchestrationManager } from '../workspaces/orchestration/index.js'
 import type { ScriptDatafeedManager } from '../domain/market-data/datafeed/script-manager.js'
+import type { ScriptNewsfeedManager } from '../domain/news/newsfeed/script-manager.js'
 
 export type WorkspaceConversationTarget =
   | { kind: 'resume'; resumeId: string }
@@ -356,6 +357,8 @@ export interface WorkspaceToolContext {
   }
   /** Project-scoped custom Workspace Datafeed script manager (alice datafeed CLI). */
   scriptDatafeedManager?: ScriptDatafeedManager
+  /** Project-scoped official & Workspace Newsfeed hot-scraper manager (alice newsfeed CLI). */
+  scriptNewsfeedManager?: ScriptNewsfeedManager
 }
 
 // ==================== Factory shape ====================

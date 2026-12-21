@@ -465,6 +465,10 @@ export function createConfigRoutes(opts?: ConfigRouteOpts) {
       // changes take effect without a restart.
       if (section === 'marketData') {
         opts?.ctx?.scriptDatafeedManager?.syncRegistry()
+        opts?.ctx?.scriptNewsfeedManager?.reconcile()
+      }
+      if (section === 'news') {
+        opts?.ctx?.scriptNewsfeedManager?.reconcile()
       }
       return c.json(validated)
     } catch (err) {

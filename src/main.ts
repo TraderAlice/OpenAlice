@@ -11,7 +11,7 @@ import {
 // The in-process AI loop (AgentCenter, then GenerateRouter + AgentWork) is gone
 // as of 0.40 — the model loop runs inside the native workspace CLIs; autonomous
 // runs go through headless workspace dispatch (cron → workspace).
-import { loadConfig, readMarketDataConfig } from './core/config.js'
+import { loadConfig, readMarketDataConfig, writeConfigSection } from './core/config.js'
 import { printLegacyDataNotice } from './core/legacy-data-notice.js'
 import { dataPath, defaultPath, userDataHome } from '@/core/paths.js'
 import { resolveLauncherRoot } from '@/workspaces/config.js'
@@ -78,12 +78,18 @@ import { sessionToolFactories } from './tool/session-tools.js'
 import { headlessToolFactories } from './tool/headless-tools.js'
 import { workspaceRuntimeToolFactories } from './tool/workspace-runtime-tools.js'
 import { datafeedToolFactories } from './tool/datafeed-tools.js'
+import { newsfeedWorkspaceToolFactories } from './tool/newsfeed-tools.js'
 import { provenanceShowFactory } from './tool/provenance-show.js'
 import { conversationToolFactories } from './tool/conversation.js'
 import { artifactConversationToolFactories } from './tool/conversation-artifacts.js'
 import { orchestrationToolFactories } from './tool/orchestration-tools.js'
 import { createToolCallLog } from './core/tool-call-log.js'
-import { NewsCollectorStore, NewsCollector } from './domain/news/index.js'
+import {
+  NewsCollectorStore,
+  ProjectWatchlistStore,
+  createScriptNewsfeedManager,
+  type NewsRecord,
+} from './domain/news/index.js'
 import { createNewsArchiveTools } from './tool/news.js'
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -129,6 +135,7 @@ async function main() {
   for (const f of headlessToolFactories) workspaceToolCenter.register(f)
   for (const f of workspaceRuntimeToolFactories) workspaceToolCenter.register(f)
   for (const f of datafeedToolFactories) workspaceToolCenter.register(f)
+  for (const f of newsfeedWorkspaceToolFactories) workspaceToolCenter.register(f)
   for (const f of conversationToolFactories) workspaceToolCenter.register(f)
   for (const f of artifactConversationToolFactories) workspaceToolCenter.register(f)
   for (const f of orchestrationToolFactories) workspaceToolCenter.register(f)
@@ -178,6 +185,9 @@ async function main() {
     retentionDays: config.news.retentionDays,
   })
   await newsStore.init()
+
+  const watchlistStore = new ProjectWatchlistStore(dataPath('watchlist.json'))
+  await watchlistStore.load()
 
   // ==================== Embedded Provider Clients ====================
 
@@ -295,12 +305,35 @@ async function main() {
   toolCenter.register(createVendorTools(getSDKExecutor()), 'market-vendors')
   toolCenter.register(createReferenceBoardTools(reference), 'market-board')
   toolCenter.register(createEquityTools(equityClient), 'equity')
+  let newsActivitySink: ((record: NewsRecord) => Promise<void>) | null = null
+  const scriptNewsfeedManager = createScriptNewsfeedManager({
+    filePath: dataPath('newsfeeds.json'),
+    builtinDir: defaultPath('newsfeeds'),
+    newsStore,
+    getFmpApiKey: () => config.marketData.providerKeys.fmp,
+    getWatchlist: () => watchlistStore.getEntries(),
+    getNewsConfig: () => config.news,
+    persistNewsConfig: async (next) => {
+      await writeConfigSection('news', next)
+      config.news = next
+    },
+    resolveWorkspace: (id) => {
+      const svc = workspaceServiceRef.current
+      const meta = svc?.resolveRuntimeWorkspace?.(id) ?? svc?.registry.get(id)
+      return meta ? { id: meta.id, dir: meta.dir, tag: meta.tag } : null
+    },
+    onIngested: async (record) => {
+      await newsActivitySink?.(record)
+    },
+  })
+  await scriptNewsfeedManager.reload().catch((err: unknown) => {
+    console.warn('[newsfeed] Failed to initialize script newsfeeds:', err)
+  })
+
   if (etfClient) {
     toolCenter.register(createEtfTools(etfClient), 'etf')
   }
-  if (config.news.enabled) {
-    toolCenter.register(createNewsArchiveTools(newsStore), 'rss')
-  }
+  toolCenter.register(createNewsArchiveTools(newsStore, scriptNewsfeedManager), 'rss')
   // v1 calculateIndicator (createAnalysisTools) is retired from the tool surface
   // — calculateQuant (v2, barId-keyed) supersedes it and the two descriptions
   // confused the model / bloated context. The code remains for now.
@@ -364,8 +397,7 @@ async function main() {
   // its own scheduler at boot.
 
   // ==================== News Collector ====================
-
-  let newsCollector: NewsCollector | null = null
+  // Managed dynamically by `scriptNewsfeedManager` (official scripts + Workspace scrapers + RSS).
 
   // ==================== Plugins ====================
 
@@ -406,6 +438,7 @@ async function main() {
       entityStore,
       getWorkspaceService: () => workspaceServiceRef.current,
       scriptDatafeedManager,
+      scriptNewsfeedManager,
     }))
   }
 
@@ -450,6 +483,8 @@ async function main() {
     utaManager,
     tradingModePolicy: currentTradingModePolicy,
     newsProvider: newsStore,
+    scriptNewsfeedManager,
+    watchlistStore,
   }
 
   for (const plugin of [...corePlugins, ...optionalPlugins.values()]) {
@@ -462,24 +497,23 @@ async function main() {
   // Optional products actively install their own journal producer after the
   // shared Workspace service is ready. NanoAlice can omit News entirely; the
   // journal core never imports or starts the collector.
-  if (config.news.enabled && config.news.feeds.length > 0) {
-    const newsActivity = workspaceServiceRef.current?.activityJournal.registerFamily({
-      family: 'news',
-      types: ['news.ingested'] as const,
-    })
-    newsCollector = new NewsCollector({
-      store: newsStore,
-      feeds: config.news.feeds,
-      intervalMs: config.news.intervalMinutes * 60 * 1000,
-      ...(newsActivity ? {
-        onIngested: async (record) => {
-          await newsActivity.record('news.ingested', newsActivityPayload(record))
-        },
-      } : {}),
-    })
-    newsCollector.start()
-    const activeCount = config.news.feeds.filter((f) => f.enabled !== false).length
-    console.log(`news-collector: started (${activeCount}/${config.news.feeds.length} feeds active, every ${config.news.intervalMinutes}m)`)
+  const newsActivity = workspaceServiceRef.current?.activityJournal.registerFamily({
+    family: 'news',
+    types: ['news.ingested'] as const,
+  })
+  if (newsActivity) {
+    newsActivitySink = async (record) => {
+      await newsActivity.record('news.ingested', newsActivityPayload(record))
+    }
+  }
+  scriptNewsfeedManager.start()
+  {
+    const cat = scriptNewsfeedManager.getUnifiedCatalog()
+    const activeScripts = cat.sources.filter((s) => s.active).length
+    const activeRss = cat.rssFeeds.filter((f) => f.active).length
+    console.log(
+      `newsfeed: started (enabled=${cat.enabled}, ${activeScripts}/${cat.sources.length} script scrapers active, ${activeRss}/${cat.rssFeeds.length} RSS feeds active)`,
+    )
   }
 
   console.log('engine: started')
@@ -494,7 +528,7 @@ async function main() {
   const shutdown = async () => {
     stopped = true
     await removeCliEndpoint()
-    newsCollector?.stop()
+    await scriptNewsfeedManager.stop()
     for (const plugin of [...corePlugins, ...optionalPlugins.values()]) {
       await plugin.stop()
     }
