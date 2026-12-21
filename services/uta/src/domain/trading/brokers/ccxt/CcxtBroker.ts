@@ -706,25 +706,21 @@ export class CcxtBroker implements IBroker<CcxtBrokerMeta> {
   async closePosition(contract: Contract, quantity?: Decimal): Promise<PlaceOrderResult> {
     this.ensureInit()
 
+    // A native key identifies the exact market, including settlement and expiry.
+    // Never reinterpret a stale key as a different market on the same underlying.
+    const ccxtSymbol = contract.localSymbol || contractToCcxt(contract, this.markets, this.exchangeName)
+    if (!ccxtSymbol) {
+      return { success: false, error: 'Cannot resolve a unique market to close. Specify the full CCXT symbol.' }
+    }
 
     const positions = await this.getPositions()
-    const markets = this.exchange.markets as Record<string, CcxtMarket>
-    const ccxtSymbol = contractToCcxt(contract, markets, this.exchangeName)
-
-    // Resolve both input + each position's contract to CCXT wire format.
-    // That's the unambiguous identity per exchange — works whether the input
-    // contract carries canonical localSymbol (post-Phase-3 internal flow) or
-    // wire-format localSymbol (legacy callers, user-constructed contracts).
-    const symbol = contract.symbol?.toUpperCase()
-    const pos = positions.find(p => {
-      const posWire = contractToCcxt(p.contract, markets, this.exchangeName)
-      if (ccxtSymbol && posWire === ccxtSymbol) return true
-      // Fallback for inputs we couldn't wire-resolve — match on symbol+secType.
-      return symbol && p.contract.symbol === symbol && p.contract.secType === contract.secType
-    })
-
+    const matches = positions.filter(p => this.getNativeKey(p.contract) === ccxtSymbol)
+    if (matches.length > 1) {
+      return { success: false, error: `Multiple open positions for ${ccxtSymbol}. Cannot determine which leg to close.` }
+    }
+    const pos = matches[0]
     if (!pos) {
-      return { success: false, error: `No open position for ${ccxtSymbol ?? symbol ?? 'unknown'}` }
+      return { success: false, error: `No open position for ${ccxtSymbol}` }
     }
 
     const order = new Order()
