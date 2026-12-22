@@ -728,3 +728,51 @@ describe('short positions — netLiquidation aggregation', () => {
     expect(account.unrealizedPnL).toBe('200')
   })
 })
+
+describe('notional market orders', () => {
+  it('uses the fill price for the position, execution and cash debit', async () => {
+    const contract = makeContract({ symbol: 'AAPL', aliceId: 'mock-paper|AAPL' })
+    const order = new Order()
+    order.action = 'BUY'
+    order.orderType = 'MKT'
+    order.cashQty = new Decimal(1000)
+
+    const result = await broker.placeOrder(contract, order)
+    expect(result.success).toBe(true)
+    const filled = await broker.getOrder(result.orderId!)
+    expect(filled?.orderState.status).toBe('Filled')
+    expect(filled?.order.filledQuantity.toString()).toBe('10')
+    expect(filled?.order.totalQuantity.toString()).toBe('10')
+    expect((await broker.getPositions())[0].quantity.toString()).toBe('10')
+    expect((await broker.getAccount()).totalCashValue).toBe('99000')
+  })
+
+  it('prices a notional sale at the updated mark', async () => {
+    const contract = makeContract({ symbol: 'AAPL', aliceId: 'mock-paper|AAPL' })
+    const buy = new Order()
+    buy.action = 'BUY'
+    buy.orderType = 'MKT'
+    buy.totalQuantity = new Decimal(5)
+    await broker.placeOrder(contract, buy)
+    broker.setMarkPrice('AAPL', 200)
+    const sell = new Order()
+    sell.action = 'SELL'
+    sell.orderType = 'MKT'
+    sell.cashQty = new Decimal(400)
+    expect((await broker.placeOrder(contract, sell)).success).toBe(true)
+    expect((await broker.getPositions())[0].quantity.toString()).toBe('3')
+    expect((await broker.getAccount()).totalCashValue).toBe('99900')
+  })
+
+  it('rejects a notional order without a positive price before changing the account', async () => {
+    const contract = makeContract({ symbol: 'AAPL', aliceId: 'mock-paper|AAPL' })
+    broker.setMarkPrice('AAPL', 0)
+    const order = new Order()
+    order.action = 'BUY'
+    order.orderType = 'MKT'
+    order.cashQty = new Decimal(250)
+    expect((await broker.placeOrder(contract, order)).success).toBe(false)
+    expect(await broker.getPositions()).toEqual([])
+    expect((await broker.getAccount()).totalCashValue).toBe('100000')
+  })
+})

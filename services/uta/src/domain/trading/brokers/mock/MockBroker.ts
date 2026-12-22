@@ -280,11 +280,22 @@ export class MockBroker implements IBroker {
     const orderId = `mock-ord-${this._nextOrderId++}`
     const isMarket = order.orderType === 'MKT'
     const side = order.action.toUpperCase()
-    const qty = !order.totalQuantity.equals(UNSET_DECIMAL) ? order.totalQuantity : new Decimal(0)
+    let qty = !order.totalQuantity.equals(UNSET_DECIMAL) ? order.totalQuantity : new Decimal(0)
 
     if (isMarket) {
       const price = this._markPriceFor(contract) ?? new Decimal(100)
       const mult = multiplierOf(contract)
+
+      if (!order.cashQty.equals(UNSET_DECIMAL)) {
+        if (!order.totalQuantity.equals(UNSET_DECIMAL)) {
+          return { success: false, error: 'Specify either cashQty or totalQuantity, not both.' }
+        }
+        const unitCost = price.mul(mult)
+        if (!unitCost.isFinite() || unitCost.lte(0) || !order.cashQty.isFinite() || order.cashQty.lte(0)) {
+          return { success: false, error: 'Notional orders require a positive amount and unit cost.' }
+        }
+        qty = order.cashQty.div(unitCost)
+      }
 
       // Update position; on oversell `_applyFill` throws — match real broker
       // convention by returning PlaceOrderResult.success=false rather than
@@ -302,6 +313,7 @@ export class MockBroker implements IBroker {
       this._cash = side === 'BUY' ? this._cash.minus(cost) : this._cash.plus(cost)
 
       const filledOrder = this._cloneOrder(order, orderId)
+      filledOrder.totalQuantity = qty
       this._orders.set(orderId, {
         id: orderId, contract, order: filledOrder,
         status: 'Filled', fillPrice: price.toNumber(),
