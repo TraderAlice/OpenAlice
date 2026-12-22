@@ -411,3 +411,28 @@ describe('tradingPush — AI-trading gate (#95)', () => {
     expect(pushed()).toBe(0)
   })
 })
+
+describe('getOrders associates IDs with the returned orders', () => {
+  function order(symbol: string, orderId: string) {
+    return { orderId, contract: { symbol }, order: { orderId: 0 }, orderState: { status: 'Submitted' } }
+  }
+
+  it('does not shift IDs when the first requested order is missing', async () => {
+    const tools = createTradingTools(fakeManager([
+      fakeAccount('paper', { orders: [order('MSFT', 'ord-2')] }),
+    ]))
+    const result = await run(tools.getOrders, { source: 'paper', orderIds: ['missing', 'ord-2'] })
+    expect(result).toMatchObject([{ symbol: 'MSFT', orderId: 'ord-2' }])
+  })
+
+  it('preserves the broker ID when listing and request order differ', async () => {
+    const tools = createTradingTools(fakeManager([
+      fakeAccount('paper', { orders: [order('AAPL', '1234567890123456789'), order('MSFT', 'ord-2')] }),
+    ]))
+    const result = await run(tools.getOrders, { source: 'paper', orderIds: ['ord-2', '1234567890123456789'] })
+    expect(result).toMatchObject([
+      { symbol: 'AAPL', orderId: '1234567890123456789' },
+      { symbol: 'MSFT', orderId: 'ord-2' },
+    ])
+  })
+})
