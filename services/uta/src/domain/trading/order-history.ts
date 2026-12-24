@@ -95,6 +95,21 @@ export function projectOrderHistory(commits: GitCommit[], opts: { limit?: number
         }
         if (result?.orderId) byOrderId.set(result.orderId, entry)
         else anonymous.push(entry)
+        // Bracket TP/SL legs are born with the parent but fill later via
+        // syncOrders under their own orderId. Seed a row per leg (opposite
+        // side, same contract) so those sync fills resolve.
+        for (const leg of result?.legs ?? []) {
+          byOrderId.set(leg.orderId, {
+            orderId: leg.orderId,
+            timestamp: commit.timestamp,
+            contract: entry.contract,
+            side: entry.side === 'BUY' ? 'SELL' : 'BUY',
+            status: 'submitted',
+            source: entry.source,
+            commitHash: commit.hash,
+            message: commit.message,
+          })
+        }
         continue
       }
 
@@ -139,18 +154,20 @@ export function projectTradeHistory(commits: GitCommit[], opts: { limit?: number
       const op = commit.operations[i]
       const result = commit.results[i]
       if (!result?.orderId) continue
+      const multiplier = op.contract?.multiplier ? String(op.contract.multiplier) : '1'
       if (op.action === 'placeOrder' || op.action === 'observeExternalOrder') {
-        orderMeta.set(result.orderId, {
-          contract: toHistoryContract(op.contract),
-          side: orderFields(op.order).side,
-          multiplier: op.contract?.multiplier ? String(op.contract.multiplier) : '1',
-        })
+        const contract = toHistoryContract(op.contract)
+        const side = orderFields(op.order).side
+        orderMeta.set(result.orderId, { contract, side, multiplier })
+        for (const leg of result.legs ?? []) {
+          orderMeta.set(leg.orderId, { contract, side: side === 'BUY' ? 'SELL' : 'BUY', multiplier })
+        }
       } else if (op.action === 'closePosition') {
-        orderMeta.set(result.orderId, {
-          contract: toHistoryContract(op.contract),
-          side: 'SELL',
-          multiplier: op.contract?.multiplier ? String(op.contract.multiplier) : '1',
-        })
+        const contract = toHistoryContract(op.contract)
+        orderMeta.set(result.orderId, { contract, side: 'SELL', multiplier })
+        for (const leg of result.legs ?? []) {
+          orderMeta.set(leg.orderId, { contract, side: 'BUY', multiplier })
+        }
       }
     }
   }
@@ -256,6 +273,9 @@ function commitSourceIsExternal(commits: GitCommit[], orderId: string): boolean 
     for (let i = 0; i < commit.operations.length; i++) {
       if (commit.results[i]?.orderId === orderId) {
         return commit.operations[i].action === 'observeExternalOrder'
+      }
+      if (commit.results[i]?.legs?.some((leg) => leg.orderId === orderId)) {
+        return commit.operations[i]?.action === 'observeExternalOrder'
       }
     }
   }

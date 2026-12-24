@@ -105,6 +105,44 @@ describe('projectOrderHistory', () => {
     })
   })
 
+  it('bracket TP/SL leg fills resolve from sync results (issue #1786)', () => {
+    const order = new Order()
+    order.action = 'BUY'
+    order.orderType = 'MKT'
+    order.totalQuantity = new Decimal(1)
+    const commits = [
+      commit(
+        [{ action: 'placeOrder', contract: contract(), order }],
+        [{
+          action: 'placeOrder', success: true, orderId: 'entry', status: 'filled',
+          filledQty: '1', filledPrice: '200',
+          legs: [
+            { orderId: 'tp-leg', kind: 'takeProfit' },
+            { orderId: 'sl-leg', kind: 'stopLoss' },
+          ],
+        }],
+      ),
+      commit(
+        [{ action: 'syncOrders' }],
+        [{ action: 'syncOrders', success: true, orderId: 'tp-leg', status: 'filled', filledQty: '1', filledPrice: '210.05' }],
+      ),
+    ]
+    const rows = projectOrderHistory(commits)
+    expect(rows).toHaveLength(3)
+    const tp = rows.find((r) => r.orderId === 'tp-leg')!
+    expect(tp).toMatchObject({
+      orderId: 'tp-leg',
+      contract: { aliceId: 'okx|ETH/USDT' },
+      side: 'SELL',
+      status: 'filled',
+      filledQty: '1',
+      avgFillPrice: '210.05',
+      source: 'alice',
+    })
+    expect(tp.resolvedAt).toBeDefined()
+    expect(rows.find((r) => r.orderId === 'sl-leg')!.status).toBe('submitted')
+  })
+
   it('rejected-before-submit rows survive without an orderId', () => {
     const commits = [
       commit(
@@ -149,6 +187,39 @@ describe('projectTradeHistory', () => {
     expect(trades).toHaveLength(1)
     expect(trades[0].source).toBe('reconcile')
     expect(trades[0].side).toBe('BUY')
+  })
+
+  it('records bracket TP/SL leg fills with the opposite side (issue #1786)', () => {
+    const order = new Order()
+    order.action = 'BUY'
+    order.orderType = 'MKT'
+    order.totalQuantity = new Decimal(1)
+    const commits = [
+      commit(
+        [{ action: 'placeOrder', contract: contract(), order }],
+        [{
+          action: 'placeOrder', success: true, orderId: 'entry', status: 'filled',
+          filledQty: '1', filledPrice: '200',
+          legs: [{ orderId: 'tp-leg', kind: 'takeProfit' }],
+        }],
+      ),
+      commit(
+        [{ action: 'syncOrders' }],
+        [{ action: 'syncOrders', success: true, orderId: 'tp-leg', status: 'filled', filledQty: '1', filledPrice: '210.05' }],
+      ),
+    ]
+    const trades = projectTradeHistory(commits)
+    expect(trades).toHaveLength(2)
+    const tp = trades.find((t) => t.orderId === 'tp-leg')!
+    expect(tp).toMatchObject({
+      orderId: 'tp-leg',
+      contract: { aliceId: 'okx|ETH/USDT' },
+      side: 'SELL',
+      quantity: '1',
+      price: '210.05',
+      value: '210.05',
+      source: 'order',
+    })
   })
 
   it('does not double-count an origin fill against a redundant sync', () => {

@@ -61,10 +61,15 @@ export function recomputeCostBasisFromCommits(
       const result = commit.results[i]
       if (op.action !== 'placeOrder' && op.action !== 'closePosition' && op.action !== 'observeExternalOrder') continue
       if (!result?.orderId) continue
-      orderMeta.set(result.orderId, {
-        matches: matchesAliceId(op, aliceId),
-        direction: fillDirection(op),
-      })
+      const matches = matchesAliceId(op, aliceId)
+      const direction = fillDirection(op)
+      orderMeta.set(result.orderId, { matches, direction })
+      for (const leg of result.legs ?? []) {
+        orderMeta.set(leg.orderId, {
+          matches,
+          direction: direction === 'buy' ? 'sell' : 'buy',
+        })
+      }
     }
   }
 
