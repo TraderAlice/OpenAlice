@@ -355,6 +355,27 @@ describe('recomputeCostBasisFromCommits — sync fills', () => {
     expect(result.avgCost.toString()).toBe('333')
   })
 
+  it('attributes a bracket TP leg sync fill as the opposite side (issue #1786)', () => {
+    const buyOrder = new Order()
+    buyOrder.action = 'BUY'
+    buyOrder.totalQuantity = new Decimal(1)
+    const commits = [
+      commit({
+        op: { action: 'placeOrder', contract: makeContract(ALICE_ID), order: buyOrder },
+        result: {
+          action: 'placeOrder', success: true, orderId: 'entry', status: 'filled',
+          filledQty: '1', filledPrice: '200',
+          legs: [{ orderId: 'tp-leg', kind: 'takeProfit' }],
+        },
+      }),
+      syncCommit({ orderId: 'tp-leg', status: 'filled', qty: 1, price: 210 }),
+    ]
+    const result = recomputeCostBasisFromCommits(commits, ALICE_ID)!
+    expect(result.qty.toString()).toBe('0')
+    expect(result.avgCost.toString()).toBe('0')
+    expect(result.fillCount).toBe(2)
+  })
+
   it('sync-filled SELL reduces the position', () => {
     const sellOrder = new Order()
     sellOrder.action = 'SELL'
