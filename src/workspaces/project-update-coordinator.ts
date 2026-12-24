@@ -1,13 +1,8 @@
-import { applyBrokerPackUpdate, planBrokerPackUpdate, brokerPackUpdateJournal } from '../services/broker-packs/update-lifecycle.js'
-import { isInstallableBrokerEngine } from '../core/broker-packs.js'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { DiscoveryStore, createUpdatePlan, projectUpdateUnit, type UpdateProposal, type UpdateUnit, type UpdatePlan, type UpdateOperation, type UpdateOwner } from '@traderalice/update-lifecycle'
 import { FileUpdateJournal } from '@traderalice/update-lifecycle/node'
 import { dataPath } from '../core/paths.js'
-import { getCurrentVersion } from '../core/version.js'
-import { INSTALLABLE_BROKER_ENGINES } from '../core/broker-packs.js'
-import { getBrokerPackLocalStatus } from '../services/broker-packs/installer.js'
 import { aliceHarnessSourceVersion } from './alice-harness-assets.js'
 import { readHarnessSource } from './harness-source.js'
 import { exec as gitExec } from './git-execution.js'
@@ -51,13 +46,6 @@ export class ProjectUpdateCoordinator {
         units.push(projectUpdateUnit(`alice-harness:${workspace.id}`, 'alice-harness', workspace.dir, injected ? { version: injected } : null, { version: injection! }))
       }
     }
-    for (const engine of INSTALLABLE_BROKER_ENGINES) {
-      if (selected && !selected.has(`pack:${engine}`)) continue
-      const status = await getBrokerPackLocalStatus(engine)
-      // Inventory missing optional engines without interpreting absence as update permission.
-      units.push({ ...projectUpdateUnit(`pack:${engine}`, 'broker-pack', 'project-runtime', status.version ? { version: status.version } : null, { version: getCurrentVersion() }),
-        active: null, operations: status.source === 'workspace' ? [] : status.installed ? ['update'] : ['install'], source: status.source })
-    }
     return units
   }
   async plan(ids: string[]): Promise<UpdatePlan> {
@@ -67,13 +55,6 @@ export class ProjectUpdateCoordinator {
     for (const id of ids) {
       const unit = inventory.find(u => u.id === id)
       if (!unit) throw new Error('Unknown project update unit')
-      if (unit.owner === 'broker-pack') {
-        const engine = id.slice(5)
-        if (!isInstallableBrokerEngine(engine)) throw new Error('Unknown Pack')
-        const pack = await planBrokerPackUpdate(engine)
-        proposals.push({ ...pack.proposals[0]!, stages: ['apply', 'verify'], reference: { engine, plan: JSON.stringify(pack) }, after: ids.filter(other => !other.startsWith('pack:')) })
-        continue
-      }
       const workspaceId = id.slice(id.indexOf(':') + 1)
       const source = unit.owner === 'source'
       const plan = source ? await this.service.sourceUpgrades.plan(workspaceId, true, unit.desired!.version)
@@ -116,13 +97,7 @@ export class ProjectUpdateCoordinator {
       return null
     }
     return {
-      reconcile: async (step, p, op) => {
-        if (p.unit.owner === 'broker-pack') {
-          const engine = p.reference!.engine!
-          if (!isInstallableBrokerEngine(engine)) throw new Error('Unknown Pack')
-          const child = await brokerPackUpdateJournal(engine).read()
-          return child?.phase === 'succeeded' && child.plan.proposals[0]!.fingerprint === p.fingerprint ? { status: 'complete', receipt: child.id } : { status: 'ready' }
-        }
+      reconcile: async (step, p) => {
         const completed = await receipt(p)
         if (completed) return { status: 'complete', receipt: completed }
         if (step.stage === 'verify') return { status: 'unknown', reason: 'The Workspace owner has not proved completion of the approved files' }
@@ -135,12 +110,6 @@ export class ProjectUpdateCoordinator {
         return { status: 'ready' }
       },
       execute: async (_step, p) => {
-        if (p.unit.owner === 'broker-pack') {
-          const engine = p.reference!.engine!
-          if (!isInstallableBrokerEngine(engine)) throw new Error('Unknown Pack')
-          const child = await applyBrokerPackUpdate(engine, JSON.parse(p.reference!.plan!))
-          return child.phase === 'succeeded' ? { status: 'complete', receipt: child.id } : { status: child.phase === 'recovery' ? 'unknown' : 'waiting', reason: child.error ?? 'Pack activation pending' }
-        }
         const workspaceId = p.reference!.workspaceId!
         const result = p.unit.owner === 'source'
           ? await this.service.sourceUpgrades.apply(workspaceId, true, { planDigest: p.fingerprint, targetVersion: p.reference!.targetVersion! })

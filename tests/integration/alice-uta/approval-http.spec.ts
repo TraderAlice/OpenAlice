@@ -6,11 +6,11 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createUTAClient, type GitExportState } from '@traderalice/uta-protocol'
 import { UTAManagerSDK } from '../../../src/services/uta-client/UTAManagerSDK.js'
-import { createTradingRoutes } from '../../../services/uta/src/http/routes-trading.js'
-import { UTAManager } from '../../../services/uta/src/domain/trading/uta-manager.js'
-import { FxService } from '../../../services/uta/src/domain/trading/fx-service.js'
-import { UnifiedTradingAccount } from '../../../services/uta/src/domain/trading/UnifiedTradingAccount.js'
-import { MockBroker } from '../../../services/uta/src/domain/trading/brokers/mock/index.js'
+import { createTradingRoutes } from '../../../src/webui/routes/routes-trading.js'
+import { UTAManager } from '../../../src/domain/trading/uta-manager.js'
+import { FxService } from '../../../src/domain/trading/fx-service.js'
+import { UnifiedTradingAccount } from '../../../src/domain/trading/UnifiedTradingAccount.js'
+import { MockBroker } from '../../../src/domain/trading/brokers/mock/index.js'
 
 let root: string
 let broker: MockBroker

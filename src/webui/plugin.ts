@@ -19,6 +19,9 @@ import { createDispatchRoutes } from './routes/dispatch.js'
 import { createInquiryRoutes } from './routes/inquiries.js'
 import { createTradingProxyRoutes } from './routes/trading-proxy.js'
 import { createTradingConfigRoutes } from './routes/trading-config.js'
+import { createTradingRoutes } from './routes/routes-trading.js'
+import { createSimulatorRoutes } from './routes/routes-simulator.js'
+import { createBrokerPluginRoutes } from './routes/broker.js'
 import { createToolsRoutes } from './routes/tools.js'
 import { createAgentStatusRoutes } from './routes/agent-status.js'
 import { createAgentConversationRoutes } from './routes/agent-conversations.js'
@@ -216,6 +219,7 @@ export class WebPlugin implements Plugin {
         getWorkspaceService: () => this.workspaceServiceRef?.current ?? this.workspaceService,
         ...(ctx.scriptDatafeedManager ? { scriptDatafeedManager: ctx.scriptDatafeedManager } : {}),
         ...(ctx.scriptNewsfeedManager ? { scriptNewsfeedManager: ctx.scriptNewsfeedManager } : {}),
+        ...(ctx.scriptBrokerManager ? { scriptBrokerManager: ctx.scriptBrokerManager } : {}),
       })
     }
 
@@ -249,6 +253,7 @@ export class WebPlugin implements Plugin {
       getWorkspaceService: () => this.workspaceServiceRef?.current ?? this.workspaceService,
       ...(ctx.scriptDatafeedManager ? { scriptDatafeedManager: ctx.scriptDatafeedManager } : {}),
       ...(ctx.scriptNewsfeedManager ? { scriptNewsfeedManager: ctx.scriptNewsfeedManager } : {}),
+      ...(ctx.scriptBrokerManager ? { scriptBrokerManager: ctx.scriptBrokerManager } : {}),
     }, true)
 
     // ==================== Mount route modules ====================
@@ -267,19 +272,30 @@ export class WebPlugin implements Plugin {
     }))
     app.route('/api/ui-layout', createUiLayoutRoutes())
     app.route('/api/market-data', createMarketDataRoutes(ctx))
+    app.route('/api/broker', createBrokerPluginRoutes(ctx))
     app.route('/api/trading/config', createTradingConfigRoutes(ctx))
-    // `/api/trading/*` and `/api/simulator/*` are proxied to the UTA carrier.
-    // UTA is optional, so the proxy owns the unavailable response instead of
-    // making WebPlugin startup fail.
-    const utaProxy = createTradingProxyRoutes({
-      utaBaseUrl: resolveUTAUrl(),
-      getPolicy: ctx.tradingModePolicy,
-    })
-    app.route('/api/trading', utaProxy)
-    app.route('/api/simulator', createTradingProxyRoutes({
-      utaBaseUrl: resolveUTAUrl(),
-      getPolicy: ctx.tradingModePolicy,
-    }))
+    if (ctx.inProcessUtaManager && ctx.fxService && ctx.snapshotService) {
+      const utaCtx = {
+        utaManager: ctx.inProcessUtaManager,
+        fxService: ctx.fxService,
+        snapshotService: ctx.snapshotService,
+        scriptBrokerManager: ctx.scriptBrokerManager,
+        startedAt: ctx.startedAt,
+        getPolicy: ctx.tradingModePolicy,
+      }
+      app.route('/api/trading', createTradingRoutes(utaCtx))
+      app.route('/api/simulator', createSimulatorRoutes(utaCtx))
+    } else {
+      const utaProxy = createTradingProxyRoutes({
+        utaBaseUrl: resolveUTAUrl(),
+        getPolicy: ctx.tradingModePolicy,
+      })
+      app.route('/api/trading', utaProxy)
+      app.route('/api/simulator', createTradingProxyRoutes({
+        utaBaseUrl: resolveUTAUrl(),
+        getPolicy: ctx.tradingModePolicy,
+      }))
+    }
     app.route('/api/tools', createToolsRoutes(ctx.toolCenter))
     app.route('/api/agent-status', createAgentStatusRoutes(ctx))
     app.route('/api/news', createNewsRoutes(ctx))
@@ -346,6 +362,11 @@ export class WebPlugin implements Plugin {
     if (ctx.scriptNewsfeedManager) {
       await ctx.scriptNewsfeedManager.reload().catch((err: unknown) => {
         console.warn('[newsfeed] Failed to load custom script newsfeeds:', err)
+      })
+    }
+    if (ctx.scriptBrokerManager) {
+      await ctx.scriptBrokerManager.reload().catch((err: unknown) => {
+        console.warn('[broker] Failed to load custom broker plugins:', err)
       })
     }
     app.route('/api/workspaces', createWorkspaceRoutes(this.workspaceService))

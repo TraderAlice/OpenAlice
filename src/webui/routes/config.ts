@@ -25,7 +25,6 @@ function parseWires(raw: unknown): Partial<Record<CredentialWireShape, string>> 
   return out
 }
 import type { EngineContext } from '../../core/types.js'
-import { triggerUTARestart } from '../../services/uta-supervisor/restart-trigger.js'
 import { BUILTIN_PRESETS } from '../../ai-providers/presets.js'
 import type { WireShape } from '../../ai-providers/preset-catalog.js'
 import { providerModelCatalog, type ProviderModelCatalogStore } from '../../ai-providers/model-catalog.js'
@@ -453,12 +452,8 @@ export function createConfigRoutes(opts?: ConfigRouteOpts) {
         const fresh = await loadConfig()
         Object.assign(opts.ctx.config, fresh)
       }
-      // trading.json and snapshot.json are consumed by the UTA process at
-      // boot (order-sync and snapshot pump cadence) — bounce UTA via the
-      // Guardian flag protocol, same as broker config edits.
-      // Fire-and-forget: progress is visible through the health badges.
       if (section === 'trading' || section === 'snapshot') {
-        triggerUTARestart().catch(() => { /* surfaced via health badges */ })
+        void opts?.ctx?.reconfigureTradingRuntime?.().catch(() => {})
       }
       // marketData edits are picked up lazily by the provider resolver, and
       // built-in script datafeeds re-sync immediately so FMP API key / extraVendors

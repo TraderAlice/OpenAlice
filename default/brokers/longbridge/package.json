@@ -1,0 +1,10 @@
+{
+  "name": "openalice-broker-longbridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "decimal.js": "^10.6.0",
+    "longbridge": "^4.0.5"
+  }
+}

@@ -1,5 +1,9 @@
 import type { QueryExecutor } from '@traderalice/opentypebb'
 import type { UTAManagerSDK } from '../services/uta-client/index.js'
+import type { UTAManager } from '../domain/trading/uta-manager.js'
+import type { FxService } from '../domain/trading/fx-service.js'
+import type { SnapshotService } from '../domain/trading/snapshot/index.js'
+import type { ScriptBrokerManager } from '../domain/trading/plugin/index.js'
 import type { INewsProvider } from '../domain/news/types.js'
 import type { ScriptNewsfeedManager } from '../domain/news/newsfeed/index.js'
 import type { ProjectWatchlistStore } from '../domain/news/watchlist-store.js'
@@ -72,6 +76,12 @@ export interface EngineContext {
   // now goes through the SDK (e.g. `await utaManager.getAggregatedEquity()`
   // for FX-converted totals).
   utaManager: UTAManagerSDK
+  inProcessUtaManager?: UTAManager
+  fxService?: FxService
+  snapshotService?: SnapshotService
+  scriptBrokerManager?: ScriptBrokerManager
+  reconfigureTradingRuntime?: () => Promise<void>
+  startedAt?: string
   tradingModePolicy: () => TradingModePolicy
   newsProvider?: INewsProvider
   scriptNewsfeedManager?: ScriptNewsfeedManager

@@ -79,6 +79,7 @@ export class McpPlugin implements Plugin {
     const getWorkspaceService = this.getWorkspaceService
     const scriptDatafeedManager = ctx.scriptDatafeedManager
     const scriptNewsfeedManager = ctx.scriptNewsfeedManager
+    const scriptBrokerManager = ctx.scriptBrokerManager
 
     /** Build a per-request McpServer with the global ToolCenter catalog. */
     const createGlobalMcpServer = async () => {
@@ -132,6 +133,7 @@ export class McpPlugin implements Plugin {
         } : {}),
         ...(scriptDatafeedManager ? { scriptDatafeedManager } : {}),
         ...(scriptNewsfeedManager ? { scriptNewsfeedManager } : {}),
+        ...(scriptBrokerManager ? { scriptBrokerManager } : {}),
         // Parity with the CLI gateway so external MCP consumers get the same
         // workspace_path resolution — shared helper, so the two can't drift.
         resolveWorkspace: makeWorkspaceResolver(getWorkspaceService),
@@ -264,6 +266,7 @@ export class McpPlugin implements Plugin {
       getWorkspaceService,
       ...(scriptDatafeedManager ? { scriptDatafeedManager } : {}),
       ...(scriptNewsfeedManager ? { scriptNewsfeedManager } : {}),
+      ...(scriptBrokerManager ? { scriptBrokerManager } : {}),
     })
 
     // LOOPBACK-ONLY, ALWAYS — deliberately NOT honoring OPENALICE_BIND_HOST.

@@ -239,7 +239,7 @@ describe('ExternalOrderMonitoringRow', () => {
     fireEvent.change(select, { target: { value: '5m' } })
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(
-      'Saved — restarting UTA to apply',
+      'Saved',
     ))
     expect(fetchMock).toHaveBeenCalledWith('/api/config/trading', expect.objectContaining({
       method: 'PUT',

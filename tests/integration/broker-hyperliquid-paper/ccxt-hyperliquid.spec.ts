@@ -26,9 +26,9 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import Decimal from 'decimal.js'
 import { Order } from '@traderalice/ibkr'
-import { getTestAccounts, filterByProvider } from '../../../services/uta/src/domain/trading/__test__/e2e/setup.js'
-import type { IBroker } from '../../../services/uta/src/domain/trading/brokers/types.js'
-import '../../../services/uta/src/domain/trading/contract-ext.js'
+import { getTestAccounts, filterByProvider } from '../../../src/domain/trading/__test__/e2e/setup.js'
+import type { IBroker } from '../../../src/domain/trading/brokers/types.js'
+import '../../../src/domain/trading/contract-ext.js'
 
 let broker: IBroker | null = null
 

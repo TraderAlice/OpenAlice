@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import {
   ALICE_BACKEND_WATCH_INCLUDES,
   BACKEND_WATCH_EXCLUDES,
-  UTA_BACKEND_WATCH_INCLUDES,
   buildTsxWatchArgs,
   isBackendHotReloadEnabled,
   resolveDevWatchEnv,
@@ -29,17 +28,6 @@ describe('guardian dev backend hot reload', () => {
       'packages',
       ...BACKEND_WATCH_EXCLUDES.flatMap((path) => ['--exclude', path]),
       'src/main.ts',
-    ])
-
-    expect(buildTsxWatchArgs('services/uta/src/main.ts', UTA_BACKEND_WATCH_INCLUDES, {})).toEqual([
-      'watch',
-      '--clear-screen=false',
-      '--include',
-      'services/uta/src',
-      '--include',
-      'packages',
-      ...BACKEND_WATCH_EXCLUDES.flatMap((path) => ['--exclude', path]),
-      'services/uta/src/main.ts',
     ])
   })
 

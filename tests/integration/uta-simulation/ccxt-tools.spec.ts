@@ -25,12 +25,12 @@ vi.mock('ccxt', () => {
   return { default: { bybit: MockExchange, binance: MockExchange } }
 })
 
-import { CcxtBroker } from '../../../services/uta/src/domain/trading/brokers/ccxt/CcxtBroker.js'
-import { createCcxtProviderTools } from '../../../services/uta/src/domain/trading/brokers/ccxt/ccxt-tools.js'
-import { MockBroker } from '../../../services/uta/src/domain/trading/brokers/mock/MockBroker.js'
-import { UTAManager } from '../../../services/uta/src/domain/trading/uta-manager.js'
-import { UnifiedTradingAccount } from '../../../services/uta/src/domain/trading/UnifiedTradingAccount.js'
-import '../../../services/uta/src/domain/trading/contract-ext.js'
+import { CcxtBroker } from '../../../default/brokers/ccxt/CcxtBroker.ts'
+import { createCcxtProviderTools } from '../../../src/domain/trading/brokers/ccxt/ccxt-tools.js'
+import { MockBroker } from '../../../src/domain/trading/brokers/mock/MockBroker.js'
+import { UTAManager } from '../../../src/domain/trading/uta-manager.js'
+import { UnifiedTradingAccount } from '../../../src/domain/trading/UnifiedTradingAccount.js'
+import '../../../src/domain/trading/contract-ext.js'
 
 function makeSwapMarket(base: string, quote: string): any {
   return {

@@ -1,0 +1,10 @@
+{
+  "name": "openalice-broker-leverup",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "decimal.js": "^10.6.0",
+    "viem": "^2.48.7"
+  }
+}

@@ -9,12 +9,12 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
-import { getTestAccounts, filterByProvider } from '../../../services/uta/src/domain/trading/__test__/e2e/setup.js'
-import { UnifiedTradingAccount } from '../../../services/uta/src/domain/trading/UnifiedTradingAccount.js'
-import { UTAManager } from '../../../services/uta/src/domain/trading/uta-manager.js'
+import { getTestAccounts, filterByProvider } from '../../../src/domain/trading/__test__/e2e/setup.js'
+import { UnifiedTradingAccount } from '../../../src/domain/trading/UnifiedTradingAccount.js'
+import { UTAManager } from '../../../src/domain/trading/uta-manager.js'
 import { createTradingTools } from '@/tool/trading.js'
-import type { IBroker } from '../../../services/uta/src/domain/trading/brokers/types.js'
-import '../../../services/uta/src/domain/trading/contract-ext.js'
+import type { IBroker } from '../../../src/domain/trading/brokers/types.js'
+import '../../../src/domain/trading/contract-ext.js'
 
 let broker: IBroker | null = null
 let uta: UnifiedTradingAccount | null = null
