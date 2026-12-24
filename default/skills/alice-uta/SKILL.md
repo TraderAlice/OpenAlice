@@ -135,6 +135,21 @@ alice-uta market clock                 # is the venue open?
 alice-uta sim price-change --help      # MockBroker only — move a mock price for testing; no-op against real brokers
 ```
 
+## Broker plugins (`alice broker`)
+
+Live brokerage connectors (`alpaca`, `ccxt`, `ibkr`, `leverup`, `longbridge`, and custom venues) run as hot-reloadable Stdio NDJSON plugins managed via `alice broker`:
+
+```bash
+alice broker list                      # inspect plugins, presets & dependency readiness
+alice broker install --id ccxt         # install local dependencies on demand
+alice broker fork --id alpaca          # fork official plugin into THIS Workspace to customize/fix
+alice broker verify --entry brokers/<name>/index.ts
+alice broker register --id <id> --entry brokers/<name>/index.ts
+alice broker restore --id alpaca       # restore official built-in plugin
+```
+
+Read [references/custom-broker.md](references/custom-broker.md) before authoring or forking a broker plugin. Never print or log user API keys/secrets from plugin code.
+
 ## Not here
 
 - **Scheduling is not in `alice-uta`.** Recurring/headless workspace work is

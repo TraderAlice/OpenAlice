@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import Decimal from 'decimal.js'
 import { Contract, Order, OrderState, UNSET_DOUBLE, UNSET_DECIMAL } from '@traderalice/ibkr'
-import { UnifiedTradingAccount } from '../../../services/uta/src/domain/trading/UnifiedTradingAccount.js'
-import type { UnifiedTradingAccountOptions } from '../../../services/uta/src/domain/trading/UnifiedTradingAccount.js'
-import { MockBroker, makeContract, makePosition, makeOpenOrder } from '../../../services/uta/src/domain/trading/brokers/mock/index.js'
-import type { Operation } from '../../../services/uta/src/domain/trading/git/types.js'
-import '../../../services/uta/src/domain/trading/contract-ext.js'
+import { UnifiedTradingAccount } from '../../../src/domain/trading/UnifiedTradingAccount.js'
+import type { UnifiedTradingAccountOptions } from '../../../src/domain/trading/UnifiedTradingAccount.js'
+import { MockBroker, makeContract, makePosition, makeOpenOrder } from '../../../src/domain/trading/brokers/mock/index.js'
+import type { Operation } from '../../../src/domain/trading/git/types.js'
+import '../../../src/domain/trading/contract-ext.js'
 
 function createUTA(broker?: MockBroker, options?: UnifiedTradingAccountOptions): { uta: UnifiedTradingAccount; broker: MockBroker } {
   const b = broker ?? new MockBroker()

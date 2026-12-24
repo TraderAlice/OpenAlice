@@ -20,6 +20,7 @@ import type { IEntityStore } from '../core/entity-store.js'
 import type { WorkspaceService } from '../workspaces/service.js'
 import type { ScriptDatafeedManager } from '../domain/market-data/datafeed/script-manager.js'
 import type { ScriptNewsfeedManager } from '../domain/news/newsfeed/script-manager.js'
+import type { ScriptBrokerManager } from '../domain/trading/plugin/plugin-manager.js'
 import { registerCliRoutes } from './cli.js'
 
 export interface LocalToolGatewayDeps {
@@ -30,6 +31,7 @@ export interface LocalToolGatewayDeps {
   readonly getWorkspaceService: () => WorkspaceService | null
   readonly scriptDatafeedManager?: ScriptDatafeedManager
   readonly scriptNewsfeedManager?: ScriptNewsfeedManager
+  readonly scriptBrokerManager?: ScriptBrokerManager
 }
 
 export function mountLocalToolGateway(app: Hono, deps: LocalToolGatewayDeps): void {
@@ -56,6 +58,7 @@ export class LocalToolGatewayPlugin implements Plugin {
       ...this.deps,
       ...(ctx.scriptDatafeedManager ? { scriptDatafeedManager: ctx.scriptDatafeedManager } : {}),
       ...(ctx.scriptNewsfeedManager ? { scriptNewsfeedManager: ctx.scriptNewsfeedManager } : {}),
+      ...(ctx.scriptBrokerManager ? { scriptBrokerManager: ctx.scriptBrokerManager } : {}),
     })
     this.server = serve({ fetch: app.fetch, port: this.port, hostname: '127.0.0.1' }, (info) => {
       console.log(`local tool gateway listening on http://127.0.0.1:${info.port}/cli`)

@@ -55,7 +55,6 @@ export const ASAR_REQUIRED_FILES = [
   'dist/electron/companion.js',
   'dist/electron/companion-preload.js',
   'dist/electron/companion-sound.js',
-  'services/uta/dist/uta.js',
   'services/connector/dist/connector.cjs',
   'node_modules/dugite/package.json',
   'node_modules/dugite/build/lib/index.js',

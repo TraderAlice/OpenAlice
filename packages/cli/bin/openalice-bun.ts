@@ -44,11 +44,6 @@ async function main(): Promise<number> {
         await runAliceEntrypoint()
         return 0
       }
-      case 'uta': {
-        const { startUTAService } = await import('../../../services/uta/src/main.js')
-        await startUTAService()
-        return 0
-      }
       case 'connector': {
         const { startConnectorService } = await import('../../../services/connector/src/main.js')
         await startConnectorService()

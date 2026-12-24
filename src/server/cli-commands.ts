@@ -161,6 +161,7 @@ const BASE_EXPORTS: Record<string, CliExport> = {
       template: 'Preview or apply managed Workspace-template updates',
       datafeed: 'Verify, register, bind, and reload custom Workspace TS/Python K-line scrapers',
       newsfeed: 'Verify, register, fork, restore, and pull custom or official Newsfeed hot scrapers',
+      broker: 'Verify, install, register, fork, and restore pluggable UTA Broker Plugins (TS/Python/native binary)',
     },
     commands: {
       // Peer commands only provide collaboration addresses. Coding Agents use
@@ -277,6 +278,16 @@ const BASE_EXPORTS: Record<string, CliExport> = {
         list: 'newsfeed_list',
         reload: 'newsfeed_reload',
         pull: 'newsfeed_pull',
+      },
+      broker: {
+        list: 'broker_list',
+        verify: 'broker_verify',
+        install: 'broker_install',
+        register: 'broker_register',
+        unregister: 'broker_unregister',
+        fork: 'broker_fork',
+        restore: 'broker_restore',
+        reload: 'broker_reload',
       },
     },
   },

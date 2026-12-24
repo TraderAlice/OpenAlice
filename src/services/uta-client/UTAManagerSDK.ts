@@ -26,11 +26,14 @@ import type {
 } from '@traderalice/uta-protocol'
 import type { ContractDescription, Contract, ContractDetails } from '@traderalice/ibkr'
 import type { ReconnectResult } from '../../core/types.js'
+import type { UTAManager } from '../../domain/trading/uta-manager.js'
 import { triggerUTARestart } from '../uta-supervisor/restart-trigger.js'
 import { UTAAccountSDK, NotImplementedInSDK } from './UTAAccountSDK.js'
 
 export interface UTAManagerSDKDeps {
   client: UTAClient
+  /** Direct in-process UTAManager after UTA process merge — eliminates Guardian restart flag bounces. */
+  inProcessManager?: UTAManager
   /** Offline/lite mode reason. Getter form lets product-mode changes take
    *  effect without reconstructing the SDK. */
   unavailableReason?: string | (() => string | undefined)
@@ -40,11 +43,13 @@ export interface UTAManagerSDKDeps {
 
 export class UTAManagerSDK {
   private readonly client: UTAClient
+  private readonly inProcessManager?: UTAManager
   private readonly unavailableReason?: string | (() => string | undefined)
   private readonly readonlyMutationReason?: () => string | undefined
 
   constructor(deps: UTAManagerSDKDeps) {
     this.client = deps.client
+    this.inProcessManager = deps.inProcessManager
     this.unavailableReason = deps.unavailableReason
     this.readonlyMutationReason = deps.readonlyMutationReason
   }
@@ -181,21 +186,24 @@ export class UTAManagerSDK {
    *  with multiple live UTAs see a brief reconnect window. Acceptable
    *  for v1; finer-grained reconnect can land alongside per-UTA hot
    *  reload in a future step. */
-  async reconnectUTA(_id: string): Promise<ReconnectResult> {
+  async reconnectUTA(id: string): Promise<ReconnectResult> {
     const unavailable = this.getUnavailableReason()
     if (unavailable) return { success: false, error: unavailable }
+    if (this.inProcessManager) {
+      return this.inProcessManager.reconnectUTA(id)
+    }
     const r = await triggerUTARestart()
     if (r.triggered && r.ready) return { success: true, message: 'UTA restarted' }
     return { success: false, error: r.error ?? 'UTA restart did not complete' }
   }
 
-  /** Same shape: triggers UTA restart so the new process picks up the
-   *  caller-side write to `accounts.json`. */
-  async removeUTA(_id: string): Promise<void> {
+  async removeUTA(id: string): Promise<void> {
     if (this.getUnavailableReason()) return
+    if (this.inProcessManager) {
+      await this.inProcessManager.removeUTA(id)
+      return
+    }
     await triggerUTARestart().catch((err) => {
-      // Best-effort — config-route caller has already deleted from disk;
-      // not blocking the response on UTA respawn completion.
       console.warn('[uta-sdk] removeUTA restart trigger failed:', err instanceof Error ? err.message : err)
     })
   }

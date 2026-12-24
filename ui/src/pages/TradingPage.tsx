@@ -7,7 +7,9 @@ import { useTradingConfig } from '../hooks/useTradingConfig'
 import { useAccountHealth } from '../hooks/useAccountHealth'
 import { useBrokerPackReadiness, deriveAccountInteractionPolicy } from '../hooks/useBrokerPackReadiness'
 import { PageHeader } from '../components/PageHeader'
+import { SegmentedControl } from '../components/SegmentedControl'
 import { AccountReadinessBadge } from '../components/uta/BrokerPackGate'
+import { BrokerPluginsSection } from '../components/uta/BrokerPluginsSection'
 import { CreateUTADialog } from '../components/uta/CreateUTADialog'
 import { EditUTADialog } from '../components/uta/EditUTADialog'
 import { fmt } from '../lib/format'
@@ -99,7 +101,7 @@ export function ExternalOrderMonitoringRow() {
     try {
       const saved = await saveTradingRuntimeConfigPatch({ observeExternalOrdersEvery: next })
       setRuntimeConfig(saved)
-      setMsg('Saved — restarting UTA to apply')
+      setMsg('Saved')
       setTimeout(() => setMsg(''), 4000)
     } catch (err) {
       setValue(prev)
@@ -178,7 +180,7 @@ export function KeylessDataSourcesRow({ ccxtPack, onInstall }: {
     try {
       const saved = await saveTradingRuntimeConfigPatch({ keylessDataSources: nextSources })
       setRuntimeConfig(saved)
-      setMsg('Saved — restarting UTA to apply')
+      setMsg('Saved')
       setTimeout(() => setMsg(''), 4000)
     } catch (err) {
       setRuntimeConfig(prev)
@@ -335,6 +337,7 @@ export function TradingPage() {
   const brokerReadiness = useBrokerPackReadiness()
   const openOrFocus = useWorkspace((s) => s.openOrFocus)
   const setSidebar = useWorkspace((s) => s.setSidebar)
+  const [view, setView] = useState<'accounts' | 'plugins'>('accounts')
   const [showAdd, setShowAdd] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [presets, setPresets] = useState<BrokerPreset[]>([])
@@ -343,8 +346,12 @@ export function TradingPage() {
   const [serviceStatus, setServiceStatus] = useState<TradingServiceStatus | null>(null)
   const brokerPacks = brokerReadiness.data?.packs ?? []
 
-  useEffect(() => {
+  const refreshPresets = () => {
     api.trading.getBrokerPresets().then(r => setPresets(r.presets)).catch(() => {})
+  }
+
+  useEffect(() => {
+    refreshPresets()
   }, [])
 
   const hasReadableAccount = tc.utas.some((uta) => brokerReadiness.forAccount(uta).operational && uta.enabled !== false)
@@ -443,56 +450,78 @@ export function TradingPage() {
     <div className="flex flex-col flex-1 min-h-0">
       <PageHeader
         title="Broker"
-        live={lastUpdated && equity?.accounts.some((row) => brokerReadiness.data?.accounts.some(
+        right={
+          <SegmentedControl<'accounts' | 'plugins'>
+            ariaLabel="Broker section"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'accounts', label: 'Accounts' },
+              { value: 'plugins', label: 'Plugins' },
+            ]}
+          />
+        }
+        live={view === 'accounts' && lastUpdated && equity?.accounts.some((row) => brokerReadiness.data?.accounts.some(
           (account) => account.accountId === row.id && account.operational,
         )) ? { lastUpdated } : undefined}
       />
 
       <SettingsScrollArea className="px-4 py-5 md:px-6">
         <div className="max-w-[820px] mx-auto space-y-4">
-          {serviceStatus?.available === false && <TradingServiceOfflineBanner status={serviceStatus} />}
-          <MissingBrokerPacksNotice packs={brokerPacks} onInstall={brokerReadiness.install} />
-          {tc.utas.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border pb-8 text-center">
-              <SharedEmptyState
-                title="No UTAs configured"
-                description="Connect a crypto exchange or brokerage to start automated trading."
-              />
-              <Button type="button" onClick={() => setShowAdd(true)}>+ Add UTA</Button>
-            </div>
+          {view === 'plugins' ? (
+            <BrokerPluginsSection
+              onPluginsChanged={() => {
+                refreshPresets()
+                void brokerReadiness.refresh()
+              }}
+            />
           ) : (
-            <div className="space-y-2.5">
-              {tc.utas.map((uta) => {
-                const equityRow = equity?.accounts.find(a => a.id === uta.id) ?? null
-                const readiness = brokerReadiness.forAccount(uta)
-                return (
-                  <UTACard
-                    key={uta.id}
-                    uta={uta}
-                    preset={presets.find(p => p.id === uta.presetId)}
-                    health={healthMap[uta.id]}
-                    readiness={readiness}
-                    equity={equityRow}
-                    onClick={() => setEditingId(uta.id)}
+            <>
+              {serviceStatus?.available === false && <TradingServiceOfflineBanner status={serviceStatus} />}
+              <MissingBrokerPacksNotice packs={brokerPacks} onInstall={brokerReadiness.install} />
+              {tc.utas.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-border pb-8 text-center">
+                  <SharedEmptyState
+                    title="No UTAs configured"
+                    description="Connect a crypto exchange or brokerage to start automated trading."
                   />
-                )
-              })}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setShowAdd(true)}
-                className="h-auto min-h-12 w-full border-dashed text-muted-foreground"
-              >
-                + Add UTA
-              </Button>
-            </div>
-          )}
+                  <Button type="button" onClick={() => { refreshPresets(); setShowAdd(true) }}>+ Add UTA</Button>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {tc.utas.map((uta) => {
+                    const equityRow = equity?.accounts.find(a => a.id === uta.id) ?? null
+                    const readiness = brokerReadiness.forAccount(uta)
+                    return (
+                      <UTACard
+                        key={uta.id}
+                        uta={uta}
+                        preset={presets.find(p => p.id === uta.presetId)}
+                        health={healthMap[uta.id]}
+                        readiness={readiness}
+                        equity={equityRow}
+                        onClick={() => setEditingId(uta.id)}
+                      />
+                    )
+                  })}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => { refreshPresets(); setShowAdd(true) }}
+                    className="h-auto min-h-12 w-full border-dashed text-muted-foreground"
+                  >
+                    + Add UTA
+                  </Button>
+                </div>
+              )}
 
-          <KeylessDataSourcesRow
-            ccxtPack={brokerPacks.find((row) => row.engine === 'ccxt')}
-            onInstall={() => brokerReadiness.install('ccxt')}
-          />
-          {tc.utas.length > 0 && <ExternalOrderMonitoringRow />}
+              <KeylessDataSourcesRow
+                ccxtPack={brokerPacks.find((row) => row.engine === 'ccxt')}
+                onInstall={() => brokerReadiness.install('ccxt')}
+              />
+              {tc.utas.length > 0 && <ExternalOrderMonitoringRow />}
+            </>
+          )}
         </div>
       </SettingsScrollArea>
 

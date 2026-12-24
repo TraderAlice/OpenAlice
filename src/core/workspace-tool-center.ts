@@ -46,6 +46,7 @@ import type {
 import type { OrchestrationManager } from '../workspaces/orchestration/index.js'
 import type { ScriptDatafeedManager } from '../domain/market-data/datafeed/script-manager.js'
 import type { ScriptNewsfeedManager } from '../domain/news/newsfeed/script-manager.js'
+import type { ScriptBrokerManager } from '../domain/trading/plugin/plugin-manager.js'
 
 export type WorkspaceConversationTarget =
   | { kind: 'resume'; resumeId: string }
@@ -359,6 +360,8 @@ export interface WorkspaceToolContext {
   scriptDatafeedManager?: ScriptDatafeedManager
   /** Project-scoped official & Workspace Newsfeed hot-scraper manager (alice newsfeed CLI). */
   scriptNewsfeedManager?: ScriptNewsfeedManager
+  /** Project-scoped official & Workspace UTA Broker Plugin manager (alice broker CLI). */
+  scriptBrokerManager?: ScriptBrokerManager
 }
 
 // ==================== Factory shape ====================

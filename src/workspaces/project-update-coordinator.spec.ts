@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { WorkspaceService } from './service.js'
-vi.mock('../services/broker-packs/installer.js', () => ({ getBrokerPackLocalStatus: vi.fn(async () => ({ installed: false, source: 'workspace' })) }))
 vi.mock('./alice-harness-assets.js', () => ({ aliceHarnessSourceVersion: vi.fn(async () => 'skills-2') }))
 import { ProjectUpdateCoordinator } from './project-update-coordinator.js'
 

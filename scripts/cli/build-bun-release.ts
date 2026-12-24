@@ -2,7 +2,6 @@ import { signCliMacOS } from './sign-cli-macos.mjs'
 import { verifyCliReleaseArchive } from './verify-cli-release.mjs'
 import { requireBunVersion } from './bun-toolchain.mjs'
 import { acceptNativeUpgrade } from './native-upgrade-acceptance.mjs'
-import { writeDevBrokerBinding } from './dev-broker-binding.mjs'
 import { runtimeCompileOptions } from './bun-compile-options.js'
 import { createHash } from 'node:crypto'
 import {
@@ -89,6 +88,8 @@ if (!build.success) {
 }
 const buildDurationMs = Math.round(performance.now() - buildStartedAt)
 
+await import('../build-ibkr-plugin-wire.ts')
+
 await Promise.all([
   copyTree('ui/dist'),
   copyTree('default'),
@@ -100,8 +101,6 @@ await Promise.all([
 await mkdir(join(releaseRoot, 'licenses'), { recursive: true })
 await cp(join(repositoryRoot, 'node_modules/dugite/LICENSE'), join(releaseRoot, 'licenses/dugite-LICENSE'))
 await materializeWorkspaceCli()
-
-await writeDevBrokerBinding(resourceRoot, { commit: process.env['OPENALICE_DEV_COMMIT'], inputDir: join(repositoryRoot, 'dist/dev-broker-packs'), version: product.version, platform: platformName, arch: process.arch })
 
 const signature = platformName === 'darwin' ? signCliMacOS(executablePath, process.arch) : undefined
 

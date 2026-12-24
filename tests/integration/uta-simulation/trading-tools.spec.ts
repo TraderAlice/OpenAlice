@@ -2,13 +2,13 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import Decimal from 'decimal.js'
 import { ContractDescription, Order, OrderState, UNSET_DOUBLE, UNSET_DECIMAL } from '@traderalice/ibkr'
 // Alice tool integration with in-process UTA/MockBroker; no HTTP carrier or venue.
-import type { OpenOrder } from '../../../services/uta/src/domain/trading/brokers/types.js'
-import { MockBroker, makeContract } from '../../../services/uta/src/domain/trading/brokers/mock/index.js'
-import { UTAManager } from '../../../services/uta/src/domain/trading/uta-manager.js'
-import { UnifiedTradingAccount } from '../../../services/uta/src/domain/trading/UnifiedTradingAccount.js'
+import type { OpenOrder } from '../../../src/domain/trading/brokers/types.js'
+import { MockBroker, makeContract } from '../../../src/domain/trading/brokers/mock/index.js'
+import { UTAManager } from '../../../src/domain/trading/uta-manager.js'
+import { UnifiedTradingAccount } from '../../../src/domain/trading/UnifiedTradingAccount.js'
 import type { UTAManagerSDK } from '@/services/uta-client/index.js'
 import { createTradingTools } from '@/tool/trading.js'
-import '../../../services/uta/src/domain/trading/contract-ext.js'
+import '../../../src/domain/trading/contract-ext.js'
 
 function makeUta(broker: MockBroker): UnifiedTradingAccount {
   return new UnifiedTradingAccount(broker)

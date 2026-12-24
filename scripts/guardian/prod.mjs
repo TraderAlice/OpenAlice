@@ -277,42 +277,6 @@ async function readConnectorEnabled() {
   }
 }
 
-function makeUTASpec() {
-  const processSpec = runtimeProcessSpec({
-    role: 'uta',
-    legacyPath: 'services/uta/dist/uta.js',
-    provider: RUNTIME_PROVIDER,
-    executable: RUNTIME_EXECUTABLE,
-    nodeBinary: NODE_BINARY,
-  })
-  return {
-    ...processSpec,
-    env: {
-      ...GUARDIAN_CHILD_ENV,
-      ...ALICE_PROJECT_ENV,
-      OPENALICE_UTA_PORT: String(UTA_PORT),
-      OPENALICE_HOME: DATA_HOME,
-      AQ_LAUNCHER_ROOT: LAUNCHER_ROOT,
-      OPENALICE_LAUNCHER: LAUNCHER,
-      OPENALICE_GUARDIAN_PID: String(process.pid),
-      OPENALICE_GUARDIAN_STARTED_AT: String(GUARDIAN_STARTED_AT),
-      ...(TAKEOVER ? { OPENALICE_TAKEOVER: '1' } : {}),
-    },
-  }
-}
-
-function spawnUTA() {
-  const spec = makeUTASpec()
-  const child = spawn(spec.cmd, spec.args, { env: spec.env, stdio: 'inherit' })
-  child.once('exit', (code, signal) => {
-    if (utaChild === child) utaChild = null
-    if (stopping || restartingUTA) return
-    utaStatus = 'offline'
-    console.error(`[guardian/prod] UTA exited unexpectedly (code=${code}, signal=${signal}) — trading offline, Alice stays up`)
-  })
-  return child
-}
-
 function spawnConnector() {
   const spec = runtimeProcessSpec({
     role: 'connector',
@@ -585,7 +549,6 @@ async function startFlagWatcher() {
       const flagName = FLAG_PATH.slice(FLAG_PATH.lastIndexOf('/') + 1)
       const connectorFlagName = CONNECTOR_FLAG_PATH.slice(CONNECTOR_FLAG_PATH.lastIndexOf('/') + 1)
       for await (const evt of watcher) {
-        if (evt.filename === flagName) fire('uta')
         if (evt.filename === connectorFlagName) fire('connector')
       }
     } catch (err) {
@@ -627,7 +590,7 @@ export async function startGuardianRuntime() {
   console.log(`[guardian/prod] data  → ${DATA_HOME}`)
   console.log(`[guardian/prod] project → ${ALICE_PROJECT.displayName} (${ALICE_PROJECT.id})`)
   console.log(`[guardian/prod] product → ${PROJECT_PRODUCT}`)
-  console.log(`[guardian/prod] UTA   → ${SKIP_UTA ? (PROJECT_PRODUCT === 'nano' ? 'disabled (NanoAlice)' : 'disabled (trading mode lite)') : UTA_URL}`)
+  console.log(`[guardian/prod] UTA   → ${SKIP_UTA ? (PROJECT_PRODUCT === 'nano' ? 'disabled (NanoAlice)' : 'disabled (trading mode lite)') : 'in-process (Alice + stdio broker plugins)'}`)
   console.log(`[guardian/prod] Connector → ${CONNECTOR_URL} (optional)`)
   console.log(`[guardian/prod] Alice → http://${BIND_HOST}:${WEB_PORT}`)
   console.log(`[guardian/prod] Tools → http://127.0.0.1:${MCP_PORT}/cli`)
@@ -655,15 +618,8 @@ export async function startGuardianRuntime() {
   })
   console.log(`[guardian/prod] Control → ${guardianControlServer.endpoint}`)
 
-  if (!SKIP_UTA) {
-    utaStatus = 'starting'
-    utaChild = spawnUTA()
-    void waitForUTA().then((ready) => {
-      utaStatus = ready ? 'ready' : 'offline'
-      if (ready) console.log('[guardian/prod] UTA ready')
-      else console.warn('[guardian/prod] UTA did not become ready within 15s — continuing with trading offline')
-    })
-  }
+  // UTA now runs in-process inside Alice (broker plugins spawn on demand).
+  utaStatus = SKIP_UTA ? 'disabled' : 'ready'
 
   if (await readConnectorEnabled()) {
     connectorStatus = 'starting'

@@ -1,0 +1,10 @@
+{
+  "name": "openalice-broker-ccxt",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "ccxt": "^4.5.78",
+    "decimal.js": "^10.6.0"
+  }
+}

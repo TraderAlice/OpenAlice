@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   writeConfigSection: vi.fn(),
-  triggerUTARestart: vi.fn(),
+  reconfigureTradingRuntime: vi.fn(),
 }))
 
 vi.mock('../../core/config.js', async () => {
@@ -13,21 +13,22 @@ vi.mock('../../core/config.js', async () => {
   }
 })
 
-vi.mock('../../services/uta-supervisor/restart-trigger.js', () => ({
-  triggerUTARestart: mocks.triggerUTARestart,
-}))
-
 import { createConfigRoutes } from './config.js'
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.writeConfigSection.mockImplementation(async (_section, body) => body)
-  mocks.triggerUTARestart.mockResolvedValue({ triggered: true, ready: true })
+  mocks.reconfigureTradingRuntime.mockResolvedValue(undefined)
 })
 
 describe('snapshot config route', () => {
-  it('requests a supervised UTA restart after persisting snapshot settings', async () => {
-    const routes = createConfigRoutes()
+  it('reconfigures the in-process trading runtime after persisting snapshot settings', async () => {
+    const routes = createConfigRoutes({
+      ctx: {
+        config: { snapshot: { enabled: false, every: '15m' } },
+        reconfigureTradingRuntime: mocks.reconfigureTradingRuntime,
+      } as never,
+    })
     const response = await routes.request('/snapshot', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -40,6 +41,6 @@ describe('snapshot config route', () => {
       enabled: true,
       every: '2h',
     })
-    await vi.waitFor(() => expect(mocks.triggerUTARestart).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(mocks.reconfigureTradingRuntime).toHaveBeenCalledOnce())
   })
 })

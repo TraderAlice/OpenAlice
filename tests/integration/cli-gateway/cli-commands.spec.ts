@@ -32,6 +32,9 @@ import { sessionRenameFactory } from '../../../src/tool/session-rename.js'
 import { sessionToolFactories } from '../../../src/tool/session-tools.js'
 import { headlessToolFactories } from '../../../src/tool/headless-tools.js'
 import { workspaceRuntimeToolFactories } from '../../../src/tool/workspace-runtime-tools.js'
+import { datafeedToolFactories } from '../../../src/tool/datafeed-tools.js'
+import { newsfeedWorkspaceToolFactories } from '../../../src/tool/newsfeed-tools.js'
+import { brokerWorkspaceToolFactories } from '../../../src/tool/broker-tools.js'
 import { provenanceShowFactory } from '../../../src/tool/provenance-show.js'
 import { conversationToolFactories } from '../../../src/tool/conversation.js'
 import { artifactConversationToolFactories } from '../../../src/tool/conversation-artifacts.js'
@@ -129,6 +132,9 @@ describe('CLI_EXPORTS — workspace export (scoped collaboration tools)', () => 
   for (const f of sessionToolFactories) wtc.register(f)
   for (const f of headlessToolFactories) wtc.register(f)
   for (const f of workspaceRuntimeToolFactories) wtc.register(f)
+  for (const f of datafeedToolFactories) wtc.register(f)
+  for (const f of newsfeedWorkspaceToolFactories) wtc.register(f)
+  for (const f of brokerWorkspaceToolFactories) wtc.register(f)
   const built = wtc.build({
     workspaceId: 'ws-test',
     workspaceLabel: 'test',
@@ -186,12 +192,13 @@ describe('CLI_EXPORTS — structure', () => {
     }
   })
 
-  it('keeps mapping targets unique except the shipped analysis search-bars alias', () => {
+  it('keeps mapping targets unique except shipped backwards-compatible data aliases', () => {
+    const allowedDataAliases = new Set(['searchBars', 'globRss', 'grepRss', 'windowRss', 'readRss'])
     for (const [key, exp] of Object.entries(CLI_EXPORTS)) {
       const seen = new Set<string>()
       for (const verbs of Object.values(exp.commands)) {
         for (const toolName of Object.values(verbs)) {
-          if (!(key === 'data' && toolName === 'searchBars')) {
+          if (!(key === 'data' && allowedDataAliases.has(toolName))) {
             expect(seen.has(toolName), `${key}: duplicate mapping target: ${toolName}`).toBe(false)
           }
           seen.add(toolName)
