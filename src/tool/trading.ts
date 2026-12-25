@@ -90,12 +90,12 @@ async function settlePerAccount<U extends { id: string }, T>(
  * Order id comes from the top-level string field: the inner `order.orderId`
  * is the IBKR number form and float-truncates 19-digit CCXT ids (…344→…300).
  */
-function summarizeOrder(o: OpenOrder, source: string, stringOrderId?: string) {
+function summarizeOrder(o: OpenOrder, source: string) {
   const order = o.order as unknown as Record<string, unknown>
   const innerId = order['orderId']
   return {
     source,
-    orderId: stringOrderId ?? o.orderId ?? (innerId != null ? String(innerId) : ''),
+    orderId: o.orderId ?? (innerId != null ? String(innerId) : ''),
     aliceId: o.contract.aliceId ?? '',
     symbol: o.contract.symbol || o.contract.localSymbol || '',
     status: o.orderState.status,
@@ -459,7 +459,7 @@ If the result is an object with a \`degraded\` array, one or more accounts could
           // dual-impl world.
           const ids = orderIds ?? uta.getPendingOrderIds().map(p => p.orderId)
           const orders = await uta.getOrders(ids)
-          return orders.map((o, i) => summarizeOrder(o, uta.id, ids[i]))
+          return orders.map(o => summarizeOrder(o, uta.id))
         })
         const summaries = ok.flat()
         const markers = {
