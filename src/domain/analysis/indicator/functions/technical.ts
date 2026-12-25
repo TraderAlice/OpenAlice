@@ -6,8 +6,9 @@
  * 接受 number[] 或 TrackedValues（自动提取 values）
  */
 
+import { atr, bbands, ema, mfi, obv, rsi, rvol, typprice, vwap } from 'ta-lib/js'
 import { toValues, type TrackedValues } from '../types'
-import { EMA } from './statistics'
+import { latest } from './statistics'
 
 type NumericInput = number[] | TrackedValues
 
@@ -18,28 +19,7 @@ export function RSI(data: NumericInput, period: number = 14): number {
     throw new Error(`RSI requires at least ${period + 1} data points, got ${v.length}`)
   }
 
-  const changes: number[] = []
-  for (let i = 1; i < v.length; i++) {
-    changes.push(v[i] - v[i - 1])
-  }
-
-  const gains = changes.map((c) => (c > 0 ? c : 0))
-  const losses = changes.map((c) => (c < 0 ? -c : 0))
-
-  let avgGain = gains.slice(0, period).reduce((acc, val) => acc + val, 0) / period
-  let avgLoss = losses.slice(0, period).reduce((acc, val) => acc + val, 0) / period
-
-  for (let i = period; i < gains.length; i++) {
-    avgGain = (avgGain * (period - 1) + gains[i]) / period
-    avgLoss = (avgLoss * (period - 1) + losses[i]) / period
-  }
-
-  if (avgLoss === 0) {
-    return 100
-  }
-
-  const rs = avgGain / avgLoss
-  return 100 - 100 / (1 + rs)
+  return latest(rsi(v, { timePeriod: period }).values)
 }
 
 /** Bollinger Bands (BBANDS) */
@@ -53,19 +33,19 @@ export function BBANDS(
     throw new Error(`BBANDS requires at least ${period} data points, got ${v.length}`)
   }
 
-  const slice = v.slice(-period)
-  const middle = slice.reduce((acc, val) => acc + val, 0) / period
-  const variance = slice.reduce((acc, val) => acc + Math.pow(val - middle, 2), 0) / period
-  const stdDev = Math.sqrt(variance)
-
+  const bands = bbands(v, { timePeriod: period, nbDevUp: stdDevMultiplier, nbDevDn: stdDevMultiplier })
   return {
-    upper: middle + stdDev * stdDevMultiplier,
-    middle,
-    lower: middle - stdDev * stdDevMultiplier,
+    upper: latest(bands.outUpperBand),
+    middle: latest(bands.outMiddleBand),
+    lower: latest(bands.outLowerBand),
   }
 }
 
-/** MACD (Moving Average Convergence Divergence) */
+/**
+ * MACD (Moving Average Convergence Divergence). Built from three EMAs rather
+ * than TA-Lib's `macd`, which seeds the fast EMA later and so gives other
+ * values on a short history.
+ */
 export function MACD(
   data: NumericInput,
   fastPeriod: number = 12,
@@ -73,32 +53,23 @@ export function MACD(
   signalPeriod: number = 9,
 ): { macd: number; signal: number; histogram: number } {
   const v = toValues(data)
+  if (fastPeriod > slowPeriod) {
+    throw new Error(`MACD requires fast <= slow, got fast=${fastPeriod} and slow=${slowPeriod}`)
+  }
   if (v.length < slowPeriod + signalPeriod) {
     throw new Error(
       `MACD requires at least ${slowPeriod + signalPeriod} data points, got ${v.length}`,
     )
   }
 
-  const fastEMA = EMA(v, fastPeriod)
-  const slowEMA = EMA(v, slowPeriod)
-  const macdValue = fastEMA - slowEMA
+  const fast = ema(v, { timePeriod: fastPeriod })
+  const slow = ema(v, { timePeriod: slowPeriod })
+  const offset = slow.begIdx - fast.begIdx
+  const line = slow.values.map((s, i) => fast.values[i + offset] - s)
 
-  const macdHistory: number[] = []
-  for (let i = slowPeriod; i <= v.length; i++) {
-    const slice = v.slice(0, i)
-    const fast = EMA(slice, fastPeriod)
-    const slow = EMA(slice, slowPeriod)
-    macdHistory.push(fast - slow)
-  }
-
-  const signalValue = EMA(macdHistory, signalPeriod)
-  const histogram = macdValue - signalValue
-
-  return {
-    macd: macdValue,
-    signal: signalValue,
-    histogram,
-  }
+  const macd = latest(line)
+  const signal = latest(ema(line, { timePeriod: signalPeriod }).values)
+  return { macd, signal, histogram: macd - signal }
 }
 
 /** Average True Range (ATR) */
@@ -115,22 +86,7 @@ export function ATR(
     throw new Error(`ATR requires at least ${period + 1} data points for all arrays`)
   }
 
-  const trueRanges: number[] = []
-  for (let i = 1; i < h.length; i++) {
-    const tr = Math.max(
-      h[i] - l[i],
-      Math.abs(h[i] - c[i - 1]),
-      Math.abs(l[i] - c[i - 1]),
-    )
-    trueRanges.push(tr)
-  }
-
-  let atr = trueRanges.slice(0, period).reduce((acc, val) => acc + val, 0) / period
-  for (let i = period; i < trueRanges.length; i++) {
-    atr = (atr * (period - 1) + trueRanges[i]) / period
-  }
-
-  return atr
+  return latest(atr({ high: h, low: l, close: c }, { timePeriod: period }).values)
 }
 
 /**
@@ -147,15 +103,12 @@ export function RVOL(volumes: NumericInput, period: number = 20): number {
     throw new Error(`RVOL requires at least ${period + 1} data points, got ${v.length}`)
   }
 
-  const latest = v[v.length - 1]
-  const prior = v.slice(-period - 1, -1) // the `period` bars before the latest
-  const avg = prior.reduce((acc, val) => acc + val, 0) / period
-
-  if (avg === 0) {
+  const ratio = latest(rvol({ volume: v }, { timePeriod: period }).values)
+  if (!Number.isFinite(ratio)) {
     throw new Error('RVOL requires a non-zero average baseline volume')
   }
 
-  return latest / avg
+  return ratio
 }
 
 /**
@@ -173,20 +126,16 @@ export function OBV(closes: NumericInput, volumes: NumericInput): number {
     )
   }
 
-  let obv = 0
-  for (let i = 1; i < c.length; i++) {
-    if (c[i] > c[i - 1]) obv += vol[i]
-    else if (c[i] < c[i - 1]) obv -= vol[i]
-    // unchanged close: OBV unchanged
-  }
-
-  return obv
+  // TA-Lib starts the total at the first bar's volume.
+  const { values } = obv(c, { volume: vol })
+  return latest(values) - values[0]
 }
 
 /**
  * Money Flow Index (MFI) — a volume-weighted RSI on the typical price
  * ((H+L+C)/3), bounded 0–100. Above ~80 = overbought on heavy money inflow,
- * below ~20 = oversold. Needs highs/lows/closes/volumes of equal length.
+ * below ~20 = oversold. Throws when no money flowed in the window: 0 or 100
+ * would read as an extreme. Needs highs/lows/closes/volumes of equal length.
  */
 export function MFI(
   highs: NumericInput,
@@ -208,19 +157,21 @@ export function MFI(
     throw new Error(`MFI requires at least ${period + 1} data points for all arrays`)
   }
 
-  const typical = h.map((_, i) => (h[i] + l[i] + c[i]) / 3)
+  const prices = { high: h, low: l, close: c, volume: vol }
+  const value = latest(mfi(prices, { timePeriod: period }).values)
 
-  let positiveFlow = 0
-  let negativeFlow = 0
-  for (let i = h.length - period; i < h.length; i++) {
-    const rawFlow = typical[i] * vol[i]
-    if (typical[i] > typical[i - 1]) positiveFlow += rawFlow
-    else if (typical[i] < typical[i - 1]) negativeFlow += rawFlow
+  // Two equal typical prices can differ in their last digit, hence the margin.
+  const typical = typprice(prices).values
+  const start = h.length - period
+  if (typical.some((t, i) => i >= start && t < 0)) {
+    throw new Error('MFI requires prices of 0 or more')
+  }
+  const moved = (i: number) => Math.abs(typical[i] - typical[i - 1]) > Math.abs(typical[i]) * 1e-12
+  if (!typical.some((_, i) => i >= start && vol[i] !== 0 && moved(i))) {
+    throw new Error(`MFI requires volume on a price change within the last ${period} bars`)
   }
 
-  if (negativeFlow === 0) return 100
-  const moneyRatio = positiveFlow / negativeFlow
-  return 100 - 100 / (1 + moneyRatio)
+  return value
 }
 
 /**
@@ -248,17 +199,9 @@ export function VWAP(
     throw new Error('VWAP requires high/low/close/volume arrays of equal length (>= 1)')
   }
 
-  let priceVolume = 0
-  let totalVolume = 0
-  for (let i = 0; i < h.length; i++) {
-    const typical = (h[i] + l[i] + c[i]) / 3
-    priceVolume += typical * vol[i]
-    totalVolume += vol[i]
-  }
-
-  if (totalVolume === 0) {
+  if (vol.every((x) => x === 0)) {
     throw new Error('VWAP requires non-zero total volume')
   }
 
-  return priceVolume / totalVolume
+  return latest(vwap({ high: h, low: l, close: c, volume: vol }).values)
 }

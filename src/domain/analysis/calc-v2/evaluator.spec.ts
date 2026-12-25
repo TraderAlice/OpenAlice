@@ -155,6 +155,108 @@ describe('calc-v2 evaluator', () => {
     expect(r.value).toBeCloseTo(1, 6)
   })
 
+  describe('indicator edge cases', () => {
+    const S = `s = bars("x","1d",asset="currency")\n`
+    const withVolume = (closes: number[], volume: number | null): BarService => {
+      const svc = mockBars(closes)
+      return {
+        ...svc,
+        getBars: async (ref: never, opts: GetBarsOpts) => {
+          const r = await svc.getBars(ref, opts)
+          return { ...r, bars: r.bars.map((b) => ({ ...b, volume })) }
+        },
+      } as unknown as BarService
+    }
+    const falling = Array.from({ length: 40 }, (_, i) => 100 - i)
+    const flat = (price: number) => Array<number>(60).fill(price)
+
+    it.each([null, 0])('mfi reports missing volume (%s) instead of reading 100', async (volume) => {
+      const r = await run(`${S}mfi(s.high, s.low, s.close, s.volume, 14)`, withVolume(falling, volume))
+      expect(r.value).toBeUndefined()
+      expect(r.error?.message).toMatch(/MFI requires volume/)
+    })
+
+    it('mfi reads 0 when a falling market does trade, and reports an unchanged price', async () => {
+      const script = `${S}mfi(s.high, s.low, s.close, s.volume, 14)`
+      expect((await run(script, withVolume(falling, 1000))).value).toBe(0)
+      expect((await run(script, withVolume(flat(1.1), 1000))).error?.message).toMatch(/MFI requires volume/)
+    })
+
+    it('mfi refuses negative prices, whose money flow has no meaning', async () => {
+      const r = await run(`${S}mfi(s.high, s.low, s.close, s.volume, 14)`, mockBars(falling.map((c) => c - 180)))
+      expect(r.error?.message).toMatch(/MFI requires prices/)
+    })
+
+    it('mfi ignores a typical price that differs only by rounding', async () => {
+      // 10.04+10.02+10.03 and 10.05+10.01+10.03 are the same total, not the same float.
+      const bars = Array.from({ length: 20 }, (_, i) => ({
+        date: `2024-01-${String(i + 1).padStart(2, '0')}`,
+        open: 10.03, high: i % 2 ? 10.05 : 10.04, low: i % 2 ? 10.01 : 10.02, close: 10.03, volume: 1000,
+      }))
+      const script = `${S}mfi(s.high, s.low, s.close, s.volume, 14)`
+      const svc = (all: unknown[]) => ({
+        searchBarSources: async () => [],
+        getBars: async () => ({ bars: all, meta: { symbol: 'X', from: '', to: '', bars: all.length } }),
+      }) as unknown as BarService
+      expect((await run(script, svc(bars))).error?.message).toMatch(/MFI requires volume/)
+      const rise = { date: '2024-01-21', open: 10.03, high: 10.1, low: 10.03, close: 10.1, volume: 1000 }
+      expect((await run(script, svc([...bars, rise]))).value).toBe(100)
+    })
+
+    it('vwap and rvol return their no-volume failure as a diagnostic', async () => {
+      const svc = withVolume(falling, null)
+      expect((await run(`${S}vwap(s.high, s.low, s.close, s.volume)`, svc)).error).toMatchObject({ kind: 'type', line: 2 })
+      expect((await run(`${S}rvol(s.volume, 20)`, svc)).error).toMatchObject({ kind: 'type', line: 2 })
+    })
+
+    it.each([0.1, 1.1, 7.77, 123.45])('an unchanged price of %s is neutral', async (price) => {
+      const r = await run(
+        `${S}[rsi(s.close, 14), zscore(s.close, 20), zscore(s.close), correlation(s.close, s.open)]`,
+        mockBars(flat(price)),
+      )
+      expect(r.value).toEqual([50, 0, 0, 0])
+    })
+
+    it.each(['21/2', '0', '-5'])('refuses a period of %s', async (period) => {
+      for (const fn of ['sma', 'ema', 'rsi', 'roc', 'slope', 'zscore', 'highest', 'lowest']) {
+        const r = await run(`${S}${fn}(s.close, ${period})`, mockBars(falling))
+        expect(r.value).toBeUndefined()
+        expect(r.error?.message).toMatch(/timePeriod/)
+      }
+    })
+
+    it('atr is the bar range when the close does not move', async () => {
+      expect((await run(`${S}atr(s.high, s.low, s.close, 14)`, mockBars(flat(100)))).value).toBe(2)
+    })
+
+    it('atr on one bar too few is insufficient-bars', async () => {
+      const r = await run(`${S}atr(s.high, s.low, s.close, 14)`, mockBars(falling.slice(0, 14)))
+      expect(r.error?.kind).toBe('insufficient-bars')
+    })
+
+    it('macd reports swapped fast and slow periods', async () => {
+      const r = await run(`${S}macd(s.close, 26, 12, 9)`, mockBars(falling))
+      expect(r.error?.message).toMatch(/fast <= slow/)
+    })
+  })
+
+  it('computes known values on an irregular series', async () => {
+    const closes = Array.from({ length: 60 }, (_, i) => 100 + ((i * 37) % 23) - ((i * 11) % 7) + i * 0.25)
+    const r = await run(`s = bars("x","1d",asset="equity")
+{
+  "ema": ema(s.close, 10), "rsi": rsi(s.close, 14), "macd": macd(s.close, 12, 26, 9),
+  "bbands": bbands(s.close, 20, 2), "atr": atr(s.high, s.low, s.close, 14),
+  "mfi": mfi(s.high, s.low, s.close, s.volume, 14), "obv": obv(s.close, s.volume),
+  "vwap": vwap(s.high, s.low, s.close, s.volume), "rvol": rvol(s.volume, 5),
+  "stdev": stdev(s.close), "correlation": correlation(s.close, s.volume)
+}`, mockBars(closes))
+    expect(r.value).toEqual({
+      ema: 122.6573, rsi: 54.5326, macd: { macd: 2.2878, signal: 1.7129, histogram: 0.5749 },
+      bbands: { upper: 133.8328, middle: 120.375, lower: 106.9172 }, atr: 10.5575,
+      mfi: 45.0518, obv: -1432, vwap: 115.91, rvol: 1.0192, stdev: 8.1158, correlation: 0.5697,
+    })
+  })
+
   // ---- panels: batch many computations in one call ----
 
   it('returns a labeled panel (dict) — the multi-timeframe case', async () => {

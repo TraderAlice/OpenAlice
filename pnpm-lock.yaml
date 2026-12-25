@@ -116,6 +116,9 @@ importers:
       pino:
         specifier: ^10.3.1
         version: 10.3.1
+      ta-lib:
+        specifier: ^0.8.4
+        version: 0.8.4
       tar:
         specifier: ^7.5.22
         version: 7.5.22
@@ -7493,6 +7496,10 @@ packages:
     engines: {node: '>=10.0.0'}
     os: [darwin, linux, win32, freebsd, openbsd, netbsd, sunos, android]
     hasBin: true
+
+  ta-lib@0.8.4:
+    resolution: {integrity: sha512-PAyDeaQMaDdgJE4ljg/Y3jD/wUdaajIIR+UaMdyCW+hCl72Seae3Od+gQvQ4aO39bzXQ3/iD0Aq7b4iuhnn6Wg==}
+    engines: {node: '>=22.12.0'}
 
   tagged-tag@1.0.0:
     resolution: {integrity: sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==}
@@ -15423,6 +15430,8 @@ snapshots:
   symbol-tree@3.2.4: {}
 
   systeminformation@5.33.1: {}
+
+  ta-lib@0.8.4: {}
 
   tagged-tag@1.0.0: {}
 
