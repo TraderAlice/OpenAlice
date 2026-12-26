@@ -1,7 +1,7 @@
 ---
 name: market-data
 description: >
-  Use for price history, OHLCV/K-lines, market-data source discovery, or showing
+  Use for current Aave V3 USDC reserves, price history, OHLCV/K-lines, market-data source discovery, or showing
   a candlestick chart in a conversation. Fetch data for local analysis or share
   a chart using OpenAlice market references.
 ---
@@ -91,6 +91,18 @@ Inspect active custom sources and health diagnostics anytime with
 `alice datafeed list`. Edits to an already-registered script take effect
 immediately on the next fetch (no server restart needed); run
 `alice datafeed verify` after every repair to confirm bars pass all contract checks.
+
+## Current Aave V3 USDC reserves
+
+When asked for live USDC supply rates or pool liquidity on Ethereum or Base,
+run `node scripts/usdc-reserves.mjs` relative to this skill directory. This makes
+two public Bitpont requests with fixed networks. It needs no wallet or UTA.
+
+Show each observed network's UTC block time, supply APY, variable borrow APR,
+available USDC, reserve flags and source. Both rates are already percentages.
+Keep unavailable or stale rows labelled. Pool liquidity is shared and does
+not determine what an account can withdraw. Never use these snapshots as
+historical bars or as evidence of a user's holdings.
 
 ## News archive & hot-scraper newsfeeds (`alice news` / `alice newsfeed`)
 
