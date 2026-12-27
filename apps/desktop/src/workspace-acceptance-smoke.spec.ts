@@ -19,6 +19,7 @@ describe('Workspace acceptance renderer source', () => {
     expect(source).toContain('scheduledIssueDispatched')
     expect(source).toContain('scheduledIssueAutoCompleted')
     expect(source).toContain('waitForScheduledRun')
+    expect(source).toContain('if (res.status === 404) return null')
     expect(source).toContain('--assignee @new-each-run')
     expect(source).not.toContain('--assignee @workspace')
     expect(source).toContain('preserve these literal characters & | < > ^ % !')
