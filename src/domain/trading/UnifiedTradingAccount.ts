@@ -124,7 +124,10 @@ export class UnifiedTradingAccount {
   private _lastSuccessAt?: Date
   private _lastFailureAt?: Date
   private _recoveryTimer?: ReturnType<typeof setTimeout>
+  private _recoveryInFlight = false
+  private _recoveryNudgePending = false
   private _recovering = false
+  private _closed = false
   private _disabled = false
   /** True while the INITIAL broker connect is in flight (e.g. CCXT loadMarkets,
    *  which can take tens of seconds). Reads during this window return fast with
@@ -347,6 +350,7 @@ export class UnifiedTradingAccount {
    * Recovery still has to pass the normal capability ladder before the UTA is
    * marked healthy again. */
   private _onBrokerConnectionState(event: BrokerConnectionStateEvent): void {
+    if (this._closed) return
     if (event.state === 'alive') return
     if (event.state === 'restored') {
       this.nudgeRecovery()
@@ -374,6 +378,10 @@ export class UnifiedTradingAccount {
     const startedAt = Date.now()
     console.log(`UTA[${this.id}]: connecting (target ${this.targetReach})…`)
     this._currentReach = await this._attemptReach()
+    if (this._closed) {
+      this._connecting = false
+      return
+    }
     // Initial connect has settled (reached, down, or disabled — _attemptReach
     // never throws). Clear the connecting gate now, BEFORE any _emitHealthChange
     // below, so the first health diff the UI receives reflects the real state.
@@ -514,6 +522,7 @@ export class UnifiedTradingAccount {
       this._recoveryTimer = undefined
     }
     this._recovering = false
+    this._recoveryNudgePending = false
     if (prev !== this.health) this._emitHealthChange()
   }
 
@@ -530,13 +539,17 @@ export class UnifiedTradingAccount {
 
   /** Nudge the recovery loop to retry immediately (e.g., when a data request finds this UTA offline). */
   nudgeRecovery(): void {
-    if (!this._recovering || this._disabled) return
+    if (!this._recovering || this._disabled || this._closed) return
+    if (this._recoveryInFlight) {
+      this._recoveryNudgePending = true
+      return
+    }
     if (this._recoveryTimer) clearTimeout(this._recoveryTimer)
     this._scheduleRecoveryAttempt(0, 0)
   }
 
   private _startRecovery(): void {
-    if (this._recovering) return
+    if (this._recovering || this._closed) return
     this._recovering = true
     this._emitHealthChange()
     console.log(`UTA[${this.id}]: offline, starting auto-recovery...`)
@@ -544,15 +557,27 @@ export class UnifiedTradingAccount {
   }
 
   private _scheduleRecoveryAttempt(attempt: number, delayOverride?: number): void {
+    if (this._closed) return
+    if (this._recoveryTimer) clearTimeout(this._recoveryTimer)
     const delay = delayOverride ?? Math.min(
       UnifiedTradingAccount.RECOVERY_BASE_MS * 2 ** attempt,
       UnifiedTradingAccount.RECOVERY_MAX_MS,
     )
     this._recoveryTimer = setTimeout(async () => {
       this._recoveryTimer = undefined
-      this._currentReach = await this._attemptReach()
+      if (this._closed) return
+      this._recoveryInFlight = true
+      let reach: UTAReach
+      try {
+        reach = await this._attemptReach()
+      } finally {
+        this._recoveryInFlight = false
+      }
+      if (this._closed) return
+      this._currentReach = reach
       if (this._disabled) {
         this._recovering = false
+        this._recoveryNudgePending = false
         console.warn(`UTA[${this.id}]: disabled — ${this._lastError}`)
         this._emitHealthChange()
         return
@@ -561,9 +586,12 @@ export class UnifiedTradingAccount {
         this._onSuccess() // resets failures, clears timer + _recovering, emits
         console.log(`UTA[${this.id}]: auto-recovery succeeded (${this._currentReach})`)
       } else {
+        const nudgePending = this._recoveryNudgePending
+        this._recoveryNudgePending = false
         console.warn(`UTA[${this.id}]: recovery attempt ${attempt + 1} reached "${this._currentReach}" (target "${this.targetReach}"): ${this._lastError ?? 'below target'}`)
         this._emitHealthChange() // reflect partial progress (down → connected)
-        this._scheduleRecoveryAttempt(attempt + 1)
+        if (nudgePending) this._scheduleRecoveryAttempt(0, 0)
+        else this._scheduleRecoveryAttempt(attempt + 1)
       }
     }, delay)
   }
@@ -1317,12 +1345,14 @@ export class UnifiedTradingAccount {
   // ==================== Lifecycle ====================
 
   async close(): Promise<void> {
+    this._closed = true
+    this._recoveryNudgePending = false
     this.broker.setConnectionStateListener?.(null)
     if (this._recoveryTimer) {
       clearTimeout(this._recoveryTimer)
       this._recoveryTimer = undefined
-      this._recovering = false
     }
+    this._recovering = false
     return this.broker.close()
   }
 }

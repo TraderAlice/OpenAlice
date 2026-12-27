@@ -1284,6 +1284,88 @@ describe('UTA — health tracking', () => {
     expect(uta.getHealthInfo().recovering).toBe(false)
   })
 
+  it('nudgeRecovery during an in-flight attempt queues one retry instead of starting a parallel chain', async () => {
+    const broker = new MockBroker()
+    const held: Array<() => void> = []
+    let calls = 0
+    let inFlight = 0
+    let maxInFlight = 0
+    broker.init = async () => {
+      calls++
+      inFlight++
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      try {
+        await new Promise<void>((resolve) => { held.push(resolve) })
+        throw new Error('gateway down')
+      } finally {
+        inFlight--
+      }
+    }
+    const { uta } = createUTA(broker)
+    await flush()
+    expect(calls).toBe(1)
+
+    // Initial connect fails → recovery is scheduled.
+    held.shift()!()
+    await flush()
+    expect(uta.health).toBe('offline')
+    expect(uta.getHealthInfo().recovering).toBe(true)
+
+    // Recovery attempt 1 is now in flight.
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(calls).toBe(2)
+    expect(inFlight).toBe(1)
+
+    // A nudge while attempt 1 is in flight must not start a second chain.
+    uta.nudgeRecovery()
+    await flush()
+    expect(calls).toBe(2)
+    expect(maxInFlight).toBe(1)
+
+    // Once attempt 1 settles, the nudge asks for exactly one immediate retry.
+    held.shift()!()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls).toBe(3)
+    expect(inFlight).toBe(1)
+    expect(maxInFlight).toBe(1)
+
+    held.shift()!()
+    await vi.advanceTimersByTimeAsync(0)
+    await uta.close()
+  })
+
+  it('close() stops recovery from scheduling after an in-flight attempt settles', async () => {
+    const broker = new MockBroker()
+    const held: Array<() => void> = []
+    let calls = 0
+    let callsAfterClose = 0
+    let closed = false
+    broker.init = async () => {
+      calls++
+      if (closed) callsAfterClose++
+      await new Promise<void>((resolve) => { held.push(resolve) })
+      throw new Error('gateway down')
+    }
+    const { uta } = createUTA(broker)
+    await flush()
+    held.shift()!()
+    await flush()
+
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(calls).toBe(2)
+
+    await uta.close()
+    closed = true
+    expect(uta.getHealthInfo().recovering).toBe(false)
+
+    held.shift()!()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(callsAfterClose).toBe(0)
+    expect(calls).toBe(2)
+    expect(uta.getHealthInfo().recovering).toBe(false)
+  })
+
   it('getHealthInfo returns full snapshot', async () => {
     const broker = new MockBroker()
     const { uta } = createUTA(broker)
