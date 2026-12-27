@@ -15,6 +15,15 @@ import { createHubFetcher } from '../../domain/market-data/reference/hub.js'
 import type { ReferenceMeta } from '../../domain/market-data/reference/types.js'
 import type { EquityClientLike } from '../../domain/market-data/client/types.js'
 
+function isUnsupportedEquityEndpointError(err: unknown, message: string): boolean {
+  if (err && typeof err === 'object' && (err as { unsupported?: unknown }).unsupported === true) {
+    return true
+  }
+  return /\b(?:fetcher not found|no fetcher|no provider|no sdk route|missing credential)\b|provider\s+'[^']+'\s+not found|api[-_\s]?key\s+(?:is\s+)?not\s+configured|\bdoes not support\b|\bnot supported\b/i.test(
+    message,
+  )
+}
+
 export function createMarketRoutes(ctx: EngineContext): Hono {
   const app = new Hono()
   const rotationViaHub = createHubFetcher(ctx.config.marketData.hub)
@@ -60,7 +69,15 @@ export function createMarketRoutes(ctx: EngineContext): Hono {
       const results = await fn.call(ctx.equityClient, { symbol })
       return c.json({ results, provider: ctx.config.marketData.providers.equity })
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : String(err) }, 502)
+      const message = err instanceof Error ? err.message : String(err)
+      if (isUnsupportedEquityEndpointError(err, message)) {
+        return c.json({
+          results: [],
+          provider: ctx.config.marketData.providers.equity,
+          unsupported: true,
+        })
+      }
+      return c.json({ error: message }, 502)
     }
   })
 

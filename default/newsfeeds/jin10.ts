@@ -11,7 +11,9 @@
 
 import { readFileSync } from 'node:fs'
 
-const FLASH_URL = 'https://flash-api.jin10.com/get_flash_list?channel=-8200&vip=1'
+const FLASH_URL =
+  process.env['OPENALICE_JIN10_FLASH_URL'] ||
+  'https://flash-api.jin10.com/get_flash_list?channel=-8200&vip=1'
 
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -90,6 +92,61 @@ interface Jin10Item {
   }
 }
 
+function splitFlashHeadlineAndSummary(
+  rawTitle: string,
+  rawContent: string,
+): { title: string; summary: string } {
+  let title = rawTitle.trim()
+  let summary = rawContent.trim()
+
+  if (!title) {
+    const bracket = summary.match(/^【([^】]{2,80})】(.*)$/s)
+    if (bracket) {
+      title = bracket[1]!.trim()
+      summary = bracket[2]!.trim()
+    } else {
+      const [firstLineRaw = '', ...restLines] = summary.split('\n')
+      const firstLine = firstLineRaw.trim()
+      const rest = restLines.join('\n').trim()
+
+      if (firstLine.length > 84) {
+        // Prefer splitting on a natural sentence/clause boundary within the headline budget
+        // so neither the headline nor the remainder repeats or cuts mid-clause.
+        const headWindow = firstLine.slice(0, 84)
+        const clauseMatch = headWindow.match(/^(.{12,80}?)[。！？；]|^(.{12,80}?)\.\s+/)
+        if (clauseMatch) {
+          const fullMatched = clauseMatch[0]!
+          const cleanHead = (clauseMatch[1] ?? clauseMatch[2] ?? fullMatched).trim()
+          const tailFirst = firstLine.slice(fullMatched.length).trim()
+          title = cleanHead
+          summary = [tailFirst, rest].filter(Boolean).join('\n').trim()
+        } else {
+          title = `${firstLine.slice(0, 81)}...`
+          const tailFirst = firstLine.slice(81).trim()
+          summary = [tailFirst, rest].filter(Boolean).join('\n').trim()
+        }
+      } else {
+        title = firstLine
+        summary = rest
+      }
+    }
+  } else if (summary) {
+    const bracketPrefix = `【${title}】`
+    if (summary.startsWith(bracketPrefix)) {
+      summary = summary.slice(bracketPrefix.length).trim()
+    } else if (summary.startsWith(title)) {
+      const after = summary.slice(title.length).replace(/^[\s:：—\-]+/, '').trim()
+      summary = after
+    }
+  }
+
+  if (summary.trim() === title.trim()) {
+    summary = ''
+  }
+
+  return { title, summary }
+}
+
 async function handlePoll(params: Record<string, unknown>) {
   const limit = Math.max(5, Math.min(50, Number(params['limit'] ?? 25) || 25))
   const cursor = typeof params['cursor'] === 'string' ? params['cursor'] : ''
@@ -114,22 +171,12 @@ async function handlePoll(params: Record<string, unknown>) {
     const rawContent = stripHtml(row.data?.content ?? '')
     if (!rawTitle && !rawContent) continue
 
-    let title = rawTitle
-    let content = rawContent
-    if (!title) {
-      const bracket = rawContent.match(/^【([^】]{2,80})】(.*)$/s)
-      if (bracket) {
-        title = bracket[1]!.trim()
-        content = bracket[2]!.trim() || rawContent
-      } else {
-        const firstLine = rawContent.split('\n')[0] ?? rawContent
-        title = firstLine.length > 84 ? `${firstLine.slice(0, 81)}...` : firstLine
-      }
-    }
+    const { title, summary } = splitFlashHeadlineAndSummary(rawTitle, rawContent)
+    if (!title) continue
 
     const publishedAt = parseChinaTimeMs(row.time)
     const importance = row.important === 1 ? 'important' : 'normal'
-    const categories = classifyCategories(`${title} ${content}`)
+    const categories = classifyCategories(`${title} ${summary}`)
     const url = typeof row.data?.source_link === 'string' && /^https?:\/\//i.test(row.data.source_link.trim())
       ? row.data.source_link.trim()
       : null
@@ -140,7 +187,7 @@ async function handlePoll(params: Record<string, unknown>) {
     items.push({
       ...(id ? { id } : {}),
       title,
-      content,
+      content: summary,
       publishedAt,
       url,
       source: 'jin10',

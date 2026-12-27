@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -323,5 +324,111 @@ describe('ScriptNewsfeedManager, verifier, and official scripts', () => {
     expect(manager.getHealth('broken-feed').status).toBe('broken')
     expect(manager.getHealth('broken-feed').lastError?.stderr).toContain('upstream anti-bot 403')
     await manager.stop()
+  })
+
+  it('jin10.ts deduplicates single-sentence flashes without 【标题】 while preserving body remainder for bracketed or multi-part dispatches', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          data: [
+            {
+              id: '20261227210001',
+              time: '2026-12-27 21:00:01',
+              type: 0,
+              important: 1,
+              data: {
+                title: '',
+                content: '现货黄金刚刚突破2700.00美元/盎司关口，最新报2700.02美元/盎司，日内涨0.52%。',
+              },
+            },
+            {
+              id: '20261227210002',
+              time: '2026-12-27 21:00:02',
+              type: 0,
+              important: 0,
+              data: {
+                title: '',
+                content: '【美联储会议纪要】多数官员认为通胀继续放缓，后续降息节奏取决于就业与通胀数据。',
+              },
+            },
+            {
+              id: '20261227210003',
+              time: '2026-12-27 21:00:03',
+              type: 0,
+              important: 0,
+              data: {
+                title: '',
+                content: '【快讯标题无正文】',
+              },
+            },
+            {
+              id: '20261227210004',
+              time: '2026-12-27 21:00:04',
+              type: 0,
+              important: 0,
+              data: {
+                title: '美债收益率短线跳水',
+                content: '美债收益率短线跳水',
+              },
+            },
+          ],
+        }),
+      )
+    })
+
+    await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', () => resolveListen()))
+    const addr = server.address()
+    const port = typeof addr === 'object' && addr ? addr.port : 0
+    const mockUrl = `http://127.0.0.1:${port}/get_flash_list`
+
+    try {
+      const res = await runNewsfeedScript({
+        workspaceDir: BUILTIN_NEWSFEEDS_DIR,
+        entry: 'jin10.ts',
+        method: 'poll',
+        params: { limit: 10 },
+        extraEnv: { OPENALICE_JIN10_FLASH_URL: mockUrl },
+      })
+
+      const payload = res.data as { items: Array<{ id: string; title: string; content: string }> }
+      expect(payload.items).toHaveLength(4)
+
+      // 1. Single-sentence flash without 【标题】: title has sentence, content is '' (no duplicate body)
+      expect(payload.items[0]).toMatchObject({
+        id: '20261227210001',
+        title: '现货黄金刚刚突破2700.00美元/盎司关口，最新报2700.02美元/盎司，日内涨0.52%。',
+        content: '',
+      })
+
+      // 2. Bracketed 【标题】正文: title = header, content = remainder only
+      expect(payload.items[1]).toMatchObject({
+        id: '20261227210002',
+        title: '美联储会议纪要',
+        content: '多数官员认为通胀继续放缓，后续降息节奏取决于就业与通胀数据。',
+      })
+
+      // 3. Bracketed 【标题】 with no body: content is '' instead of repeating 【标题】
+      expect(payload.items[2]).toMatchObject({
+        id: '20261227210003',
+        title: '快讯标题无正文',
+        content: '',
+      })
+
+      // 4. Explicit title identical to content: content is ''
+      expect(payload.items[3]).toMatchObject({
+        id: '20261227210004',
+        title: '美债收益率短线跳水',
+        content: '',
+      })
+
+      // Contract verifier passes cleanly on all normalized items
+      const normalized = validateRawNewsItems(payload.items)
+      expect(normalized).toHaveLength(4)
+      expect(normalized[0]!.content).toBe('')
+      expect(normalized[1]!.content).toBe('多数官员认为通胀继续放缓，后续降息节奏取决于就业与通胀数据。')
+    } finally {
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()))
+    }
   })
 })
