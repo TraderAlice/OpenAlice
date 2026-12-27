@@ -343,7 +343,7 @@ function computeViewportFromBounds(
   maxX: number,
   maxY: number,
   stageSize: { width: number; height: number },
-  pad = 44,
+  pad = 24,
 ): CanvasViewport {
   const contentW = Math.max(200, maxX - minX)
   const contentH = Math.max(200, maxY - minY)
@@ -384,7 +384,7 @@ export function computeFitAllViewport(
     if (e.worldY + e.height > maxY) maxY = e.worldY + e.height
   }
 
-  return computeViewportFromBounds(minX, minY, maxX, maxY, stageSize, 44)
+  return computeViewportFromBounds(minX, minY, maxX, maxY, stageSize, 24)
 }
 
 export function computeFitNodesViewport(
@@ -438,7 +438,7 @@ export function computeFitNodesViewport(
     return computeFitAllViewport(page, stageSize)
   }
 
-  return computeViewportFromBounds(minX, minY, maxX, maxY, stageSize, 56)
+  return computeViewportFromBounds(minX, minY, maxX, maxY, stageSize, 28)
 }
 
 function findOpenPlacement(
@@ -2176,25 +2176,25 @@ export const useTradingCanvasStore = create<TradingCanvasState>()((set, get) => 
     )
 
     const updatedPositions = new Map<string, { x: number; y: number; width?: number; height?: number }>()
-    let cursorY = 40
-    let maxPrimaryRight = 40
+    let cursorY = 20
+    let maxPrimaryRight = 20
 
     for (const container of primaryContainers) {
       updatedPositions.set(container.id, {
-        x: 40,
+        x: 20,
         y: cursorY,
         width: container.width,
         height: container.height,
       })
-      maxPrimaryRight = Math.max(maxPrimaryRight, 40 + container.width)
-      cursorY = snapToGrid(cursorY + container.height + gap * 2)
+      maxPrimaryRight = Math.max(maxPrimaryRight, 20 + container.width)
+      cursorY = snapToGrid(cursorY + container.height + gap)
     }
 
     if (looseKlines.length > 0) {
       const cols = looseKlines.length >= 6 ? 3 : 2
       for (let i = 0; i < looseKlines.length; i += cols) {
         const row = looseKlines.slice(i, i + cols)
-        let cursorX = 40
+        let cursorX = 20
         let rowH = 0
         for (const k of row) {
           updatedPositions.set(k.id, { x: cursorX, y: cursorY })
@@ -2208,12 +2208,12 @@ export const useTradingCanvasStore = create<TradingCanvasState>()((set, get) => 
 
     const rightColumnX =
       primaryContainers.length > 0 || looseKlines.length > 0
-        ? snapToGrid(maxPrimaryRight + gap * 2)
-        : 40
-    let sideCursorY = 40
+        ? snapToGrid(maxPrimaryRight + gap)
+        : 20
+    let sideCursorY = 20
     for (const side of sideNodes) {
       updatedPositions.set(side.id, { x: rightColumnX, y: sideCursorY })
-      sideCursorY = snapToGrid(sideCursorY + side.height + gap * 2)
+      sideCursorY = snapToGrid(sideCursorY + side.height + gap)
     }
 
     const nextDoc = commitActivePageUpdate(state.doc, () => ({

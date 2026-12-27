@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -35,8 +35,14 @@ vi.mock('lightweight-charts', () => {
 import { createChart } from 'lightweight-charts'
 import '../../i18n'
 import { i18n } from '../../i18n'
+import { datafeedApi } from '../../api/datafeed'
 import type { HistoricalBar } from '../../api/market'
 import { useWatchlist } from '../../tabs/watchlist-store'
+import {
+  buildCanvasWatchlistQuoteId,
+  indexCanvasQuoteResponses,
+  lookupCanvasQuoteForSymbol,
+} from './CanvasMarketWidgets'
 import {
   CANVAS_CACHE_STORAGE_KEY,
   getActiveCanvasPage,
@@ -97,6 +103,7 @@ beforeEach(() => {
       'GC=F': makeTestBars(2_620, 0.0015),
       RGTI: makeTestBars(8.5, 0.014),
       '000858.SZ': makeTestBars(138, 0.003),
+      '600519.SH': makeTestBars(1_550, 0.0025),
     },
     boardsSeed: {
       gainers: [
@@ -407,6 +414,205 @@ describe('TradingCanvasWorkbench (v2 Figma/FigJam SceneGraph)', () => {
       await act(async () => {
         await i18n.changeLanguage('en')
       })
+    }
+  })
+
+  it('prevents hyphenated ticker wrapping, syncs lightweight-charts locale on language switch, renders untruncated Asset pills, and avoids PairComparison collisions', async () => {
+    vi.mocked(createChart).mockClear()
+    renderWorkbench()
+
+    // 1. Hyphenated ticker (BTC-USD) has shrink-0 + whitespace-nowrap; subtitle has min-w-0 + truncate
+    const btcFrame = screen.getByTestId('canvas-kline-frame-BTC-USD')
+    const btcTickerSpan = within(btcFrame).getByText('BTC-USD')
+    expect(btcTickerSpan.className).toContain('whitespace-nowrap')
+    expect(btcTickerSpan.className).toContain('shrink-0')
+    const btcSubtitleSpan = within(btcFrame).getByText('Bitcoin / USD')
+    expect(btcSubtitleSpan.className).toContain('min-w-0')
+    expect(btcSubtitleSpan.className).toContain('truncate')
+
+    // 2. lightweight-charts receives localization.locale on mount and applyOptions on language switch
+    expect(vi.mocked(createChart).mock.calls.length).toBeGreaterThan(0)
+    const firstCreateOpts = vi.mocked(createChart).mock.calls[0]?.[1] as
+      | { localization?: { locale?: string } }
+      | undefined
+    expect(firstCreateOpts?.localization?.locale).toBe('en')
+
+    const firstChartInstance = vi.mocked(createChart).mock.results[0]?.value as
+      | { applyOptions: ReturnType<typeof vi.fn> }
+      | undefined
+    await act(async () => {
+      await i18n.changeLanguage('zh')
+    })
+    try {
+      expect(firstChartInstance?.applyOptions).toHaveBeenCalledWith({
+        localization: { locale: 'zh' },
+      })
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en')
+      })
+    }
+
+    // 3. Left Panel Assets widget pills render full-width without ugly mid-word truncation
+    const sectionBtn = screen.getByTestId('canvas-asset-section')
+    const noteBtn = screen.getByTestId('canvas-asset-note')
+    const textBtn = screen.getByTestId('canvas-asset-text')
+    expect(sectionBtn.className).toContain('w-full')
+    expect(noteBtn.className).toContain('w-full')
+    expect(textBtn.className).toContain('w-full')
+    expect(within(sectionBtn).getByText('Section Group').className).not.toContain('truncate')
+    expect(within(noteBtn).getByText('Thesis Sticky Note').className).not.toContain('truncate')
+    expect(within(textBtn).getByText('Canvas Heading / Text').className).not.toContain('truncate')
+
+    // 4. PairComparisonCard keeps full tickers (600519.SH & BTC-USD) legible and separates 0.00% from plotted curve origin
+    act(() => {
+      useTradingCanvasStore.getState().updateInstanceProps('kline-main-1', {
+        symbol: '600519.SH',
+        name: '贵州茅台',
+        barId: 'eastmoney|1.600519',
+        tag: 'CN-A',
+      })
+      useTradingCanvasStore.getState().setSelectedIds(['kline-main-1', 'kline-main-2'])
+    })
+
+    const pillA = screen.getByTestId('canvas-pair-pill-600519.SH')
+    const pillB = screen.getByTestId('canvas-pair-pill-BTC-USD')
+    expect(within(pillA).getByText('600519.SH').className).toContain('whitespace-nowrap')
+    expect(within(pillA).getByText('600519.SH').className).not.toContain('truncate')
+    expect(within(pillB).getByText('BTC-USD').className).toContain('whitespace-nowrap')
+    expect(within(pillB).getByText('BTC-USD').className).not.toContain('truncate')
+
+    const pairCard = screen.getByTestId('canvas-pair-comparison')
+    const zeroLabel = within(pairCard).getByTestId('canvas-pair-zero-label')
+    const polylines = pairCard.querySelectorAll('polyline')
+    expect(polylines.length).toBe(2)
+    const firstCurveX = Number(
+      polylines[0]!.getAttribute('points')?.split(' ')[0]?.split(',')[0],
+    )
+    const zeroLabelRightX = Number(zeroLabel.getAttribute('x'))
+    expect(zeroLabel.getAttribute('text-anchor')).toBe('end')
+    expect(zeroLabelRightX).toBeLessThan(firstCurveX)
+  })
+
+  it('routes A-share watchlist symbols to eastmoney|<symbol> and renders live quotes whether n returns ticker or secid format', async () => {
+    expect(buildCanvasWatchlistQuoteId('000858.SZ')).toBe('eastmoney|000858.SZ')
+    expect(buildCanvasWatchlistQuoteId('600519.SH')).toBe('eastmoney|600519.SH')
+    expect(buildCanvasWatchlistQuoteId('600519.SS')).toBe('eastmoney|600519.SS')
+    expect(buildCanvasWatchlistQuoteId('430047.BJ')).toBe('eastmoney|430047.BJ')
+    expect(buildCanvasWatchlistQuoteId('0.000858')).toBe('eastmoney|0.000858')
+    expect(buildCanvasWatchlistQuoteId('1.600519')).toBe('eastmoney|1.600519')
+    expect(buildCanvasWatchlistQuoteId('NVDA')).toBe('yfinance|NVDA')
+
+    const indexed = indexCanvasQuoteResponses([
+      {
+        s: 'ok',
+        n: 'eastmoney|0.000858',
+        v: { lp: 148.2, ch: 3.96, chp: 2.75, description: '五粮液' },
+      },
+      {
+        s: 'ok',
+        n: 'eastmoney|600519.SH',
+        v: { lp: 1566.5, ch: 24.9, chp: 1.62, description: '贵州茅台' },
+      },
+    ])
+    expect(lookupCanvasQuoteForSymbol(indexed, '000858.SZ')?.lp).toBe(148.2)
+    expect(lookupCanvasQuoteForSymbol(indexed, '0.000858')?.lp).toBe(148.2)
+    expect(lookupCanvasQuoteForSymbol(indexed, '600519.SH')?.lp).toBe(1566.5)
+    expect(lookupCanvasQuoteForSymbol(indexed, '600519.SS')?.lp).toBe(1566.5)
+    expect(lookupCanvasQuoteForSymbol(indexed, '1.600519')?.lp).toBe(1566.5)
+
+    // Seed unquoted A-share watchlist rows (misrouted to yfinance with null price/changePct)
+    cleanupSeed?.()
+    cleanupSeed = setCanvasFixtureSeed({
+      doc: createStarterCanvasDocument(),
+      boardsSeed: {
+        watchlistRows: [
+          {
+            key: 'equity:000858.sz',
+            barId: 'yfinance|000858.SZ',
+            sourceId: 'yfinance',
+            symbol: '000858.SZ',
+            name: '000858.SZ',
+            assetClass: 'equity',
+            tag: 'US',
+            price: null,
+            change: null,
+            changePct: null,
+            volume: null,
+            dollarVolume: null,
+            relativeVolume: null,
+          },
+          {
+            key: 'equity:600519.sh',
+            barId: 'yfinance|600519.SH',
+            sourceId: 'yfinance',
+            symbol: '600519.SH',
+            name: '600519.SH',
+            assetClass: 'equity',
+            tag: 'US',
+            price: null,
+            change: null,
+            changePct: null,
+            volume: null,
+            dollarVolume: null,
+            relativeVolume: null,
+          },
+        ],
+      },
+    })
+
+    const quotesSpy = vi.spyOn(datafeedApi, 'quotes').mockResolvedValue({
+      s: 'ok',
+      d: [
+        {
+          s: 'ok',
+          n: 'eastmoney|0.000858',
+          v: { lp: 148.2, ch: 3.96, chp: 2.75, description: '五粮液' },
+        },
+        {
+          s: 'ok',
+          n: 'eastmoney|600519.SH',
+          v: { lp: 1566.5, ch: 24.9, chp: 1.62, description: '贵州茅台' },
+        },
+      ],
+    })
+
+    try {
+      renderWorkbench()
+
+      // Switch stage Scanner widget to Watchlist preset as well
+      act(() => {
+        useTradingCanvasStore
+          .getState()
+          .updateInstanceProps('widget-scanner-main', { preset: 'watchlist' })
+      })
+
+      await waitFor(() => {
+        expect(quotesSpy).toHaveBeenCalledWith([
+          'eastmoney|000858.SZ',
+          'eastmoney|600519.SH',
+        ])
+      })
+
+      // Both Left Panel `Watchlist & Hot Movers` AND Stage Scanner `Watchlist` render live prices & % changes!
+      const leftPanel = screen.getByTestId('canvas-left-panel')
+      await waitFor(() => {
+        expect(within(leftPanel).getByText('148.20')).toBeTruthy()
+        expect(within(leftPanel).getByText('+2.75%')).toBeTruthy()
+        expect(within(leftPanel).getByText('1,566.50')).toBeTruthy()
+        expect(within(leftPanel).getByText('+1.62%')).toBeTruthy()
+      })
+
+      const scannerRowWly = screen.getByTestId('canvas-scanner-row-000858.SZ')
+      const scannerRowMt = screen.getByTestId('canvas-scanner-row-600519.SH')
+      expect(within(scannerRowWly).getByText('148.20')).toBeTruthy()
+      expect(within(scannerRowWly).getByText('+2.75%')).toBeTruthy()
+      expect(within(scannerRowWly).getByText('五粮液')).toBeTruthy()
+      expect(within(scannerRowMt).getByText('1,566.50')).toBeTruthy()
+      expect(within(scannerRowMt).getByText('+1.62%')).toBeTruthy()
+      expect(within(scannerRowMt).getByText('贵州茅台')).toBeTruthy()
+    } finally {
+      quotesSpy.mockRestore()
     }
   })
 })

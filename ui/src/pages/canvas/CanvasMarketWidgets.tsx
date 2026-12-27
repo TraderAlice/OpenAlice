@@ -1,6 +1,7 @@
-import { memo, useMemo, type CSSProperties } from 'react'
+import { memo, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { ExternalLink, Flame, Grid3X3, Newspaper, Plus, Radar } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { datafeedApi, type DatafeedQuoteValues } from '../../api/datafeed'
 import type { AssetClass } from '../../api/market'
 import { AssetTagBadge, PctChangePill } from '../market/overview/MarketBoardPrimitives'
 import {
@@ -102,6 +103,274 @@ interface BroadcastAssetPayload {
   tag: string
 }
 
+// ==================== A-Share Watchlist Live Quote Routing & Enrichment ====================
+
+export interface ParsedCanvasAshareSymbol {
+  readonly code: string
+  readonly marketPrefix: '0' | '1'
+  readonly cleanSymbol: string
+  readonly secid: string
+  readonly ticker: string
+}
+
+export function parseCanvasAshareSymbol(rawSymbol: string): ParsedCanvasAshareSymbol | null {
+  const stripped = rawSymbol
+    .trim()
+    .replace(/^[a-z0-9_-]+\|/i, '')
+    .trim()
+    .toUpperCase()
+  if (!stripped) return null
+
+  const sz = /^(\d{6})\.SZ$/.exec(stripped)
+  if (sz) {
+    const code = sz[1]!
+    return {
+      code,
+      marketPrefix: '0',
+      cleanSymbol: `${code}.SZ`,
+      secid: `0.${code}`,
+      ticker: `${code}.SZ`,
+    }
+  }
+
+  const sh = /^(\d{6})\.(SH|SS)$/.exec(stripped)
+  if (sh) {
+    const code = sh[1]!
+    return {
+      code,
+      marketPrefix: '1',
+      cleanSymbol: `${code}.${sh[2]!}`,
+      secid: `1.${code}`,
+      ticker: `${code}.SH`,
+    }
+  }
+
+  const bj = /^(\d{6})\.BJ$/.exec(stripped)
+  if (bj) {
+    const code = bj[1]!
+    return {
+      code,
+      marketPrefix: '0',
+      cleanSymbol: `${code}.BJ`,
+      secid: `0.${code}`,
+      ticker: `${code}.BJ`,
+    }
+  }
+
+  const sec = /^([01])\.(\d{6})$/.exec(stripped)
+  if (sec) {
+    const marketPrefix = sec[1]! as '0' | '1'
+    const code = sec[2]!
+    return {
+      code,
+      marketPrefix,
+      cleanSymbol: `${marketPrefix}.${code}`,
+      secid: `${marketPrefix}.${code}`,
+      ticker: `${code}.${marketPrefix === '1' ? 'SH' : 'SZ'}`,
+    }
+  }
+
+  return null
+}
+
+export function buildCanvasWatchlistQuoteId(
+  symbol: string,
+  assetClass: AssetClass = 'equity',
+): string {
+  const ashare = parseCanvasAshareSymbol(symbol)
+  if (ashare) {
+    return `eastmoney|${ashare.cleanSymbol}`
+  }
+  const upper = symbol.trim().toUpperCase()
+  if (assetClass === 'currency') {
+    const cleanFx = upper.replace(/\//g, '')
+    return `yfinance|${cleanFx.endsWith('=X') ? cleanFx : `${cleanFx}=X`}`
+  }
+  if (assetClass === 'crypto') {
+    const cleanCrypto = upper.replace(/\//g, '-')
+    const yahooCrypto = cleanCrypto.includes('-')
+      ? cleanCrypto
+      : cleanCrypto.endsWith('USDT') && cleanCrypto.length > 4
+        ? `${cleanCrypto.slice(0, -4)}-USD`
+        : `${cleanCrypto}-USD`
+    return `yfinance|${yahooCrypto}`
+  }
+  return `yfinance|${upper}`
+}
+
+export function canvasQuoteLookupKeys(idOrSymbol: string): string[] {
+  const trimmed = idOrSymbol.trim()
+  if (!trimmed) return []
+  const keys = new Set<string>([trimmed.toLowerCase()])
+  const ashare = parseCanvasAshareSymbol(trimmed)
+  if (ashare) {
+    keys.add(`ashare:${ashare.marketPrefix}.${ashare.code}`)
+    keys.add(`eastmoney|${ashare.cleanSymbol.toLowerCase()}`)
+    keys.add(`eastmoney|${ashare.secid.toLowerCase()}`)
+    keys.add(`eastmoney|${ashare.ticker.toLowerCase()}`)
+    keys.add(ashare.cleanSymbol.toLowerCase())
+    keys.add(ashare.secid.toLowerCase())
+    keys.add(ashare.ticker.toLowerCase())
+  }
+  return [...keys]
+}
+
+export function indexCanvasQuoteResponses(
+  items: ReadonlyArray<{ s: 'ok' | 'error'; n: string; v?: DatafeedQuoteValues }>,
+): Map<string, DatafeedQuoteValues> {
+  const map = new Map<string, DatafeedQuoteValues>()
+  for (const item of items) {
+    if (item.s !== 'ok' || !item.v) continue
+    for (const key of canvasQuoteLookupKeys(item.n)) {
+      map.set(key, item.v)
+    }
+    if (typeof item.v.short_name === 'string' && item.v.short_name.trim()) {
+      for (const key of canvasQuoteLookupKeys(item.v.short_name)) {
+        if (!map.has(key)) map.set(key, item.v)
+      }
+    }
+  }
+  return map
+}
+
+export function lookupCanvasQuoteForSymbol(
+  quoteMap: ReadonlyMap<string, DatafeedQuoteValues>,
+  symbol: string,
+): DatafeedQuoteValues | undefined {
+  for (const key of canvasQuoteLookupKeys(symbol)) {
+    const hit = quoteMap.get(key)
+    if (hit) return hit
+  }
+  return undefined
+}
+
+function finiteQuoteNum(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+
+/**
+ * Ensures A-share rows (`*.SZ`, `*.SH`, `*.SS`, `*.BJ`, `0.xxxxxx`, `1.xxxxxx`) in
+ * Canvas Scanner & Watchlist Quick-Drops route to `eastmoney|<symbol>` instead of
+ * `yfinance|<symbol>` and match returned quotes whether `n` is `eastmoney|000858.SZ`
+ * or `eastmoney|0.000858`.
+ */
+export function useCanvasEnrichedBoardRows(
+  rows: readonly UnifiedBoardRow[],
+): UnifiedBoardRow[] {
+  const [ashareQuotes, setAshareQuotes] = useState<Map<string, DatafeedQuoteValues>>(
+    () => new Map(),
+  )
+
+  const missingSignature = useMemo(() => {
+    const ids: string[] = []
+    for (const row of rows) {
+      const ashare = parseCanvasAshareSymbol(row.symbol)
+      if (!ashare) continue
+      if (row.price == null || row.changePct == null) {
+        ids.push(`eastmoney|${ashare.cleanSymbol}`)
+      }
+    }
+    return [...new Set(ids)].join(',')
+  }, [rows])
+
+  useEffect(() => {
+    if (!missingSignature) return
+    const requestedIds = missingSignature.split(',').filter(Boolean)
+    if (requestedIds.length === 0) return
+
+    let alive = true
+
+    const fetchAshareBatch = async () => {
+      try {
+        const res = await datafeedApi.quotes(requestedIds)
+        if (!alive || res?.s !== 'ok' || !Array.isArray(res.d)) return
+        const indexed = indexCanvasQuoteResponses(res.d)
+
+        // Fallback to `eastmoney|<secid>` (e.g. demo MSW quote book) for any symbol that errored on ticker form
+        const secidFallbacks: string[] = []
+        for (const reqId of requestedIds) {
+          if (!lookupCanvasQuoteForSymbol(indexed, reqId)) {
+            const parsed = parseCanvasAshareSymbol(reqId)
+            if (parsed) {
+              const secidId = `eastmoney|${parsed.secid}`
+              if (secidId.toLowerCase() !== reqId.toLowerCase()) {
+                secidFallbacks.push(secidId)
+              }
+            }
+          }
+        }
+
+        if (secidFallbacks.length > 0) {
+          const fallbackRes = await datafeedApi
+            .quotes([...new Set(secidFallbacks)])
+            .catch(() => null)
+          if (alive && fallbackRes?.s === 'ok' && Array.isArray(fallbackRes.d)) {
+            const extra = indexCanvasQuoteResponses(fallbackRes.d)
+            for (const [k, v] of extra) {
+              if (!indexed.has(k)) indexed.set(k, v)
+            }
+          }
+        }
+
+        if (!alive || indexed.size === 0) return
+        setAshareQuotes((prev) => {
+          const next = new Map(prev)
+          for (const [k, v] of indexed) next.set(k, v)
+          return next
+        })
+      } catch {
+        // Silently retain existing row values on transient quote error
+      }
+    }
+
+    void fetchAshareBatch()
+    return () => {
+      alive = false
+    }
+  }, [missingSignature])
+
+  return useMemo(() => {
+    return rows.map((row) => {
+      const ashare = parseCanvasAshareSymbol(row.symbol)
+      if (!ashare) return row
+
+      const q = lookupCanvasQuoteForSymbol(ashareQuotes, row.symbol)
+      const needsEastmoneyRouting =
+        row.sourceId !== 'eastmoney'
+        || !row.barId
+        || row.barId.startsWith('yfinance|')
+        || row.tag !== 'CN-A'
+
+      if (!q && !needsEastmoneyRouting) return row
+
+      const barId =
+        row.barId && row.barId.startsWith('eastmoney|')
+          ? row.barId
+          : `eastmoney|${ashare.secid}`
+
+      return {
+        ...row,
+        barId,
+        sourceId: 'eastmoney',
+        tag: 'CN-A',
+        name:
+          q?.description?.trim() && row.name === row.symbol
+            ? q.description.trim()
+            : row.name || q?.description?.trim() || row.symbol,
+        price: row.price ?? finiteQuoteNum(q?.lp),
+        change: row.change ?? finiteQuoteNum(q?.ch),
+        changePct: row.changePct ?? finiteQuoteNum(q?.chp),
+        volume: row.volume ?? finiteQuoteNum(q?.volume),
+        dollarVolume: row.dollarVolume ?? finiteQuoteNum(q?.dollar_volume),
+        relativeVolume: row.relativeVolume ?? finiteQuoteNum(q?.relative_volume),
+        marketCap: row.marketCap ?? finiteQuoteNum(q?.market_cap),
+        high: row.high ?? finiteQuoteNum(q?.high_price),
+        low: row.low ?? finiteQuoteNum(q?.low_price),
+      }
+    })
+  }, [rows, ashareQuotes])
+}
+
 // ==================== 1. Live Movers Scanner Widget ====================
 
 export const CanvasScannerWidget = memo(function CanvasScannerWidget({
@@ -133,7 +402,7 @@ export const CanvasScannerWidget = memo(function CanvasScannerWidget({
     },
   ]
 
-  const rows = boards.rowsForTab(props.preset)
+  const rows = useCanvasEnrichedBoardRows(boards.rowsForTab(props.preset))
 
   const spawnPositionNearWidget = () => ({
     x: node.x >= 530 ? node.x - 490 : node.x + node.width + 20,
@@ -254,7 +523,7 @@ export const CanvasScannerWidget = memo(function CanvasScannerWidget({
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[12px] font-semibold text-foreground">
+                  <span className="shrink-0 whitespace-nowrap font-mono text-[12px] font-semibold text-foreground">
                     {row.symbol}
                   </span>
                   <AssetTagBadge tag={row.tag} />
