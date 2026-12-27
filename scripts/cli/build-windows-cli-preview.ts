@@ -2,6 +2,7 @@ import { isVersion } from '../../packages/update-lifecycle/src/release-policy.js
 import { verifyCliReleaseArchive } from './verify-cli-release.mjs'
 import { requireBunVersion } from './bun-toolchain.mjs'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -102,8 +103,11 @@ const archive = join(output, `${name}.${channelBuild ? 'tar.gz' : 'zip'}`)
 // Do not overwrite an older candidate or update an existing ZIP in place.
 try { await stat(archive); throw new Error(`Candidate already exists: ${archive}`) }
 catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-if (channelBuild) run([process.platform === 'win32' ? 'tar.exe' : 'tar', '-czf', archive, '-C', staging, name])
-else if (process.platform === 'win32') run(['tar.exe', '-a', '-cf', archive, '-C', staging, name])
+const winSystemRoot = process.env.SystemRoot ?? process.env.WINDIR
+const winSystemTar = winSystemRoot ? resolve(winSystemRoot, 'System32', 'tar.exe') : null
+const tarBin = process.platform === 'win32' ? (winSystemTar && existsSync(winSystemTar) ? winSystemTar : 'tar.exe') : 'tar'
+if (channelBuild) run([tarBin, '-czf', archive, '-C', staging, name])
+else if (process.platform === 'win32') run([tarBin, '-a', '-cf', archive, '-C', staging, name])
 else run(['zip', '-qr', archive, name], staging)
 const digest = sha256(await readFile(archive))
 await writeFile(`${archive}.sha256`, `${digest}  ${basename(archive)}\n`)

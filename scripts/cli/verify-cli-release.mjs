@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, posix, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -15,6 +15,17 @@ const tarEnvironment = { ...process.env, COPYFILE_DISABLE: '1' }
 delete tarEnvironment.TAR_OPTIONS
 const tarOptions = { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, env: tarEnvironment }
 
+function resolveTarCommand(platform = process.platform, env = process.env) {
+  if (platform !== 'win32') return 'tar'
+  const systemRoot = env.SystemRoot ?? env.WINDIR
+  const systemTar = systemRoot ? resolve(systemRoot, 'System32', 'tar.exe') : null
+  return systemTar && existsSync(systemTar) ? systemTar : 'tar.exe'
+}
+
+export function parseTarEntryList(rawOutput) {
+  return String(rawOutput).replace(/\r\n/g, '\n').split('\n').filter(Boolean)
+}
+
 export function verifyCliReleaseArchive({ archivePath, version, platform, arch }) {
   const archiveName = basename(archivePath)
   if (!CLI_RELEASE_TARGETS.some(([p, a]) => p === platform && a === arch)) throw new Error('Unsupported CLI target')
@@ -25,7 +36,8 @@ export function verifyCliReleaseArchive({ archivePath, version, platform, arch }
   if (!sidecar || sidecar[2] !== archiveName) throw new Error(`${archiveName}.sha256 is malformed or names a different archive`)
   const checksum = hash(readFileSync(archivePath))
   if (checksum !== sidecar[1]) throw new Error(`${archiveName} does not match its SHA-256 sidecar`)
-  const entries = execFileSync('tar', ['-tzf', archivePath], tarOptions).split('\n').filter(Boolean)
+  const tarCmd = resolveTarCommand()
+  const entries = parseTarEntryList(execFileSync(tarCmd, ['-tzf', archivePath], tarOptions))
   const seen = new Set()
   for (const entry of entries) {
     const path = entry.replace(/\/$/, '')
@@ -38,7 +50,7 @@ export function verifyCliReleaseArchive({ archivePath, version, platform, arch }
   try {
     // Modern BSD/GNU tar reject extraction through archive symlinks. Preserve the
     // archived file modes rather than the verifier's umask; never execute payloads.
-    execFileSync('tar', ['-xzpf', resolve(archivePath), '--no-same-owner', '-C', staging], tarOptions)
+    execFileSync(tarCmd, ['-xzpf', resolve(archivePath), '--no-same-owner', '-C', staging], tarOptions)
     const root = join(staging, releaseName)
     const metadataPath = join(root, 'release.json')
     if (!lstatSync(metadataPath).isFile()) throw new Error('release.json must be a regular file')
