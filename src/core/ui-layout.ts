@@ -6,10 +6,10 @@
  * malformed files equal the default document (Dev Panel hidden).
  */
 
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 
+import { atomicWriteFile } from './atomic-write.js'
 import { dataPath } from './paths.js'
 
 export const ACTIVITY_PAGE_IDS = [
@@ -265,15 +265,7 @@ export async function readUiLayout(path = uiLayoutPath()): Promise<UiLayout> {
 let mutationQueue: Promise<unknown> = Promise.resolve()
 
 async function writeUiLayoutFile(layout: UiLayout, path: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  const tempPath = `${path}.${process.pid}.tmp`
-  try {
-    await writeFile(tempPath, JSON.stringify(layout, null, 2) + '\n', { mode: 0o600 })
-    await rename(tempPath, path)
-  } catch (error) {
-    await unlink(tempPath).catch(() => undefined)
-    throw error
-  }
+  await atomicWriteFile(path, JSON.stringify(layout, null, 2) + '\n', { mode: 0o600 })
 }
 
 export async function writeUiLayout(input: unknown, path = uiLayoutPath()): Promise<UiLayout> {

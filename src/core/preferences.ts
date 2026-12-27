@@ -7,10 +7,10 @@
  * never credential values, tokens, endpoints, or other secrets.
  */
 
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 
+import { atomicWriteFile } from './atomic-write.js'
 import { dataPath } from './paths.js'
 
 const modelReasoningEffortSchema = z.enum([
@@ -211,15 +211,7 @@ export async function readActiveWorkspaceSlots(
 let mutationQueue: Promise<unknown> = Promise.resolve()
 
 async function writePreferences(preferences: Preferences, path: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  const tempPath = `${path}.${process.pid}.tmp`
-  try {
-    await writeFile(tempPath, JSON.stringify(preferences, null, 2) + '\n', { mode: 0o600 })
-    await rename(tempPath, path)
-  } catch (error) {
-    await unlink(tempPath).catch(() => undefined)
-    throw error
-  }
+  await atomicWriteFile(path, JSON.stringify(preferences, null, 2) + '\n', { mode: 0o600 })
 }
 
 function copyQuickChatPreferences(preferences: QuickChatPreferences): QuickChatPreferences {

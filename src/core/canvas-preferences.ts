@@ -7,9 +7,9 @@
  * tracking, and an in-process pub/sub stream for live UI <-> Agent SSE sync.
  */
 
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
+import { atomicWriteFile } from './atomic-write.js'
 import {
   countPageSceneNodes,
   migrateToCanvasDocumentV2,
@@ -234,22 +234,8 @@ export async function readCanvasPreferences(
   }
 }
 
-let writeSeq = 0
-
 async function atomicWriteJson(path: string, data: CanvasDocumentV2): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  writeSeq += 1
-  const temp = `${path}.${process.pid}.${Date.now()}.${writeSeq}.tmp`
-  try {
-    await writeFile(temp, `${JSON.stringify(data, null, 2)}\n`, {
-      encoding: 'utf8',
-      mode: 0o600,
-    })
-    await rename(temp, path)
-  } catch (error) {
-    await unlink(temp).catch(() => undefined)
-    throw error
-  }
+  await atomicWriteFile(path, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 })
 }
 
 let mutationQueue: Promise<unknown> = Promise.resolve()
