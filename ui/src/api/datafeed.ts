@@ -93,6 +93,8 @@ export interface UnifiedDatafeedCatalogItem {
   barCapability?: string
   supportedResolutions: string[]
   supportsOptions?: boolean
+  supports_scanner?: boolean
+  scanner_presets?: string[]
   defaultSampleSymbol?: string
   requiresApiKey?: string
   apiKeyConfigured?: boolean
@@ -167,7 +169,118 @@ export interface OptionChainSnapshot {
   asOf: string
 }
 
+export type DatafeedScanPreset =
+  | 'gainers'
+  | 'losers'
+  | 'active'
+  | 'growth_tech'
+  | 'small_caps'
+  | 'undervalued_growth'
+  | 'undervalued_large'
+  | 'crypto_top'
+  | (string & {})
+
+export type DatafeedScanSortBy =
+  | 'change_pct'
+  | 'dollar_volume'
+  | 'volume'
+  | 'relative_volume'
+  | 'market_cap'
+  | 'price'
+
+export interface DatafeedScanParams {
+  sourceId?: string
+  preset?: DatafeedScanPreset
+  assetClass?: AssetClass
+  sortBy?: DatafeedScanSortBy
+  sortOrder?: 'asc' | 'desc'
+  limit?: number
+}
+
+export interface DatafeedScanRow {
+  barId: string
+  sourceId: string
+  symbol: string
+  nativeSymbol: string
+  name: string | null
+  assetClass: AssetClass
+  exchange?: string | null
+  price: number | null
+  change: number | null
+  /** Percentage points (e.g. `22.83` = `+22.83%`). */
+  changePct: number | null
+  volume: number | null
+  dollarVolume: number | null
+  relativeVolume: number | null
+  marketCap?: number | null
+  high?: number | null
+  low?: number | null
+  open?: number | null
+  prevClose?: number | null
+  turnoverPct?: number | null
+}
+
+export interface DatafeedScanResponse {
+  ok: boolean
+  sourceId?: string
+  preset?: string
+  asOf?: string
+  totalCount?: number
+  rows?: DatafeedScanRow[]
+  error?: string
+}
+
+export interface DatafeedQuoteValues {
+  lp?: number | null
+  ch?: number | null
+  /** Percentage points (e.g. `1.85` = `+1.85%`). */
+  chp?: number | null
+  open_price?: number | null
+  high_price?: number | null
+  low_price?: number | null
+  prev_close_price?: number | null
+  volume?: number | null
+  dollar_volume?: number | null
+  relative_volume?: number | null
+  market_cap?: number | null
+  short_name?: string | null
+  description?: string | null
+  exchange?: string | null
+  asset_class?: AssetClass | string | null
+}
+
+export interface DatafeedQuoteItem {
+  s: 'ok' | 'error'
+  n: string
+  v?: DatafeedQuoteValues
+  errmsg?: string
+}
+
+export interface DatafeedQuotesResponse {
+  s: 'ok' | 'error'
+  d?: DatafeedQuoteItem[]
+  errmsg?: string
+}
+
 export const datafeedApi = {
+  async scan(params: DatafeedScanParams = {}): Promise<DatafeedScanResponse> {
+    const qs = new URLSearchParams()
+    if (params.sourceId) qs.set('sourceId', params.sourceId)
+    if (params.preset) qs.set('preset', params.preset)
+    if (params.assetClass) qs.set('assetClass', params.assetClass)
+    if (params.sortBy) qs.set('sortBy', params.sortBy)
+    if (params.sortOrder) qs.set('sortOrder', params.sortOrder)
+    if (params.limit != null) qs.set('limit', String(params.limit))
+    const query = qs.toString()
+    return fetchJson(`/api/datafeed/scan${query ? `?${query}` : ''}`)
+  },
+
+  async quotes(symbols: readonly string[]): Promise<DatafeedQuotesResponse> {
+    const clean = symbols.map((s) => s.trim()).filter(Boolean)
+    if (clean.length === 0) return { s: 'ok', d: [] }
+    const qs = new URLSearchParams({ symbols: clean.join(',') })
+    return fetchJson(`/api/datafeed/quotes?${qs}`)
+  },
   async catalog(): Promise<UnifiedDatafeedCatalog> {
     return fetchJson('/api/datafeed/catalog')
   },

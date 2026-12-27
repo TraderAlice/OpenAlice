@@ -22,6 +22,7 @@ export type ScriptDatafeedMethod =
   | 'getQuotes'
   | 'getDepth'
   | 'getOptionChain'
+  | 'scan'
 
 export interface ScriptDatafeedRequest {
   protocol: typeof SCRIPT_DATAFEED_PROTOCOL_VERSION

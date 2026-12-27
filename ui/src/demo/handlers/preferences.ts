@@ -1,4 +1,9 @@
 import { http, HttpResponse } from 'msw'
+import {
+  countPageSceneNodes,
+  migrateToCanvasDocumentV2,
+  type CanvasDocumentV2,
+} from '../../pages/canvas/scene-graph'
 
 const lastCredentialByAgent: Record<string, string> = { pi: 'minimax-1' }
 let recentChatWorkspaceId: string | null = 'demo-chat-ws'
@@ -13,6 +18,14 @@ let showIssueAttachedSessions = false
 let showUnverifiedHarnessReleases = false
 let agentRuntimeQuickAccessIds: string[] = []
 let recentAgentRuntimeIds: string[] = []
+let demoExperimentEntries: Record<string, {
+  value: boolean | string
+  appliedGeneration: number
+  userModified?: boolean
+  everEnabled?: boolean
+  updatedAt: string
+}> = {}
+let demoCanvasDocument: CanvasDocumentV2 | null = null
 
 export const preferencesHandlers = [
   http.get('/api/preferences/quick-chat', () =>
@@ -133,6 +146,74 @@ export const preferencesHandlers = [
     return HttpResponse.json({
       quickAccessIds: [...agentRuntimeQuickAccessIds],
       recentAgentIds: [...recentAgentRuntimeIds],
+    })
+  }),
+  http.get('/api/preferences/experiments', () =>
+    HttpResponse.json({
+      schemaVersion: 1,
+      entries: { ...demoExperimentEntries },
+    }),
+  ),
+  http.put('/api/preferences/experiments', async ({ request }) => {
+    const body = (await request.json().catch(() => null)) as {
+      entries?: Record<string, {
+        value: boolean | string
+        appliedGeneration: number
+        userModified?: boolean
+        everEnabled?: boolean
+        updatedAt?: string
+      } | null>
+    } | null
+    if (!body || !body.entries || typeof body.entries !== 'object') {
+      return HttpResponse.json({ error: 'invalid_experiments_preferences' }, { status: 400 })
+    }
+    const now = new Date().toISOString()
+    for (const [id, entry] of Object.entries(body.entries)) {
+      if (entry === null) {
+        delete demoExperimentEntries[id]
+      } else {
+        demoExperimentEntries[id] = {
+          ...entry,
+          updatedAt: entry.updatedAt ?? now,
+        }
+      }
+    }
+    return HttpResponse.json({
+      schemaVersion: 1,
+      entries: { ...demoExperimentEntries },
+    })
+  }),
+  http.get('/api/preferences/canvases', () =>
+    HttpResponse.json(
+      demoCanvasDocument
+        ? { exists: true, document: demoCanvasDocument }
+        : { exists: false, document: null },
+    ),
+  ),
+  http.put('/api/preferences/canvases', async ({ request }) => {
+    const raw = (await request.json().catch(() => null)) as Record<string, unknown> | null
+    const migrated = migrateToCanvasDocumentV2(raw)
+    if (
+      !migrated
+      || migrated.activePageId.trim().length === 0
+      || migrated.children.length === 0
+      || migrated.children.length > 30
+      || migrated.children.some((page) => countPageSceneNodes(page.children) > 500)
+    ) {
+      return HttpResponse.json({ error: 'invalid_canvas_preferences' }, { status: 400 })
+    }
+    const nextRevision = Math.max(
+      (demoCanvasDocument?.revision ?? 0) + 1,
+      migrated.revision || 1,
+    )
+    demoCanvasDocument = {
+      ...migrated,
+      revision: nextRevision,
+      updatedAt: new Date().toISOString(),
+    }
+    return HttpResponse.json({
+      exists: true,
+      document: demoCanvasDocument,
     })
   }),
 ]

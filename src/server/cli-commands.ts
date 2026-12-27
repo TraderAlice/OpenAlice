@@ -27,6 +27,7 @@ const BASE_EXPORTS: Record<string, CliExport> = {
       rss: 'Backwards-compatible alias for reading the collected news & RSS archive',
       market: 'Discover symbols, bar sources, and optional market-data vendors',
       analysis: 'Read dated K-lines and calculate indicators',
+      canvas: 'Inspect and programmatically author the spatial Trading Canvas via the Figma/FigJam Plugin API sandbox',
       network: 'Probe network connectivity to UTA, Yahoo Finance, and TraderHub',
     },
     commands: {
@@ -61,6 +62,10 @@ const BASE_EXPORTS: Record<string, CliExport> = {
         quant: 'calculateQuant',
         // Dated as-of read with a freshness contract for retrospective analysis.
         snapshot: 'marketSnapshot',
+      },
+      canvas: {
+        context: 'get_canvas_context',
+        use: 'use_canvas',
       },
       network: {
         check: 'network_check',

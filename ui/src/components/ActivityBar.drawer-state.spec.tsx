@@ -50,6 +50,7 @@ vi.mock('../live/activity-bar-collapse', () => ({
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => ({
+      'nav.item.market': 'Market',
       'nav.quickStart': 'Quick Start',
       'nav.item.issue': 'Issues',
       'nav.item.automation': 'Automation',
@@ -160,7 +161,7 @@ describe('ActivityBar mobile drawer state', () => {
 
     expect(drawer.getAttribute('aria-modal')).toBe('true')
     expect(firstAction.getAttribute('aria-label')).toBe('common.closePanel')
-    expect(firstDestination.textContent).toContain('Quick Start')
+    expect(firstDestination.textContent).toContain('Market')
     expect(lastAction.textContent).toContain('Project menu')
     await waitFor(() => expect(document.activeElement).toBe(currentDestination))
     expect(drawer.className).toContain('motion-reduce:transition-none')

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DEFAULT_BETA_FEATURES, useBetaFeatures } from '../live/beta-features'
@@ -198,5 +198,68 @@ describe('ActivityBar current destination', () => {
     expect(mocks.setSidebar).toHaveBeenCalledWith('commander')
     expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'commander', params: {} })
     useBetaFeatures.setState(DEFAULT_BETA_FEATURES)
+  })
+
+  it('expands compact rail as a floating Chrome-style hover-peek overlay after 150ms, locks open while a popup trigger is open, and retracts immediately on destination click', () => {
+    vi.useFakeTimers()
+    try {
+      mocks.railCollapsed = true
+      render(<ActivityBar open onClose={vi.fn()} headerAction={<button>Pin sidebar</button>} />)
+      const activityBar = screen.getByTestId('activity-bar')
+      expect(activityBar.getAttribute('data-rail-layout')).toBe('compact')
+      expect(activityBar.getAttribute('data-rail-peek')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Pin sidebar' })).toBeNull()
+
+      // Quick brush (< 150ms) does not flicker the overlay open
+      fireEvent.pointerEnter(activityBar, { pointerType: 'mouse' })
+      act(() => {
+        vi.advanceTimersByTime(90)
+      })
+      expect(activityBar.getAttribute('data-rail-peek')).toBeNull()
+      fireEvent.pointerLeave(activityBar, { pointerType: 'mouse' })
+      act(() => {
+        vi.advanceTimersByTime(100)
+      })
+      expect(activityBar.getAttribute('data-rail-peek')).toBeNull()
+
+      // Hover dwell >= 150ms glides open the floating overlay while keeping layout slot compact
+      fireEvent.pointerEnter(activityBar, { pointerType: 'mouse' })
+      act(() => {
+        vi.advanceTimersByTime(160)
+      })
+      expect(activityBar.getAttribute('data-rail-layout')).toBe('compact')
+      expect(activityBar.getAttribute('data-rail-peek')).toBe('true')
+      expect(screen.getByRole('button', { name: 'Pin sidebar' })).toBeTruthy()
+
+      // Leaving while an internal dropdown trigger is marked open keeps the overlay locked open
+      const utilityBtn = screen.getByTestId('activity-bar-utility')
+      utilityBtn.setAttribute('data-popup-open', '')
+      fireEvent.pointerLeave(activityBar, { pointerType: 'mouse' })
+      act(() => {
+        vi.advanceTimersByTime(200)
+      })
+      expect(activityBar.getAttribute('data-rail-peek')).toBe('true')
+
+      // Once the dropdown closes outside the rail, the watcher retracts the overlay
+      utilityBtn.removeAttribute('data-popup-open')
+      act(() => {
+        vi.advanceTimersByTime(150)
+      })
+      expect(activityBar.getAttribute('data-rail-peek')).toBeNull()
+
+      // Re-open via hover and verify clicking a destination retracts immediately
+      act(() => {
+        vi.advanceTimersByTime(350)
+      })
+      fireEvent.pointerEnter(activityBar, { pointerType: 'mouse' })
+      act(() => {
+        vi.advanceTimersByTime(160)
+      })
+      expect(activityBar.getAttribute('data-rail-peek')).toBe('true')
+      fireEvent.click(screen.getByRole('button', { name: 'Issues' }))
+      expect(activityBar.getAttribute('data-rail-peek')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

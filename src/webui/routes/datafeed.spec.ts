@@ -14,6 +14,8 @@ function makeTestApp() {
       supports_search: true,
       supports_quotes: true,
       supports_options: true,
+      supports_scanner: true,
+      scanner_presets: ['active', 'gainers', 'losers'],
     }),
     searchSymbols: async (q) => [
       {
@@ -85,6 +87,51 @@ function makeTestApp() {
       ],
       asOf: '2026-12-09T00:00:00Z',
     }),
+    scan: async (req) => {
+      if (req.preset === 'upstream_boom') {
+        throw new Error('Upstream screener timeout')
+      }
+      return {
+        sourceId: 'demo',
+        preset: req.preset ?? 'active',
+        asOf: '2026-12-25T00:00:00Z',
+        totalCount: 2,
+        rows: [
+          {
+            barId: '',
+            sourceId: '',
+            symbol: 'NVDA',
+            nativeSymbol: 'NVDA',
+            name: 'NVIDIA Corp.',
+            assetClass: 'equity',
+            exchange: 'NasdaqGS',
+            price: 142.5,
+            change: 11.2,
+            changePct: 8.53,
+            volume: 210_000_000,
+            dollarVolume: 29_925_000_000,
+            relativeVolume: 2.15,
+            marketCap: 3_480_000_000_000,
+          },
+          {
+            barId: '',
+            sourceId: '',
+            symbol: 'AAPL',
+            nativeSymbol: 'AAPL',
+            name: 'Apple Inc.',
+            assetClass: 'equity',
+            exchange: 'NasdaqGS',
+            price: 255.1,
+            change: 3.4,
+            changePct: 1.35,
+            volume: 44_000_000,
+            dollarVolume: 11_224_400_000,
+            relativeVolume: 1.05,
+            marketCap: 3_850_000_000_000,
+          },
+        ],
+      }
+    },
   }
   registry.register(feed)
   return createDatafeedRoutes({ datafeedRegistry: registry })
@@ -169,6 +216,51 @@ describe('TradingView UDF /api/datafeed routes', () => {
       s: 'ok',
       d: [{ s: 'ok', n: 'demo|AAPL', v: { lp: 185.2 } }],
     })
+  })
+
+  it('GET /scan returns federated scanner rows with barId and validates query parameters', async () => {
+    const app = makeTestApp()
+    const okRes = await app.request('/scan?preset=gainers&sortBy=change_pct&sortOrder=asc&limit=1')
+    expect(okRes.status).toBe(200)
+    expect(await okRes.json()).toMatchObject({
+      ok: true,
+      sourceId: 'demo',
+      preset: 'gainers',
+      totalCount: 2,
+      rows: [
+        expect.objectContaining({
+          barId: 'demo|AAPL',
+          sourceId: 'demo',
+          symbol: 'AAPL',
+          nativeSymbol: 'AAPL',
+          changePct: 1.35,
+        }),
+      ],
+    })
+
+    const badSortRes = await app.request('/scan?sortBy=not_a_column')
+    expect(badSortRes.status).toBe(400)
+    expect(await badSortRes.json()).toMatchObject({ ok: false })
+
+    const badOrderRes = await app.request('/scan?sortOrder=sideways')
+    expect(badOrderRes.status).toBe(400)
+    expect(await badOrderRes.json()).toMatchObject({ ok: false })
+
+    const badAssetRes = await app.request('/scan?assetClass=realestate')
+    expect(badAssetRes.status).toBe(400)
+    expect(await badAssetRes.json()).toMatchObject({ ok: false })
+
+    const badLimitRes = await app.request('/scan?limit=0')
+    expect(badLimitRes.status).toBe(400)
+    expect(await badLimitRes.json()).toMatchObject({ ok: false })
+
+    const missingFeedRes = await app.request('/scan?sourceId=nonexistent')
+    expect(missingFeedRes.status).toBe(404)
+    expect(await missingFeedRes.json()).toMatchObject({ ok: false })
+
+    const upstreamErrRes = await app.request('/scan?preset=upstream_boom')
+    expect(upstreamErrRes.status).toBe(502)
+    expect(await upstreamErrRes.json()).toMatchObject({ ok: false, error: 'Upstream screener timeout' })
   })
 
   it('GET /options returns federated OptionChainSnapshot with barId populated', async () => {

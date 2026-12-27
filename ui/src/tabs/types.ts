@@ -40,6 +40,7 @@ export type ViewSpec =
   | { kind: 'automation';     params: { section: 'runs' | 'api' } }
   | { kind: 'office';         params: Record<string, never> }
   | { kind: 'news';           params: { category?: string; view?: string } }
+  | { kind: 'canvas';         params: Record<string, never> }
   | { kind: 'market-list';    params: Record<string, never> }
   | { kind: 'market-datafeeds'; params: Record<string, never> }
   | { kind: 'market-newsfeeds'; params: Record<string, never> }
@@ -99,6 +100,7 @@ export type ActivitySection =
   | 'connectors'
   | 'settings'
   | 'market'
+  | 'canvas'
   | 'portfolio'
   | 'issue'
   | 'automation'

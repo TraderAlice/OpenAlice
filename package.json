@@ -25,6 +25,7 @@
     "pack:cli-npm": "node scripts/cli/pack-cli-npm-packages.mjs",
     "build:migration-index": "tsx scripts/build-migration-index.ts",
     "build:ibkr-wire": "tsx scripts/build-ibkr-plugin-wire.ts",
+    "fixtures:shot": "node scripts/fixtures-shot.mjs",
     "start": "node dist/main.js",
     "electron:tsc": "pnpm -F @traderalice/desktop build && node scripts/desktop/build-desktop-relay.mjs",
     "electron:build": "pnpm build:server && pnpm electron:tsc",

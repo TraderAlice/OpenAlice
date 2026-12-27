@@ -83,6 +83,15 @@ describe('Market News URL projection', () => {
   })
 })
 
+describe('Canvas URL projection & shell policy', () => {
+  it('projects Canvas onto /canvas as a keep-mounted standalone workbench without MarketSidebar shell', () => {
+    const view = getView('canvas')
+    expect(view.toUrl({ kind: 'canvas', params: {} })).toBe('/canvas')
+    expect(view.lifecycle).toBe('keep-mounted')
+    expect(getViewShell({ kind: 'canvas', params: {} })).toBeNull()
+  })
+})
+
 describe('Settings URL projection', () => {
   it.each(['runs', 'api'] as const)('projects current and saved legacy %s tabs into Developer', (tab) => {
     expect(getView('dev').toUrl({ kind: 'dev', params: { tab } })).toBe(`/settings/developer/${tab}`)

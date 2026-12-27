@@ -54,6 +54,12 @@ it('adopts / as the Market default entry on trader projects', async () => {
   expect(mocks.setSidebar).toHaveBeenCalledWith('market')
 })
 
+it('adopts /canvas as the standalone Trading Canvas workbench on trader projects', async () => {
+  render(<MemoryRouter initialEntries={['/canvas']}><UrlAdopter /></MemoryRouter>)
+  await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'canvas', params: {} }))
+  expect(mocks.setSidebar).toHaveBeenCalledWith('canvas')
+})
+
 it('adopts /quick-start as the independent Quick Start entry', async () => {
   render(<MemoryRouter initialEntries={['/quick-start']}><UrlAdopter /></MemoryRouter>)
   await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'quick-start', params: {} }))

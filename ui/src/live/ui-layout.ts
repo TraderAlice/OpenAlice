@@ -12,6 +12,7 @@ export const ACTIVITY_PAGE_IDS = [
   'office',
   'automation',
   'market',
+  'canvas',
   'issue',
   'connectors',
 ] as const satisfies readonly Page[]
@@ -45,7 +46,7 @@ export function defaultUiLayout(): UiLayout {
   return {
     version: 1,
     groups: [
-      { id: 'primary', items: ['market', 'chat', 'commander', 'inbox', 'issue', 'auto-quant', 'tracked', 'prediction', 'office', 'portfolio', 'connectors'] },
+      { id: 'primary', items: ['market', 'canvas', 'chat', 'commander', 'inbox', 'issue', 'auto-quant', 'tracked', 'prediction', 'office', 'portfolio', 'connectors'] },
       { id: 'system', items: ['workspaces', 'automation'] },
     ],
     hidden: [],
@@ -127,7 +128,14 @@ export function normalizeUiLayout(input: unknown): UiLayout {
     if (seen.has(page)) continue
     const targetId = defaultGroupIdForPage(page)
     const target = groups.find((group) => group.id === targetId) ?? groups[0]
-    if (page === 'commander' && target.id === 'primary') {
+    if (page === 'canvas' && target.id === 'primary') {
+      const marketIndex = target.items.indexOf('market')
+      if (marketIndex >= 0) {
+        target.items.splice(marketIndex + 1, 0, 'canvas')
+      } else {
+        target.items.push('canvas')
+      }
+    } else if (page === 'commander' && target.id === 'primary') {
       const chatIndex = target.items.indexOf('chat')
       if (chatIndex >= 0) {
         target.items.splice(chatIndex + 1, 0, 'commander')

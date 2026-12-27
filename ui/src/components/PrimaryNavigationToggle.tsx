@@ -1,4 +1,4 @@
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { PanelLeftClose, Pin } from 'lucide-react'
 import { useCallback, useRef, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from './ui/button'
@@ -24,7 +24,7 @@ export function PrimaryNavigationToggle({ collapsed, onToggle, ref }: {
 }) {
   const { t } = useTranslation()
   const label = t(collapsed ? 'nav.expandRail' : 'nav.collapseRail')
-  const Icon = collapsed ? PanelLeftOpen : PanelLeftClose
+  const Icon = collapsed ? Pin : PanelLeftClose
   return (
     <Tooltip>
       <TooltipTrigger render={

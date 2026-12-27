@@ -1,28 +1,74 @@
 import { describe, it, expect } from 'vitest'
-import { resolve } from 'node:path'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { runDatafeedScript, ScriptExecError } from './script-runner.js'
+import { verifyDatafeedScript } from './script-verifier.js'
 
 const BUILTIN_DIR = resolve(process.cwd(), 'default', 'datafeeds')
 
 describe('shipped official datafeed scripts (default/datafeeds/*.ts)', () => {
   it.each([
-    { entry: 'yfinance.ts', expectedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'], supportsOptions: true },
-    { entry: 'deribit.ts', expectedResolutions: ['1', '5', '15', '30', '60', '240', '1D'], supportsOptions: true },
-    { entry: 'eastmoney.ts', expectedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'], supportsOptions: false },
-    { entry: 'twse.ts', expectedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'], supportsOptions: false },
-    { entry: 'fmp.ts', expectedResolutions: ['1', '5', '15', '30', '60', '240', '1D'], supportsOptions: false },
-  ])('$entry implements getConfig over Stdio JSON v1', async ({ entry, expectedResolutions, supportsOptions }) => {
-    const res = await runDatafeedScript({
-      workspaceDir: BUILTIN_DIR,
-      entry,
-      method: 'getConfig',
-    })
-    expect(res.data).toMatchObject({
-      supported_resolutions: expectedResolutions,
-      supports_search: true,
-      ...(supportsOptions ? { supports_options: true } : {}),
-    })
-  })
+    {
+      entry: 'yfinance.ts',
+      expectedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'],
+      supportsOptions: true,
+      supportsQuotes: true,
+      supportsScanner: true,
+      scannerPresets: [
+        'active',
+        'gainers',
+        'losers',
+        'growth_tech',
+        'small_caps',
+        'undervalued_growth',
+        'undervalued_large',
+        'crypto_top',
+      ],
+    },
+    {
+      entry: 'deribit.ts',
+      expectedResolutions: ['1', '5', '15', '30', '60', '240', '1D'],
+      supportsOptions: true,
+      supportsQuotes: false,
+    },
+    {
+      entry: 'eastmoney.ts',
+      expectedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'],
+      supportsOptions: false,
+      supportsQuotes: true,
+      supportsScanner: true,
+      scannerPresets: ['gainers', 'losers', 'active'],
+    },
+    {
+      entry: 'twse.ts',
+      expectedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'],
+      supportsOptions: false,
+      supportsQuotes: false,
+    },
+    {
+      entry: 'fmp.ts',
+      expectedResolutions: ['1', '5', '15', '30', '60', '240', '1D'],
+      supportsOptions: false,
+      supportsQuotes: false,
+    },
+  ])(
+    '$entry implements getConfig over Stdio JSON v1',
+    async ({ entry, expectedResolutions, supportsOptions, supportsQuotes, supportsScanner, scannerPresets }) => {
+      const res = await runDatafeedScript({
+        workspaceDir: BUILTIN_DIR,
+        entry,
+        method: 'getConfig',
+      })
+      expect(res.data).toMatchObject({
+        supported_resolutions: expectedResolutions,
+        supports_search: true,
+        supports_quotes: supportsQuotes,
+        ...(supportsOptions ? { supports_options: true } : {}),
+        ...(supportsScanner ? { supports_scanner: true, scanner_presets: scannerPresets } : {}),
+      })
+    },
+  )
 
   it('yfinance.ts resolves equities, indices, crypto, currency, and commodities accurately', async () => {
     const eq = await runDatafeedScript({
@@ -174,6 +220,77 @@ describe('shipped official datafeed scripts (default/datafeeds/*.ts)', () => {
     } catch (err) {
       expect(err).toBeInstanceOf(ScriptExecError)
       expect((err as ScriptExecError).unsupported).toBe(true)
+    }
+  })
+
+  it('verifyDatafeedScript automatically verifies scan when getConfig advertises supports_scanner: true', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'oa-verify-scan-'))
+    try {
+      await writeFile(
+        join(dir, 'scanner.ts'),
+        `
+import { readFileSync } from 'node:fs'
+const req = JSON.parse(readFileSync(0, 'utf8'))
+if (req.method === 'getConfig') {
+  console.log(JSON.stringify({
+    ok: true,
+    data: {
+      supported_resolutions: ['1D'],
+      supports_search: true,
+      supports_scanner: true,
+      scanner_presets: ['gainers'],
+    },
+  }))
+} else if (req.method === 'getBars') {
+  console.log(JSON.stringify({
+    ok: true,
+    data: {
+      bars: [{ time: 1704067200000, open: 100, high: 105, low: 99, close: 104, volume: 1000 }],
+      noData: false,
+    },
+  }))
+} else if (req.method === 'scan') {
+  console.log(JSON.stringify({
+    ok: true,
+    data: {
+      preset: req.params?.preset ?? 'gainers',
+      asOf: '2026-12-25T00:00:00.000Z',
+      rows: [
+        {
+          symbol: 'NVDA',
+          nativeSymbol: 'NVDA',
+          name: 'NVIDIA Corp.',
+          assetClass: 'equity',
+          price: 142.5,
+          change: 10.2,
+          changePct: 7.71,
+          volume: 150000000,
+          dollarVolume: 21375000000,
+          relativeVolume: 1.85,
+        },
+      ],
+    },
+  }))
+} else {
+  console.log(JSON.stringify({ ok: false, error: 'unsupported', unsupported: true }))
+}
+`,
+        'utf8',
+      )
+
+      const report = await verifyDatafeedScript({
+        workspaceDir: dir,
+        entry: 'scanner.ts',
+        symbol: 'NVDA',
+      })
+      expect(report.passed).toBe(true)
+      expect(report.checks).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: 'scan', status: 'pass' }),
+        ]),
+      )
+    } finally {
+      await rm(dir, { recursive: true, force: true })
     }
   })
 })

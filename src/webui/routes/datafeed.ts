@@ -9,6 +9,8 @@
  *   - GET /api/datafeed/history?symbol=&resolution=&from=&to=&countback=&assetClass=
  *   - GET /api/datafeed/time
  *   - GET /api/datafeed/quotes?symbols=
+ *   - GET /api/datafeed/scan?sourceId=&preset=&assetClass=&sortBy=&sortOrder=&limit=
+ *   - GET /api/datafeed/options?symbol=&assetClass=&sourceId=&expiration=
  *   - GET /api/datafeed/sources   (OpenAlice feed inventory inspection)
  */
 
@@ -19,11 +21,20 @@ import {
   parseResolution,
   toUdfHistoryResponse,
   toUdfSymbolInfo,
+  type DatafeedScanSortBy,
   type PeriodParams,
   type ScriptRuntimeKind,
 } from '../../domain/market-data/datafeed/index.js'
 
 const VALID_ASSET_CLASSES = new Set<AssetClass>(['equity', 'crypto', 'currency', 'commodity'])
+const VALID_SCAN_SORT_BY = new Set<DatafeedScanSortBy>([
+  'change_pct',
+  'dollar_volume',
+  'volume',
+  'relative_volume',
+  'market_cap',
+  'price',
+])
 
 function parseAssetClassHint(raw: string | undefined): AssetClass | undefined {
   if (!raw) return undefined
@@ -164,6 +175,65 @@ export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry'
     return c.json({ s: 'ok', d })
   })
 
+  // GET /api/datafeed/scan?sourceId=&preset=&assetClass=&sortBy=&sortOrder=&limit=
+  app.get('/scan', async (c) => {
+    const sourceId = c.req.query('sourceId')?.trim() || undefined
+    const preset = c.req.query('preset')?.trim() || 'active'
+
+    const rawAssetClass = c.req.query('assetClass')?.trim()
+    let assetClass: AssetClass | undefined
+    if (rawAssetClass) {
+      assetClass = parseAssetClassHint(rawAssetClass)
+      if (!assetClass) {
+        return c.json({ ok: false, error: `Invalid assetClass "${rawAssetClass}"` }, 400)
+      }
+    }
+
+    const rawSortBy = c.req.query('sortBy')?.trim()
+    let sortBy: DatafeedScanSortBy | undefined
+    if (rawSortBy) {
+      if (!VALID_SCAN_SORT_BY.has(rawSortBy as DatafeedScanSortBy)) {
+        return c.json({ ok: false, error: `Invalid sortBy "${rawSortBy}"` }, 400)
+      }
+      sortBy = rawSortBy as DatafeedScanSortBy
+    }
+
+    const rawSortOrder = c.req.query('sortOrder')?.trim().toLowerCase()
+    let sortOrder: 'asc' | 'desc' | undefined
+    if (rawSortOrder) {
+      if (rawSortOrder !== 'asc' && rawSortOrder !== 'desc') {
+        return c.json({ ok: false, error: `Invalid sortOrder "${rawSortOrder}" (expected "asc" or "desc")` }, 400)
+      }
+      sortOrder = rawSortOrder
+    }
+
+    const rawLimit = c.req.query('limit')?.trim()
+    let limit: number | undefined
+    if (rawLimit) {
+      const parsed = Number(rawLimit)
+      if (!Number.isFinite(parsed) || parsed < 1) {
+        return c.json({ ok: false, error: 'limit must be a positive number' }, 400)
+      }
+      limit = Math.min(100, Math.floor(parsed))
+    }
+
+    try {
+      const result = await ctx.datafeedRegistry.scan({
+        ...(sourceId ? { sourceId } : {}),
+        preset,
+        ...(assetClass ? { assetClass } : {}),
+        ...(sortBy ? { sortBy } : {}),
+        ...(sortOrder ? { sortOrder } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      })
+      return c.json({ ok: true, ...result })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      const isNotFound = /unknown datafeed|does not support scanner|no active datafeed supports scanner/i.test(message)
+      return c.json({ ok: false, error: message }, isNotFound ? 404 : 502)
+    }
+  })
+
   // GET /api/datafeed/options?symbol=&assetClass=&sourceId=&expiration=
   app.get('/options', async (c) => {
     const symbol = (c.req.query('symbol') ?? '').trim()
@@ -207,6 +277,10 @@ export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry'
           overridden: false,
           ...(d.barCapability ? { barCapability: d.barCapability } : {}),
           supportedResolutions: d.supported_resolutions,
+          supportsQuotes: d.supports_quotes,
+          supportsOptions: d.supports_options,
+          supportsScanner: d.supports_scanner,
+          ...(d.scanner_presets && d.scanner_presets.length > 0 ? { scannerPresets: d.scanner_presets } : {}),
           health: d.health ?? ctx.datafeedRegistry.getHealth(d.id),
           boundAssets: [],
         })),
@@ -276,6 +350,7 @@ export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry'
         allowEmpty?: boolean
         checkQuotes?: boolean
         checkDepth?: boolean
+        checkScan?: boolean
       }>().catch(() => ({} as Record<string, never>))
       const report = await manager.verifySource(id, body)
       return c.json({ ok: report.passed, report })
@@ -318,6 +393,7 @@ export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry'
         allowEmpty?: boolean
         checkQuotes?: boolean
         checkDepth?: boolean
+        checkScan?: boolean
       }>()
       if (!body.workspaceId?.trim() || !body.entry?.trim() || !body.symbol?.trim()) {
         return c.json({ error: 'workspaceId, entry, and symbol are required' }, 400)
@@ -334,6 +410,7 @@ export function createDatafeedRoutes(ctx: Pick<EngineContext, 'datafeedRegistry'
         ...(body.allowEmpty ? { allowEmpty: true } : {}),
         ...(body.checkQuotes ? { checkQuotes: true } : {}),
         ...(body.checkDepth ? { checkDepth: true } : {}),
+        ...(body.checkScan !== undefined ? { checkScan: body.checkScan } : {}),
       })
       return c.json({ ok: report.passed, report })
     } catch (err) {

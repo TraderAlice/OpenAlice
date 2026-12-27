@@ -25,6 +25,7 @@ export interface VerifyScriptInput {
   allowEmpty?: boolean
   checkQuotes?: boolean
   checkDepth?: boolean
+  checkScan?: boolean
   extraEnv?: Record<string, string>
 }
 
@@ -197,6 +198,8 @@ export async function verifyDatafeedScript(input: VerifyScriptInput): Promise<Ve
   const to = input.to ?? defaults.to
 
   // 1. Optional getConfig probe
+  let advertisedSupportsScanner = false
+  let advertisedScannerPresets: string[] = []
   try {
     const res = await runDatafeedScript({
       workspaceDir: input.workspaceDir,
@@ -211,6 +214,14 @@ export async function verifyDatafeedScript(input: VerifyScriptInput): Promise<Ve
     command = res.command
     if (res.stderr) stderr = res.stderr
     const cfg = res.data as Record<string, unknown> | undefined
+    if (cfg && typeof cfg === 'object') {
+      advertisedSupportsScanner = Boolean(cfg['supports_scanner'])
+      if (Array.isArray(cfg['scanner_presets'])) {
+        advertisedScannerPresets = cfg['scanner_presets']
+          .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+          .map((p) => p.trim())
+      }
+    }
     if (cfg && typeof cfg === 'object' && Array.isArray(cfg['supported_resolutions'])) {
       checks.push({
         name: 'getConfig',
@@ -357,6 +368,57 @@ export async function verifyDatafeedScript(input: VerifyScriptInput): Promise<Ve
       const msg = err instanceof Error ? err.message : String(err)
       errors.push(`getDepth failed: ${msg}`)
       checks.push({ name: 'getDepth', status: 'fail', detail: msg })
+    }
+  }
+
+  const shouldCheckScan = input.checkScan ?? advertisedSupportsScanner
+  if (shouldCheckScan) {
+    const preset = advertisedScannerPresets[0] ?? 'active'
+    try {
+      const res = await runDatafeedScript({
+        workspaceDir: input.workspaceDir,
+        entry: input.entry,
+        method: 'scan',
+        params: { preset, limit: 5 },
+        runtime: input.runtime,
+        timeoutMs: input.timeoutMs,
+        ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
+      })
+      const raw = res.data as Record<string, unknown> | undefined
+      const rows = Array.isArray(raw) ? raw : raw?.['rows']
+      if (!Array.isArray(rows)) {
+        const msg = 'scan response must include a `rows` array'
+        errors.push(msg)
+        checks.push({ name: 'scan', status: 'fail', detail: msg })
+      } else {
+        const badRow = rows.find(
+          (r) =>
+            !r ||
+            typeof r !== 'object' ||
+            typeof (r as Record<string, unknown>)['symbol'] !== 'string' ||
+            !(r as Record<string, unknown>)['symbol'],
+        )
+        if (badRow) {
+          const msg = 'scan rows must each be an object with a non-empty `symbol` string'
+          errors.push(msg)
+          checks.push({ name: 'scan', status: 'fail', detail: msg })
+        } else {
+          checks.push({
+            name: 'scan',
+            status: 'pass',
+            detail: `Returned ${rows.length} rows for preset "${preset}" in ${res.durationMs}ms`,
+          })
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (input.checkScan) {
+        errors.push(`scan failed: ${msg}`)
+        checks.push({ name: 'scan', status: 'fail', detail: msg })
+      } else {
+        warnings.push(`scan failed: ${msg}`)
+        checks.push({ name: 'scan', status: 'warn', detail: msg })
+      }
     }
   }
 

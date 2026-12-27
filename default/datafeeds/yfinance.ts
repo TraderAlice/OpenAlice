@@ -27,6 +27,46 @@ const HEADERS = {
 }
 
 const SUPPORTED_RESOLUTIONS = ['1', '5', '15', '30', '60', '1D', '1W'] as const
+const SCANNER_PRESETS = [
+  'active',
+  'gainers',
+  'losers',
+  'growth_tech',
+  'small_caps',
+  'undervalued_growth',
+  'undervalued_large',
+  'crypto_top',
+] as const
+
+const PRESET_TO_SCR_ID: Record<string, string> = {
+  gainers: 'day_gainers',
+  losers: 'day_losers',
+  active: 'most_actives',
+  growth_tech: 'growth_technology_stocks',
+  small_caps: 'aggressive_small_caps',
+  undervalued_growth: 'undervalued_growth_stocks',
+  undervalued_large: 'undervalued_large_caps',
+  crypto_top: 'all_cryptocurrencies_us',
+}
+
+const TOP_CRYPTO_PAIRS = [
+  'BTC-USD',
+  'ETH-USD',
+  'SOL-USD',
+  'BNB-USD',
+  'XRP-USD',
+  'DOGE-USD',
+  'ADA-USD',
+  'AVAX-USD',
+  'LINK-USD',
+  'DOT-USD',
+  'LTC-USD',
+  'BCH-USD',
+  'NEAR-USD',
+  'UNI7083-USD',
+  'APT21794-USD',
+  'ICP-USD',
+] as const
 
 const RES_TO_INTERVAL: Record<string, string> = {
   '1': '1m',
@@ -96,6 +136,27 @@ function mapQuoteType(quoteType: string | undefined): { type: string; assetClass
     case 'INDEX': return { type: 'index', assetClass: 'equity' }
     default: return { type: 'stock', assetClass: 'equity' }
   }
+}
+
+function numVal(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  if (v && typeof v === 'object' && 'raw' in v) {
+    const raw = (v as { raw?: unknown }).raw
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw
+  }
+  return null
+}
+
+function normalizeQuoteLookupTicker(rawSymbol: string): string {
+  const trimmed = rawSymbol.trim()
+  const lower = trimmed.toLowerCase()
+  if (lower in COMMODITY_ALIASES) return COMMODITY_ALIASES[lower]!
+  if (trimmed.includes('/')) {
+    const clean = trimmed.toUpperCase().replace(/\//g, '-')
+    if (clean.endsWith('-USDT')) return `${clean.slice(0, -5)}-USD`
+    return clean
+  }
+  return trimmed.toUpperCase()
 }
 
 async function fetchYahooJson<T>(path: string): Promise<T> {
@@ -440,6 +501,489 @@ async function handleGetBars(params: Record<string, unknown>) {
   return { bars, noData: bars.length === 0 }
 }
 
+interface YahooQuoteRecord {
+  symbol?: string
+  shortName?: string
+  longName?: string
+  displayName?: string
+  quoteType?: string
+  exchange?: string
+  fullExchangeName?: string
+  regularMarketPrice?: unknown
+  regularMarketChange?: unknown
+  regularMarketChangePercent?: unknown
+  regularMarketOpen?: unknown
+  regularMarketDayHigh?: unknown
+  regularMarketDayLow?: unknown
+  regularMarketPreviousClose?: unknown
+  regularMarketVolume?: unknown
+  averageDailyVolume3Month?: unknown
+  averageDailyVolume10Day?: unknown
+  marketCap?: unknown
+}
+
+function buildQuoteValuesFromYahooRecord(q: YahooQuoteRecord, fallbackSymbol: string): Record<string, unknown> {
+  const sym = typeof q.symbol === 'string' && q.symbol.trim() ? q.symbol.trim() : fallbackSymbol
+  const lp = numVal(q.regularMarketPrice)
+  const prevClose = numVal(q.regularMarketPreviousClose)
+  let ch = numVal(q.regularMarketChange)
+  if (ch === null && lp !== null && prevClose !== null) {
+    ch = lp - prevClose
+  }
+  let chp = numVal(q.regularMarketChangePercent)
+  if (chp === null && ch !== null && prevClose !== null && prevClose > 0) {
+    chp = (ch / prevClose) * 100
+  }
+  const openPrice = numVal(q.regularMarketOpen)
+  const highPrice = numVal(q.regularMarketDayHigh)
+  const lowPrice = numVal(q.regularMarketDayLow)
+  const rawVolume = numVal(q.regularMarketVolume)
+  const avgVol3m = numVal(q.averageDailyVolume3Month) ?? numVal(q.averageDailyVolume10Day)
+  const marketCap = numVal(q.marketCap)
+  const shortName = typeof q.shortName === 'string' ? q.shortName.trim() : ''
+  const longName = typeof q.longName === 'string' ? q.longName.trim() : ''
+  const displayName = typeof q.displayName === 'string' ? q.displayName.trim() : ''
+  const fullExchangeName = typeof q.fullExchangeName === 'string' ? q.fullExchangeName.trim() : ''
+  const exchange = typeof q.exchange === 'string' ? q.exchange.trim() : ''
+  const mapped = mapQuoteType(q.quoteType)
+  // Yahoo's CCC crypto feed reports regularMarketVolume & averageDailyVolume3Month in USD already.
+  const isCrypto = mapped.assetClass === 'crypto'
+  const dollarVolume = rawVolume === null
+    ? null
+    : isCrypto
+      ? rawVolume
+      : (lp !== null ? lp * rawVolume : null)
+  const volume = rawVolume === null
+    ? null
+    : isCrypto && lp !== null && lp > 0
+      ? rawVolume / lp
+      : rawVolume
+
+  return {
+    lp,
+    ch,
+    chp,
+    open_price: openPrice,
+    high_price: highPrice,
+    low_price: lowPrice,
+    prev_close_price: prevClose,
+    volume,
+    dollar_volume: dollarVolume,
+    relative_volume: rawVolume !== null && avgVol3m !== null && avgVol3m > 0 ? rawVolume / avgVol3m : null,
+    market_cap: marketCap,
+    short_name: sym,
+    description: shortName || longName || displayName || sym,
+    exchange: fullExchangeName || exchange || null,
+    asset_class: mapped.assetClass,
+  }
+}
+
+async function fetchYahooBatchQuotesRaw(
+  tickers: string[],
+  forceRefresh = false,
+): Promise<Map<string, YahooQuoteRecord>> {
+  const { cookie, crumb } = await loadYahooCrumb(forceRefresh)
+  const qs = new URLSearchParams({
+    symbols: tickers.join(','),
+    formatted: 'false',
+    crumb,
+  })
+  const res = await fetch(`https://query2.finance.yahoo.com/v7/finance/quote?${qs.toString()}`, {
+    headers: { ...HEADERS, Cookie: cookie },
+    signal: AbortSignal.timeout(12_000),
+  })
+  if ((res.status === 401 || res.status === 403) && !forceRefresh) {
+    return fetchYahooBatchQuotesRaw(tickers, true)
+  }
+  if (!res.ok) {
+    const snippet = (await res.text().catch(() => '')).slice(0, 200)
+    throw new Error(`Yahoo quote HTTP ${res.status}: ${snippet || res.statusText}`)
+  }
+  const payload = (await res.json()) as {
+    quoteResponse?: {
+      result?: YahooQuoteRecord[]
+      error?: { code?: string; description?: string } | null
+    }
+  }
+  if (payload.quoteResponse?.error) {
+    throw new Error(
+      `Yahoo quote error: ${payload.quoteResponse.error.description ?? payload.quoteResponse.error.code ?? 'unknown'}`,
+    )
+  }
+  const bySymbol = new Map<string, YahooQuoteRecord>()
+  for (const row of payload.quoteResponse?.result ?? []) {
+    const sym = typeof row.symbol === 'string' ? row.symbol.trim().toUpperCase() : ''
+    if (sym) bySymbol.set(sym, row)
+  }
+  return bySymbol
+}
+
+async function fetchChartFallbackQuoteValues(ticker: string): Promise<Record<string, unknown>> {
+  const data = await fetchYahooJson<{
+    chart?: {
+      result?: Array<{
+        meta?: {
+          symbol?: string
+          shortName?: string
+          longName?: string
+          instrumentType?: string
+          exchangeName?: string
+          fullExchangeName?: string
+          regularMarketPrice?: number
+          regularMarketDayHigh?: number
+          regularMarketDayLow?: number
+          regularMarketVolume?: number
+          previousClose?: number
+          chartPreviousClose?: number
+        }
+        indicators?: {
+          quote?: Array<{
+            open?: Array<number | null>
+            high?: Array<number | null>
+            low?: Array<number | null>
+            close?: Array<number | null>
+            volume?: Array<number | null>
+          }>
+        }
+      }>
+      error?: { code?: string; description?: string } | null
+    }
+  }>(`/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&range=5d&includePrePost=false`)
+
+  if (data.chart?.error) {
+    throw new Error(data.chart.error.description ?? data.chart.error.code ?? `Quote unavailable for ${ticker}`)
+  }
+  const result = data.chart?.result?.[0]
+  if (!result?.meta) {
+    throw new Error(`No Yahoo chart metadata for "${ticker}"`)
+  }
+  const meta = result.meta
+  const q = result.indicators?.quote?.[0]
+  const closes = q?.close ?? []
+  const validIndices: number[] = []
+  for (let i = 0; i < closes.length; i++) {
+    if (typeof closes[i] === 'number' && Number.isFinite(closes[i]!)) {
+      validIndices.push(i)
+    }
+  }
+  const lastIdx = validIndices.length > 0 ? validIndices[validIndices.length - 1] : undefined
+  const prevIdx = validIndices.length > 1 ? validIndices[validIndices.length - 2] : undefined
+
+  const lp = numVal(meta.regularMarketPrice) ?? (lastIdx !== undefined ? numVal(closes[lastIdx]) : null)
+  const prevClose =
+    (prevIdx !== undefined ? numVal(closes[prevIdx]) : null) ??
+    numVal(meta.previousClose) ??
+    numVal(meta.chartPreviousClose)
+  const ch = lp !== null && prevClose !== null ? lp - prevClose : null
+  const chp = ch !== null && prevClose !== null && prevClose > 0 ? (ch / prevClose) * 100 : null
+  const openPrice = lastIdx !== undefined ? numVal(q?.open?.[lastIdx]) : null
+  const highPrice = numVal(meta.regularMarketDayHigh) ?? (lastIdx !== undefined ? numVal(q?.high?.[lastIdx]) : null)
+  const lowPrice = numVal(meta.regularMarketDayLow) ?? (lastIdx !== undefined ? numVal(q?.low?.[lastIdx]) : null)
+  const rawVolume = numVal(meta.regularMarketVolume) ?? (lastIdx !== undefined ? numVal(q?.volume?.[lastIdx]) : null)
+
+  let priorVolSum = 0
+  let priorVolCount = 0
+  for (const idx of validIndices.slice(0, -1)) {
+    const v = numVal(q?.volume?.[idx])
+    if (v !== null && v > 0) {
+      priorVolSum += v
+      priorVolCount++
+    }
+  }
+  const avgPriorVol = priorVolCount > 0 ? priorVolSum / priorVolCount : null
+
+  const sym = typeof meta.symbol === 'string' && meta.symbol.trim() ? meta.symbol.trim() : ticker
+  const mapped = mapQuoteType(meta.instrumentType)
+  const isCrypto = mapped.assetClass === 'crypto'
+  const dollarVolume = rawVolume === null
+    ? null
+    : isCrypto
+      ? rawVolume
+      : (lp !== null ? lp * rawVolume : null)
+  const volume = rawVolume === null
+    ? null
+    : isCrypto && lp !== null && lp > 0
+      ? rawVolume / lp
+      : rawVolume
+
+  return {
+    lp,
+    ch,
+    chp,
+    open_price: openPrice,
+    high_price: highPrice,
+    low_price: lowPrice,
+    prev_close_price: prevClose,
+    volume,
+    dollar_volume: dollarVolume,
+    relative_volume: rawVolume !== null && avgPriorVol !== null && avgPriorVol > 0 ? rawVolume / avgPriorVol : null,
+    market_cap: null,
+    short_name: sym,
+    description: (meta.shortName || meta.longName || sym).trim(),
+    exchange: (meta.fullExchangeName || meta.exchangeName || '').trim() || null,
+    asset_class: mapped.assetClass,
+  }
+}
+
+async function handleGetQuotes(params: Record<string, unknown>) {
+  const rawSymbols = Array.isArray(params['symbols']) ? params['symbols'] : []
+  const entries: Array<{ inputSym: string; ticker: string }> = []
+  for (const item of rawSymbols) {
+    const inputSym = String(item ?? '').trim()
+    if (!inputSym) continue
+    entries.push({ inputSym, ticker: normalizeQuoteLookupTicker(inputSym) })
+  }
+  if (entries.length === 0) return []
+
+  const uniqueTickers = [...new Set(entries.map((e) => e.ticker))]
+  let batchByTicker = new Map<string, YahooQuoteRecord>()
+  try {
+    batchByTicker = await fetchYahooBatchQuotesRaw(uniqueTickers)
+  } catch {
+    // Fall back gracefully to concurrent /v8/finance/chart meta extraction below.
+  }
+
+  const missingTickers = uniqueTickers.filter((t) => !batchByTicker.has(t.toUpperCase()))
+  const fallbackByTicker = new Map<string, { ok: true; v: Record<string, unknown> } | { ok: false; errmsg: string }>()
+
+  if (missingTickers.length > 0) {
+    const CONCURRENCY = 6
+    for (let offset = 0; offset < missingTickers.length; offset += CONCURRENCY) {
+      const slice = missingTickers.slice(offset, offset + CONCURRENCY)
+      await Promise.all(
+        slice.map(async (ticker) => {
+          try {
+            const v = await fetchChartFallbackQuoteValues(ticker)
+            fallbackByTicker.set(ticker.toUpperCase(), { ok: true, v })
+          } catch (err) {
+            fallbackByTicker.set(ticker.toUpperCase(), {
+              ok: false,
+              errmsg: err instanceof Error ? err.message : String(err),
+            })
+          }
+        }),
+      )
+    }
+  }
+
+  return entries.map(({ inputSym, ticker }) => {
+    const key = ticker.toUpperCase()
+    const hit = batchByTicker.get(key)
+    if (hit) {
+      return {
+        s: 'ok' as const,
+        n: inputSym,
+        v: buildQuoteValuesFromYahooRecord(hit, ticker),
+      }
+    }
+    const fb = fallbackByTicker.get(key)
+    if (fb?.ok) {
+      return {
+        s: 'ok' as const,
+        n: inputSym,
+        v: fb.v,
+      }
+    }
+    return {
+      s: 'error' as const,
+      n: inputSym,
+      v: { errmsg: fb && !fb.ok ? fb.errmsg : `No quote found for "${inputSym}"` },
+    }
+  })
+}
+
+interface YahooScreenerPayload {
+  finance?: {
+    result?: Array<{
+      total?: number
+      quotes?: YahooQuoteRecord[]
+    }>
+    error?: { code?: string; description?: string } | null
+  }
+}
+
+async function fetchYahooPredefinedScreener(
+  scrId: string,
+  count: number,
+  forceRefresh = false,
+): Promise<{ total?: number; quotes: YahooQuoteRecord[] }> {
+  let cookie = ''
+  let crumb = ''
+  try {
+    const auth = await loadYahooCrumb(forceRefresh)
+    cookie = auth.cookie
+    crumb = auth.crumb
+  } catch {
+    // Screener endpoint often works even without crumb; proceed keyless if crumb fails.
+  }
+
+  const qs = new URLSearchParams({
+    formatted: 'false',
+    scrIds: scrId,
+    count: String(count),
+  })
+  if (crumb) qs.set('crumb', crumb)
+
+  const res = await fetch(
+    `https://query2.finance.yahoo.com/v1/finance/screener/predefined/saved?${qs.toString()}`,
+    {
+      headers: cookie ? { ...HEADERS, Cookie: cookie } : HEADERS,
+      signal: AbortSignal.timeout(12_000),
+    },
+  )
+  if ((res.status === 401 || res.status === 403) && !forceRefresh) {
+    return fetchYahooPredefinedScreener(scrId, count, true)
+  }
+  if (!res.ok) {
+    const snippet = (await res.text().catch(() => '')).slice(0, 200)
+    throw new Error(`Yahoo screener HTTP ${res.status}: ${snippet || res.statusText}`)
+  }
+  const payload = (await res.json()) as YahooScreenerPayload
+  if (payload.finance?.error) {
+    throw new Error(
+      `Yahoo screener error: ${payload.finance.error.description ?? payload.finance.error.code ?? 'unknown'}`,
+    )
+  }
+  const first = payload.finance?.result?.[0]
+  return {
+    ...(typeof first?.total === 'number' && Number.isFinite(first.total) ? { total: first.total } : {}),
+    quotes: Array.isArray(first?.quotes) ? first.quotes : [],
+  }
+}
+
+function mapYahooRecordToScanRow(
+  q: YahooQuoteRecord,
+  overrideAssetClass?: string,
+): Record<string, unknown> | null {
+  const symbol = typeof q.symbol === 'string' ? q.symbol.trim() : ''
+  if (!symbol) return null
+  const v = buildQuoteValuesFromYahooRecord(q, symbol)
+  const shortName = typeof q.shortName === 'string' ? q.shortName.trim() : ''
+  const longName = typeof q.longName === 'string' ? q.longName.trim() : ''
+  const displayName = typeof q.displayName === 'string' ? q.displayName.trim() : ''
+  const name = shortName || longName || displayName || null
+
+  return {
+    symbol,
+    nativeSymbol: symbol,
+    name,
+    assetClass: overrideAssetClass || (v['asset_class'] as string) || 'equity',
+    exchange: v['exchange'] ?? null,
+    price: v['lp'] ?? null,
+    change: v['ch'] ?? null,
+    changePct: v['chp'] ?? null,
+    volume: v['volume'] ?? null,
+    dollarVolume: v['dollar_volume'] ?? null,
+    relativeVolume: v['relative_volume'] ?? null,
+    marketCap: v['market_cap'] ?? null,
+    high: v['high_price'] ?? null,
+    low: v['low_price'] ?? null,
+    open: v['open_price'] ?? null,
+    prevClose: v['prev_close_price'] ?? null,
+  }
+}
+
+function sortScanRows(
+  rows: Array<Record<string, unknown>>,
+  sortBy: string | undefined,
+  sortOrder: string | undefined,
+): Array<Record<string, unknown>> {
+  if (!sortBy) return rows
+  const dir = sortOrder === 'asc' ? 1 : -1
+  const fieldOf = (r: Record<string, unknown>): unknown => {
+    switch (sortBy) {
+      case 'change_pct': return r['changePct']
+      case 'dollar_volume': return r['dollarVolume']
+      case 'volume': return r['volume']
+      case 'relative_volume': return r['relativeVolume']
+      case 'market_cap': return r['marketCap']
+      case 'price': return r['price']
+      default: return null
+    }
+  }
+  return [...rows].sort((a, b) => {
+    const av = fieldOf(a)
+    const bv = fieldOf(b)
+    const aOk = typeof av === 'number' && Number.isFinite(av)
+    const bOk = typeof bv === 'number' && Number.isFinite(bv)
+    if (!aOk && !bOk) return 0
+    if (!aOk) return 1
+    if (!bOk) return -1
+    return ((av as number) - (bv as number)) * dir
+  })
+}
+
+async function handleScan(params: Record<string, unknown>) {
+  const rawPreset = typeof params['preset'] === 'string' && params['preset'].trim()
+    ? params['preset'].trim()
+    : 'active'
+  const assetClass = typeof params['assetClass'] === 'string' && params['assetClass'].trim()
+    ? params['assetClass'].trim()
+    : undefined
+  const sortBy = typeof params['sortBy'] === 'string' && params['sortBy'].trim()
+    ? params['sortBy'].trim()
+    : undefined
+  const sortOrder = params['sortOrder'] === 'asc' || params['sortOrder'] === 'desc'
+    ? params['sortOrder']
+    : undefined
+  const limit = Math.max(1, Math.min(100, Math.floor(Number(params['limit'] ?? 25) || 25)))
+  const isCrypto = rawPreset === 'crypto_top' || assetClass === 'crypto'
+  const scrId = isCrypto ? 'all_cryptocurrencies_us' : (PRESET_TO_SCR_ID[rawPreset] ?? rawPreset)
+
+  let rows: Array<Record<string, unknown>> = []
+  let totalCount: number | undefined
+
+  try {
+    const screener = await fetchYahooPredefinedScreener(scrId, Math.max(limit, 25))
+    totalCount = screener.total
+    for (const q of screener.quotes) {
+      const mapped = mapYahooRecordToScanRow(q, isCrypto ? 'crypto' : undefined)
+      if (mapped) rows.push(mapped)
+    }
+  } catch (err) {
+    if (!isCrypto) throw err
+  }
+
+  if (isCrypto && rows.length === 0) {
+    const quotes = await handleGetQuotes({ symbols: [...TOP_CRYPTO_PAIRS] })
+    for (const q of quotes) {
+      if (q.s !== 'ok') continue
+      const v = q.v as Record<string, unknown>
+      const sym = String(v['short_name'] ?? q.n)
+      rows.push({
+        symbol: sym,
+        nativeSymbol: sym,
+        name: typeof v['description'] === 'string' ? v['description'] : sym,
+        assetClass: 'crypto',
+        exchange: v['exchange'] ?? 'CCC',
+        price: v['lp'] ?? null,
+        change: v['ch'] ?? null,
+        changePct: v['chp'] ?? null,
+        volume: v['volume'] ?? null,
+        dollarVolume: v['dollar_volume'] ?? null,
+        relativeVolume: v['relative_volume'] ?? null,
+        marketCap: v['market_cap'] ?? null,
+        high: v['high_price'] ?? null,
+        low: v['low_price'] ?? null,
+        open: v['open_price'] ?? null,
+        prevClose: v['prev_close_price'] ?? null,
+      })
+    }
+    rows = sortScanRows(rows, sortBy ?? 'dollar_volume', sortOrder ?? 'desc')
+    totalCount = rows.length
+  } else if (sortBy) {
+    rows = sortScanRows(rows, sortBy, sortOrder ?? (rawPreset === 'losers' && sortBy === 'change_pct' ? 'asc' : 'desc'))
+  }
+
+  return {
+    sourceId: 'yfinance',
+    preset: rawPreset,
+    asOf: new Date().toISOString(),
+    ...(totalCount !== undefined ? { totalCount } : {}),
+    rows: rows.slice(0, limit),
+  }
+}
+
 async function main() {
   const req = JSON.parse(readFileSync(0, 'utf8')) as { protocol: number; method: string; params?: Record<string, unknown> }
   const params = req.params ?? {}
@@ -450,9 +994,11 @@ async function main() {
       data: {
         supported_resolutions: [...SUPPORTED_RESOLUTIONS],
         supports_search: true,
-        supports_quotes: false,
+        supports_quotes: true,
         supports_depth: false,
         supports_options: true,
+        supports_scanner: true,
+        scanner_presets: [...SCANNER_PRESETS],
       },
     }))
     return
@@ -469,8 +1015,16 @@ async function main() {
     console.log(JSON.stringify({ ok: true, data: await handleGetBars(params) }))
     return
   }
+  if (req.method === 'getQuotes') {
+    console.log(JSON.stringify({ ok: true, data: await handleGetQuotes(params) }))
+    return
+  }
   if (req.method === 'getOptionChain') {
     console.log(JSON.stringify({ ok: true, data: await handleGetOptionChain(params) }))
+    return
+  }
+  if (req.method === 'scan') {
+    console.log(JSON.stringify({ ok: true, data: await handleScan(params) }))
     return
   }
 
