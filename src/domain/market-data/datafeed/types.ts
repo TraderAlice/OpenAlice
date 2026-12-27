@@ -53,6 +53,8 @@ export interface DatafeedConfiguration {
   supports_quotes?: boolean
   supports_depth?: boolean
   supports_options?: boolean
+  supports_scanner?: boolean
+  scanner_presets?: string[]
   exchanges?: ExchangeDescriptor[]
   symbols_types?: SymbolTypeDescriptor[]
 }
@@ -227,6 +229,68 @@ export interface GetOptionChainOpts {
   sourceId?: string
 }
 
+export type DatafeedScanPreset =
+  | 'gainers'
+  | 'losers'
+  | 'active'
+  | 'growth_tech'
+  | 'small_caps'
+  | 'undervalued_growth'
+  | 'undervalued_large'
+  | 'crypto_top'
+  | (string & {})
+
+export type DatafeedScanSortBy =
+  | 'change_pct'
+  | 'dollar_volume'
+  | 'volume'
+  | 'relative_volume'
+  | 'market_cap'
+  | 'price'
+
+export interface DatafeedScanRequest {
+  sourceId?: string
+  preset?: DatafeedScanPreset
+  assetClass?: AssetClass
+  sortBy?: DatafeedScanSortBy
+  sortOrder?: 'asc' | 'desc'
+  limit?: number
+}
+
+export interface DatafeedScanRow {
+  /** Federated barId (`${sourceId}|${nativeSymbol}`) stamped by DatafeedRegistry for 1-click K-line drill-down. */
+  barId: string
+  sourceId: string
+  /** Clean display ticker (e.g. `NVDA`, `000858.SZ`, `600519.SH`, `BTC-USD`). */
+  symbol: string
+  /** Feed-native symbol passed to `getBars` / `getQuotes` (e.g. `NVDA`, `0.000858`, `1.600519`, `BTC-USD`). */
+  nativeSymbol: string
+  name: string | null
+  assetClass: AssetClass
+  exchange?: string | null
+  price: number | null
+  change: number | null
+  /** Percentage points! e.g. `22.83` = `+22.83%`, `-4.15` = `-4.15%` (NEVER 0.2283 ratio). */
+  changePct: number | null
+  volume: number | null
+  dollarVolume: number | null
+  relativeVolume: number | null
+  marketCap?: number | null
+  high?: number | null
+  low?: number | null
+  open?: number | null
+  prevClose?: number | null
+  turnoverPct?: number | null
+}
+
+export interface DatafeedScanResult {
+  sourceId: string
+  preset: string
+  asOf: string
+  totalCount?: number
+  rows: DatafeedScanRow[]
+}
+
 // ==================== Datafeed interface ====================
 
 export interface ResolveSymbolHint {
@@ -278,6 +342,7 @@ export interface Datafeed {
     underlyingSymbol: string,
     opts?: { expiration?: string; assetClass?: AssetClass },
   ): Promise<OptionChainSnapshot>
+  scan?(req: Omit<DatafeedScanRequest, 'sourceId'>): Promise<DatafeedScanResult>
   subscribeBars?(
     symbolInfo: LibrarySymbolInfo,
     resolution: ResolutionString,
@@ -330,6 +395,8 @@ export interface DatafeedSourceDescriptor {
   supports_marks: boolean
   supports_depth: boolean
   supports_options: boolean
+  supports_scanner: boolean
+  scanner_presets?: string[]
   health?: DatafeedHealth
 }
 
@@ -365,4 +432,5 @@ export interface DatafeedRegistry {
   ): Promise<{ symbolInfo: LibrarySymbolInfo; result: HistoryResult }>
   getQuotes(symbols: string[]): Promise<QuoteData[]>
   getOptionChain(underlyingSymbol: string, opts?: GetOptionChainOpts): Promise<OptionChainSnapshot>
+  scan(req?: DatafeedScanRequest): Promise<DatafeedScanResult>
 }

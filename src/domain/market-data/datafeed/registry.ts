@@ -25,6 +25,11 @@ import type {
   DatafeedHealth,
   DatafeedHealthError,
   DatafeedRegistry,
+  DatafeedScanPreset,
+  DatafeedScanRequest,
+  DatafeedScanResult,
+  DatafeedScanRow,
+  DatafeedScanSortBy,
   DatafeedSourceDescriptor,
   DynamicDatafeedProvider,
   ExchangeDescriptor,
@@ -49,6 +54,24 @@ export interface DatafeedRegistryOptions {
 }
 
 const UNKNOWN_HEALTH: DatafeedHealth = { status: 'unknown', consecutiveFailures: 0 }
+const SCAN_CACHE_TTL_MS = 45_000
+
+function getScanSortValue(row: DatafeedScanRow, sortBy: DatafeedScanSortBy): number | null {
+  switch (sortBy) {
+    case 'change_pct':
+      return row.changePct
+    case 'dollar_volume':
+      return row.dollarVolume
+    case 'volume':
+      return row.volume
+    case 'relative_volume':
+      return row.relativeVolume
+    case 'market_cap':
+      return row.marketCap ?? null
+    case 'price':
+      return row.price
+  }
+}
 
 interface DiagnosticLike {
   readonly method?: string
@@ -117,6 +140,14 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
   const staticFeeds = new Map<string, { feed: Datafeed; override: boolean }>()
   const dynamicProviders: DynamicDatafeedProvider[] = []
   const healthBySource = new Map<string, DatafeedHealth>()
+  const scanCache = new Map<string, { expiresAt: number; result: DatafeedScanResult }>()
+
+  function invalidateScanCacheForSource(sourceId: string): void {
+    const prefix = `${sourceId}|`
+    for (const key of scanCache.keys()) {
+      if (key.startsWith(prefix)) scanCache.delete(key)
+    }
+  }
 
   function getHealth(sourceId: string): DatafeedHealth {
     return healthBySource.get(sourceId) ?? UNKNOWN_HEALTH
@@ -194,10 +225,14 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
           ...(feed.barCapability ? { barCapability: feed.barCapability } : {}),
           supported_resolutions: cfg.supported_resolutions,
           supports_search: cfg.supports_search,
-          supports_quotes: Boolean(cfg.supports_quotes || feed.getQuotes),
-          supports_marks: Boolean(cfg.supports_marks || feed.getMarks),
-          supports_depth: Boolean(cfg.supports_depth || feed.getDepth),
+          supports_quotes: Boolean(cfg.supports_quotes ?? feed.getQuotes),
+          supports_marks: Boolean(cfg.supports_marks ?? feed.getMarks),
+          supports_depth: Boolean(cfg.supports_depth ?? feed.getDepth),
           supports_options: Boolean(cfg.supports_options),
+          supports_scanner: Boolean(cfg.supports_scanner ?? feed.scan),
+          ...(cfg.scanner_presets && cfg.scanner_presets.length > 0
+            ? { scanner_presets: [...cfg.scanner_presets] }
+            : {}),
           health: getHealth(feed.id),
         }
       }),
@@ -213,6 +248,8 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
     let supportsMarks = false
     let supportsDepth = false
     let supportsOptions = false
+    let supportsScanner = false
+    const scannerPresetSet = new Set<string>()
 
     for (const src of sources) {
       for (const r of src.supported_resolutions) resolutionSet.add(r)
@@ -225,6 +262,8 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
       if (src.supports_marks) supportsMarks = true
       if (src.supports_depth) supportsDepth = true
       if (src.supports_options) supportsOptions = true
+      if (src.supports_scanner) supportsScanner = true
+      for (const p of src.scanner_presets ?? []) scannerPresetSet.add(p)
     }
 
     const orderedResolutions = SUPPORTED_RESOLUTIONS.filter((r) => resolutionSet.has(r))
@@ -238,6 +277,8 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
       supports_quotes: supportsQuotes,
       supports_depth: supportsDepth,
       supports_options: supportsOptions,
+      supports_scanner: supportsScanner,
+      ...(scannerPresetSet.size > 0 ? { scanner_presets: [...scannerPresetSet] } : {}),
       exchanges,
       symbols_types: [
         { name: 'All types', value: '' },
@@ -584,11 +625,147 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
     throw firstErr instanceof Error ? firstErr : new Error(`Option chain unavailable for "${cleanUnderlying}"`)
   }
 
+  async function scan(req: DatafeedScanRequest = {}): Promise<DatafeedScanResult> {
+    const preset: DatafeedScanPreset = (req.preset?.trim() || 'active') as DatafeedScanPreset
+    const assetClass = req.assetClass
+    const sortBy = req.sortBy
+    const sortOrder = req.sortOrder
+    const rawLimit = req.limit ?? 25
+    const limit = Math.max(1, Math.min(100, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 25))
+    const explicitSourceId = req.sourceId?.trim() || undefined
+
+    const runScanOnFeed = async (feed: Datafeed): Promise<DatafeedScanResult> => {
+      if (!feed.scan) {
+        throw new Error(`Datafeed "${feed.id}" does not support scanner`)
+      }
+      const cacheKey = `${feed.id}|${preset}|${assetClass ?? ''}|${sortBy ?? ''}|${sortOrder ?? ''}|${limit}`
+      const now = Date.now()
+      const cached = scanCache.get(cacheKey)
+      if (cached && cached.expiresAt > now) {
+        return {
+          ...cached.result,
+          rows: cached.result.rows.map((r) => ({ ...r })),
+        }
+      }
+
+      const started = Date.now()
+      try {
+        const rawResult = await feed.scan({
+          preset,
+          ...(assetClass ? { assetClass } : {}),
+          ...(sortBy ? { sortBy } : {}),
+          ...(sortOrder ? { sortOrder } : {}),
+          limit,
+        })
+        recordHealthOk(feed.id, Date.now() - started)
+
+        let rows: DatafeedScanRow[] = (rawResult.rows ?? []).map((row) => {
+          const nativeSymbol = (row.nativeSymbol || row.symbol).trim()
+          const symbol = (row.symbol || nativeSymbol).trim()
+          return {
+            ...row,
+            symbol,
+            nativeSymbol,
+            sourceId: feed.id,
+            barId: formatBarId(feed.id, nativeSymbol),
+          }
+        })
+
+        if (sortBy || sortOrder) {
+          const effectiveSortBy: DatafeedScanSortBy =
+            sortBy ?? (preset === 'gainers' || preset === 'losers' ? 'change_pct' : 'dollar_volume')
+          const defaultOrder: 'asc' | 'desc' =
+            preset === 'losers' && effectiveSortBy === 'change_pct' ? 'asc' : 'desc'
+          const dir = (sortOrder ?? defaultOrder) === 'asc' ? 1 : -1
+          rows = [...rows].sort((a, b) => {
+            const av = getScanSortValue(a, effectiveSortBy)
+            const bv = getScanSortValue(b, effectiveSortBy)
+            const aValid = typeof av === 'number' && Number.isFinite(av)
+            const bValid = typeof bv === 'number' && Number.isFinite(bv)
+            if (!aValid && !bValid) return 0
+            if (!aValid) return 1
+            if (!bValid) return -1
+            return (av - bv) * dir
+          })
+        }
+
+        if (rows.length > limit) {
+          rows = rows.slice(0, limit)
+        }
+
+        const normalized: DatafeedScanResult = {
+          sourceId: feed.id,
+          preset: rawResult.preset || preset,
+          asOf: rawResult.asOf || new Date().toISOString(),
+          ...(rawResult.totalCount !== undefined ? { totalCount: rawResult.totalCount } : {}),
+          rows,
+        }
+        scanCache.set(cacheKey, {
+          expiresAt: Date.now() + SCAN_CACHE_TTL_MS,
+          result: normalized,
+        })
+        return {
+          ...normalized,
+          rows: normalized.rows.map((r) => ({ ...r })),
+        }
+      } catch (err) {
+        if (err && typeof err === 'object' && 'unsupported' in err && (err as { unsupported?: boolean }).unsupported) {
+          throw new Error(`Datafeed "${feed.id}" does not support scanner`)
+        }
+        const { error, durationMs } = extractHealthError(err, 'scan')
+        recordHealthError(feed.id, error, durationMs ?? (Date.now() - started))
+        throw err
+      }
+    }
+
+    if (explicitSourceId) {
+      const feed = await resolveFeed(explicitSourceId)
+      if (!feed) throw new Error(`Unknown datafeed "${explicitSourceId}"`)
+      const cfg = await feed.getConfig().catch(() => null)
+      if (cfg?.supports_scanner === false || !feed.scan) {
+        throw new Error(`Datafeed "${feed.id}" does not support scanner`)
+      }
+      return runScanOnFeed(feed)
+    }
+
+    const active = await allActiveFeeds()
+    const scannerFeeds: Datafeed[] = []
+    for (const { feed } of active) {
+      if (!feed.scan) continue
+      const cfg = await feed.getConfig().catch(() => null)
+      if (cfg?.supports_scanner ?? Boolean(feed.scan)) {
+        scannerFeeds.push(feed)
+      }
+    }
+    if (scannerFeeds.length === 0) {
+      throw new Error('No active datafeed supports scanner')
+    }
+
+    // Prefer 'yfinance' by default when sourceId is omitted, then remaining scanner-capable feeds.
+    scannerFeeds.sort((a, b) => {
+      const ay = a.id === 'yfinance' ? 0 : 1
+      const by = b.id === 'yfinance' ? 0 : 1
+      return ay - by
+    })
+
+    let firstErr: unknown
+    for (const feed of scannerFeeds) {
+      try {
+        return await runScanOnFeed(feed)
+      } catch (err) {
+        if (!firstErr) firstErr = err
+      }
+    }
+    throw firstErr instanceof Error ? firstErr : new Error('Market scanner unavailable')
+  }
+
   return {
     register(feed, opts) {
+      invalidateScanCacheForSource(feed.id)
       staticFeeds.set(feed.id, { feed, override: Boolean(opts?.override) })
     },
     unregister(id) {
+      invalidateScanCacheForSource(id)
       return staticFeeds.delete(id)
     },
     registerDynamicProvider(provider) {
@@ -606,5 +783,6 @@ export function createDatafeedRegistry(options: DatafeedRegistryOptions = {}): D
     getBars,
     getQuotes,
     getOptionChain,
+    scan,
   }
 }

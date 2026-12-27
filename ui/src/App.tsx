@@ -20,6 +20,8 @@ import {
   useMobilePageNavigation,
 } from './contexts/MobilePageNavigationContext'
 import { UrlAdopter } from './tabs/UrlAdopter'
+import { useWorkspace } from './tabs/store'
+import { getFocusedTab, type ViewSpec } from './tabs/types'
 import { useLocale } from './i18n/useLocale'
 import { useGlobalResourcePrefetch } from './live/prefetch'
 import { useActivityRailState } from './hooks/useActivityRailState'
@@ -31,7 +33,7 @@ import { PrimaryNavigationToggle, useNavigationToggleFocus } from './components/
  * Each maps to one or more tab kinds via tabs/registry.ts (defaultSpecForActivity).
  */
 export type Page =
-  | 'chat' | 'commander' | 'auto-quant' | 'prediction' | 'inbox' | 'tracked' | 'workspaces' | 'portfolio' | 'office' | 'automation' | 'market'
+  | 'chat' | 'commander' | 'auto-quant' | 'prediction' | 'inbox' | 'tracked' | 'workspaces' | 'portfolio' | 'office' | 'automation' | 'market' | 'canvas'
   | 'issue'
   | 'connectors'
   | 'settings'
@@ -64,6 +66,48 @@ function useMediaQuery(query: string): boolean {
 const useIsDesktop = () => useMediaQuery('(min-width: 768px)') // rail static
 const useHasRailText = () => useMediaQuery('(min-width: 960px)') // text rail allowed
 const useHasFullRail = () => useMediaQuery('(min-width: 1280px)') // full rail width
+
+/**
+ * Surfaces that mount their own secondary left navigator (Market, Canvas,
+ * Portfolio/Trading, Settings, Tracked). On these surfaces the outer
+ * ActivityBar defaults to the 50px Chrome-style collapsed icon rail with
+ * hover-peek overlay so two expanded sidebars never squeeze the main pane.
+ */
+function surfaceHasSecondarySidebar(spec: ViewSpec | undefined, pathname: string): boolean {
+  if (spec) {
+    switch (spec.kind) {
+      case 'canvas':
+      case 'news':
+      case 'market-list':
+      case 'market-datafeeds':
+      case 'market-newsfeeds':
+      case 'market-rotation':
+      case 'market-board':
+      case 'market-detail':
+      case 'portfolio':
+      case 'trading-as-git':
+      case 'uta-detail':
+      case 'settings':
+      case 'dev':
+      case 'automation':
+      case 'tracked':
+      case 'tracked-issue-detail':
+        return true
+      case 'file-viewer':
+        return spec.params.source === 'tracked'
+      default:
+        return false
+    }
+  }
+  return (
+    pathname === '/canvas' || pathname.startsWith('/canvas/') ||
+    pathname === '/market' || pathname.startsWith('/market/') ||
+    pathname === '/portfolio' || pathname.startsWith('/portfolio/') ||
+    pathname === '/trading-as-git' || pathname.startsWith('/trading-as-git/') ||
+    pathname === '/settings' || pathname.startsWith('/settings/') ||
+    pathname === '/tracked' || pathname.startsWith('/tracked/')
+  )
+}
 
 export function App() {
   return (
@@ -104,15 +148,25 @@ function AppShellContent() {
   const hasFullRail = useHasFullRail() // ≥1280 — full rail width
   const railMode = !isDesktop ? 'full' : hasFullRail ? 'full' : hasRailText ? 'narrow' : 'compact'
   const location = useLocation()
-  const settingsOnTablet = isDesktop && !hasRailText && (
-    location.pathname === '/settings' || location.pathname.startsWith('/settings/')
+  const focusedSpec = useWorkspace((state) => getFocusedTab(state)?.spec)
+  const focusedKind = focusedSpec?.kind
+  // Canvas never allows pinning the outer rail open (hover-peek overlay only).
+  const isCanvasSurface = isDesktop && (
+    focusedKind != null
+      ? focusedKind === 'canvas'
+      : location.pathname === '/canvas' || location.pathname.startsWith('/canvas/')
   )
-  // Settings keeps its page-owned navigator visible at tablet widths. Give it
-  // the available sidebar space without changing the user's rail preference
-  // on other pages; manual expansion here lasts until leaving this layout.
-  const { collapsed: railCollapsed, toggle: toggleRail } = useActivityRailState(railMode === 'compact', settingsOnTablet)
+  // Pages with their own secondary left sidebar automatically collapse the outer
+  // ActivityBar into the 50px + Hover Peek rail without overwriting the user's
+  // saved pinned preference on single-pane surfaces like Ask Alice.
+  const hasSecondarySidebar = isDesktop && surfaceHasSecondarySidebar(focusedSpec, location.pathname)
+  const { collapsed: baseRailCollapsed, toggle: toggleRail } = useActivityRailState(
+    railMode === 'compact',
+    hasSecondarySidebar,
+  )
+  const railCollapsed = isCanvasSurface || baseRailCollapsed
   const toggleFocus = useNavigationToggleFocus()
-  const railToggle = isDesktop ? (
+  const railToggle = isDesktop && !isCanvasSurface ? (
     <PrimaryNavigationToggle ref={toggleFocus.ref} collapsed={railCollapsed} onToggle={() => {
       toggleFocus.requestFocus()
       toggleRail()
@@ -137,7 +191,7 @@ function AppShellContent() {
       />
       {macDesktop && <UpdateBanner />}
 
-      <PrimaryNavigationContext.Provider value={railCollapsed ? railToggle : null}>
+      <PrimaryNavigationContext.Provider value={null}>
         <TabHost />
       </PrimaryNavigationContext.Provider>
     </main>
@@ -156,7 +210,7 @@ function AppShellContent() {
           desktopStatic={isDesktop}
           railMode={railMode}
           collapsed={railCollapsed}
-          headerAction={!railCollapsed ? railToggle : null}
+          headerAction={railToggle}
           returnFocusRef={mobileRailMenuButtonRef}
         />
         <div

@@ -13,6 +13,7 @@ import { IssueDetailPage } from '../pages/IssueDetailPage'
 import { TrackedIssueDetailPage } from '../pages/TrackedIssueDetailPage'
 import { OfficePage } from '../pages/OfficePage'
 import { NewsPage } from '../pages/NewsPage'
+import { CanvasPage } from '../pages/CanvasPage'
 import { MarketPage } from '../pages/MarketPage'
 import { MarketDatafeedsPage } from '../pages/MarketDatafeedsPage'
 import { MarketNewsfeedsPage } from '../pages/MarketNewsfeedsPage'
@@ -228,6 +229,14 @@ const newsModule: ViewModule<'news'> = {
   },
   shell: 'market',
   Component: ({ spec }) => <NewsPage spec={spec} />,
+}
+
+const canvasModule: ViewModule<'canvas'> = {
+  kind: 'canvas',
+  lifecycle: 'keep-mounted',
+  title: () => 'Canvas',
+  toUrl: () => '/canvas',
+  Component: () => <CanvasPage />,
 }
 
 const marketListModule: ViewModule<'market-list'> = {
@@ -614,6 +623,7 @@ const VIEWS = {
   automation: automationModule,
   office: officeModule,
   news: newsModule,
+  canvas: canvasModule,
   'market-list': marketListModule,
   'market-datafeeds': marketDatafeedsModule,
   'market-newsfeeds': marketNewsfeedsModule,

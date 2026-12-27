@@ -72,6 +72,7 @@ export function UrlAdopter() {
           element={<AdoptStatic key="office-floor" spec={{ kind: 'office', params: {} }} />}
         />
         <Route path="/news" element={<Navigate to="/market/news" replace />} />
+        <Route path="/canvas" element={<AdoptTraderStatic spec={{ kind: 'canvas', params: {} }} fallback="/chat" />} />
         <Route path="/market" element={<AdoptTraderStatic spec={{ kind: 'market-list', params: {} }} />} />
         <Route path="/market/datafeeds" element={<AdoptTraderStatic spec={{ kind: 'market-datafeeds', params: {} }} />} />
         <Route path="/market/newsfeeds" element={<AdoptTraderStatic spec={{ kind: 'market-newsfeeds', params: {} }} />} />
@@ -509,6 +510,7 @@ function specToSection(spec: ViewSpec): ActivitySection {
     case 'issue-detail':       return 'issue'
     case 'automation':         return 'settings'
     case 'office':             return 'office'
+    case 'canvas':             return 'canvas'
     case 'news':
     case 'market-list':
     case 'market-datafeeds':

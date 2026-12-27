@@ -2,6 +2,7 @@ import { newsActivityPayload } from './domain/news/activity.js'
 import { publishCliEndpoint } from './server/cli-endpoint.js'
 import { createMarketBarsTools } from './tool/market-bars.js'
 import { createNetworkCheckTools } from './tool/network-check.js'
+import { createCanvasTools, canvasWorkspaceToolFactories } from './tool/canvas-tools.js'
 import {
   acquireOpenAliceRuntimeLocks,
   takeoverRequested,
@@ -158,6 +159,7 @@ async function main() {
   for (const f of conversationToolFactories) workspaceToolCenter.register(f)
   for (const f of artifactConversationToolFactories) workspaceToolCenter.register(f)
   for (const f of orchestrationToolFactories) workspaceToolCenter.register(f)
+  for (const f of canvasWorkspaceToolFactories) workspaceToolCenter.register(f)
 
   // ==================== In-Process UTA & Broker Plugins (Zero Boot Network Calls) ====================
 
@@ -450,6 +452,7 @@ async function main() {
     }),
     'network',
   )
+  toolCenter.register(createCanvasTools(), 'canvas')
 
   console.log(`tool-center: ${toolCenter.list().length} tools registered`)
 

@@ -68,3 +68,16 @@ it('projects orchestration into both mirrors and supports exclusion and restorat
     expect(await readFile(join(dir, root, 'skills/orchestration/SKILL.md'), 'utf8')).toBe('# orchestration')
   }
 })
+
+it('projects trading-canvas into both mirrors and supports exclusion and restoration', async () => {
+  const dir = join(paths.root, 'canvas-workspace')
+  const config = { schemaVersion: 1 as const, cli: {}, skills: { 'trading-canvas': false } }
+  await injectAliceHarnessSkills(dir, true, config)
+  for (const root of ['.agents', '.claude']) {
+    await expect(readFile(join(dir, root, 'skills/trading-canvas/SKILL.md'))).rejects.toMatchObject({ code: 'ENOENT' })
+  }
+  await injectAliceHarnessSkills(dir, true, { ...config, skills: { 'trading-canvas': true } })
+  for (const root of ['.agents', '.claude']) {
+    expect(await readFile(join(dir, root, 'skills/trading-canvas/SKILL.md'), 'utf8')).toBe('# trading-canvas')
+  }
+})

@@ -25,6 +25,9 @@ import type {
   DatafeedHealthError,
   DatafeedKind,
   DatafeedRegistry,
+  DatafeedScanRequest,
+  DatafeedScanResult,
+  DatafeedScanRow,
   DepthSnapshot,
   HistoryResult,
   LibrarySymbolInfo,
@@ -70,7 +73,10 @@ export interface BuiltinDatafeedSpec {
   readonly barCapability: BarCapability
   readonly supportedResolutions: readonly ResolutionString[]
   readonly defaultSampleSymbol: string
+  readonly supportsQuotes?: boolean
   readonly supportsOptions?: boolean
+  readonly supportsScanner?: boolean
+  readonly scannerPresets?: readonly string[]
   readonly requiresApiKey?: 'fmp'
   readonly defaultEnabled: boolean
 }
@@ -84,7 +90,19 @@ export const BUILTIN_DATAFEED_SPECS: readonly BuiltinDatafeedSpec[] = [
     barCapability: 'delayed',
     supportedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'],
     defaultSampleSymbol: 'AAPL',
+    supportsQuotes: true,
     supportsOptions: true,
+    supportsScanner: true,
+    scannerPresets: [
+      'active',
+      'gainers',
+      'losers',
+      'growth_tech',
+      'small_caps',
+      'undervalued_growth',
+      'undervalued_large',
+      'crypto_top',
+    ],
     defaultEnabled: true,
   },
   {
@@ -106,6 +124,9 @@ export const BUILTIN_DATAFEED_SPECS: readonly BuiltinDatafeedSpec[] = [
     barCapability: 'delayed',
     supportedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'],
     defaultSampleSymbol: '1.600519',
+    supportsQuotes: true,
+    supportsScanner: true,
+    scannerPresets: ['gainers', 'losers', 'active'],
     defaultEnabled: false,
   },
   {
@@ -187,7 +208,10 @@ export interface UnifiedDatafeedCatalogItem {
   readonly overridden: boolean
   readonly barCapability?: BarCapability
   readonly supportedResolutions: ResolutionString[]
+  readonly supportsQuotes?: boolean
   readonly supportsOptions?: boolean
+  readonly supportsScanner?: boolean
+  readonly scannerPresets?: string[]
   readonly defaultSampleSymbol?: string
   readonly requiresApiKey?: string
   readonly apiKeyConfigured?: boolean
@@ -260,6 +284,7 @@ function defaultConfig(): DatafeedConfiguration {
     supports_quotes: false,
     supports_depth: false,
     supports_options: false,
+    supports_scanner: false,
   }
 }
 
@@ -449,9 +474,13 @@ export class ScriptDatafeedManager {
           return {
             supported_resolutions: [...target.builtinSpec.supportedResolutions],
             supports_search: true,
-            supports_quotes: false,
+            supports_quotes: Boolean(target.builtinSpec.supportsQuotes),
             supports_depth: false,
             supports_options: Boolean(target.builtinSpec.supportsOptions),
+            supports_scanner: Boolean(target.builtinSpec.supportsScanner),
+            ...(target.builtinSpec.scannerPresets
+              ? { scanner_presets: [...target.builtinSpec.scannerPresets] }
+              : {}),
           }
         }
         const resolved = resolveDir()
@@ -465,6 +494,11 @@ export class ScriptDatafeedManager {
             }
             const res = await exec('getConfig', {})
             const raw = res.data as Record<string, unknown> | undefined
+            const scannerPresets = Array.isArray(raw?.['scanner_presets'])
+              ? (raw['scanner_presets'] as unknown[])
+                  .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+                  .map((p) => p.trim())
+              : undefined
             const cfg: DatafeedConfiguration = !raw || typeof raw !== 'object'
               ? defaultConfig()
               : {
@@ -473,6 +507,8 @@ export class ScriptDatafeedManager {
                   supports_quotes: Boolean(raw['supports_quotes']),
                   supports_depth: Boolean(raw['supports_depth']),
                   supports_options: Boolean(raw['supports_options']),
+                  supports_scanner: Boolean(raw['supports_scanner']),
+                  ...(scannerPresets && scannerPresets.length > 0 ? { scanner_presets: scannerPresets } : {}),
                   ...(typeof raw['supports_marks'] === 'boolean' ? { supports_marks: raw['supports_marks'] } : {}),
                 }
             manager.configCache.set(target.id, { mtimeMs, config: cfg })
@@ -721,6 +757,82 @@ export class ScriptDatafeedManager {
             : (expirations[0] ?? null),
           contracts,
           asOf: typeof raw['asOf'] === 'string' && raw['asOf'].trim() ? raw['asOf'].trim() : new Date().toISOString(),
+        }
+      },
+
+      async scan(req: Omit<DatafeedScanRequest, 'sourceId'>): Promise<DatafeedScanResult> {
+        const preset = req.preset?.trim() || 'active'
+        const res = await exec('scan', {
+          preset,
+          ...(req.assetClass ? { assetClass: req.assetClass } : {}),
+          ...(req.sortBy ? { sortBy: req.sortBy } : {}),
+          ...(req.sortOrder ? { sortOrder: req.sortOrder } : {}),
+          ...(req.limit !== undefined ? { limit: req.limit } : {}),
+        })
+        const raw = res.data as Record<string, unknown> | unknown[] | undefined
+        const rawRows = Array.isArray(raw)
+          ? raw
+          : raw && typeof raw === 'object' && Array.isArray(raw['rows'])
+            ? (raw['rows'] as unknown[])
+            : null
+        if (!rawRows) {
+          throw new Error(`Datafeed "${target.id}" returned invalid scan payload (expected rows array)`)
+        }
+        const numOrNull = (v: unknown): number | null =>
+          typeof v === 'number' && Number.isFinite(v) ? v : null
+        const validAssetClasses = new Set<AssetClass>(['equity', 'crypto', 'currency', 'commodity'])
+        const rows: DatafeedScanRow[] = []
+        for (const item of rawRows) {
+          if (!item || typeof item !== 'object') continue
+          const rec = item as Record<string, unknown>
+          const symbol = typeof rec['symbol'] === 'string' ? rec['symbol'].trim() : ''
+          const nativeSymbol = typeof rec['nativeSymbol'] === 'string' && rec['nativeSymbol'].trim()
+            ? rec['nativeSymbol'].trim()
+            : symbol
+          if (!symbol && !nativeSymbol) continue
+          const cleanSymbol = symbol || nativeSymbol
+          const rawAc = typeof rec['assetClass'] === 'string' ? (rec['assetClass'].trim() as AssetClass) : undefined
+          const assetClass: AssetClass = rawAc && validAssetClasses.has(rawAc)
+            ? rawAc
+            : (req.assetClass ?? 'equity')
+          rows.push({
+            barId: formatBarId(target.id, nativeSymbol),
+            sourceId: target.id,
+            symbol: cleanSymbol,
+            nativeSymbol,
+            name: typeof rec['name'] === 'string' && rec['name'].trim() ? rec['name'].trim() : null,
+            assetClass,
+            ...(rec['exchange'] !== undefined
+              ? { exchange: typeof rec['exchange'] === 'string' && rec['exchange'].trim() ? rec['exchange'].trim() : null }
+              : {}),
+            price: numOrNull(rec['price']),
+            change: numOrNull(rec['change']),
+            changePct: numOrNull(rec['changePct']),
+            volume: numOrNull(rec['volume']),
+            dollarVolume: numOrNull(rec['dollarVolume']),
+            relativeVolume: numOrNull(rec['relativeVolume']),
+            ...(rec['marketCap'] !== undefined ? { marketCap: numOrNull(rec['marketCap']) } : {}),
+            ...(rec['high'] !== undefined ? { high: numOrNull(rec['high']) } : {}),
+            ...(rec['low'] !== undefined ? { low: numOrNull(rec['low']) } : {}),
+            ...(rec['open'] !== undefined ? { open: numOrNull(rec['open']) } : {}),
+            ...(rec['prevClose'] !== undefined ? { prevClose: numOrNull(rec['prevClose']) } : {}),
+            ...(rec['turnoverPct'] !== undefined ? { turnoverPct: numOrNull(rec['turnoverPct']) } : {}),
+          })
+        }
+        const rawObj = !Array.isArray(raw) && raw && typeof raw === 'object' ? raw : undefined
+        const totalCount = rawObj && typeof rawObj['totalCount'] === 'number' && Number.isFinite(rawObj['totalCount'])
+          ? Math.trunc(rawObj['totalCount'])
+          : undefined
+        return {
+          sourceId: target.id,
+          preset: rawObj && typeof rawObj['preset'] === 'string' && rawObj['preset'].trim()
+            ? rawObj['preset'].trim()
+            : preset,
+          asOf: rawObj && typeof rawObj['asOf'] === 'string' && rawObj['asOf'].trim()
+            ? rawObj['asOf'].trim()
+            : new Date().toISOString(),
+          ...(totalCount !== undefined ? { totalCount } : {}),
+          rows,
         }
       },
     }
@@ -1060,6 +1172,8 @@ export class ScriptDatafeedManager {
         ? Boolean(overrideWs?.enabled && this.registeredIds.has(spec.id) && ws)
         : Boolean(enabled && this.registeredIds.has(spec.id))
 
+      const scannerPresets = live?.scanner_presets
+        ?? (spec.scannerPresets ? [...spec.scannerPresets] : undefined)
       sources.push({
         id: spec.id,
         origin: 'builtin',
@@ -1071,7 +1185,10 @@ export class ScriptDatafeedManager {
         overridden: isOverridden,
         barCapability: spec.barCapability,
         supportedResolutions: live?.supported_resolutions ?? [...spec.supportedResolutions],
+        supportsQuotes: live?.supports_quotes ?? Boolean(spec.supportsQuotes),
         supportsOptions: live?.supports_options ?? Boolean(spec.supportsOptions),
+        supportsScanner: live?.supports_scanner ?? Boolean(spec.supportsScanner),
+        ...(scannerPresets && scannerPresets.length > 0 ? { scannerPresets } : {}),
         defaultSampleSymbol: spec.defaultSampleSymbol,
         ...(spec.requiresApiKey ? { requiresApiKey: spec.requiresApiKey } : {}),
         ...(spec.requiresApiKey === 'fmp' ? { apiKeyConfigured: Boolean(this.getFmpApiKey?.()?.trim()) } : {}),
@@ -1102,7 +1219,12 @@ export class ScriptDatafeedManager {
         overridden: false,
         barCapability: 'free',
         supportedResolutions: live?.supported_resolutions ?? [...SUPPORTED_RESOLUTIONS],
+        supportsQuotes: Boolean(live?.supports_quotes),
         supportsOptions: Boolean(live?.supports_options),
+        supportsScanner: Boolean(live?.supports_scanner),
+        ...(live?.scanner_presets && live.scanner_presets.length > 0
+          ? { scannerPresets: [...live.scanner_presets] }
+          : {}),
         ...(boundAssets[0] ? { defaultSampleSymbol: boundAssets[0].nativeSymbol } : {}),
         entry: wsSource.entry,
         ...(wsSource.runtime ? { runtime: wsSource.runtime } : {}),
@@ -1128,6 +1250,12 @@ export class ScriptDatafeedManager {
         overridden: false,
         ...(desc.barCapability ? { barCapability: desc.barCapability } : {}),
         supportedResolutions: desc.supported_resolutions,
+        supportsQuotes: desc.supports_quotes,
+        supportsOptions: desc.supports_options,
+        supportsScanner: desc.supports_scanner,
+        ...(desc.scanner_presets && desc.scanner_presets.length > 0
+          ? { scannerPresets: [...desc.scanner_presets] }
+          : {}),
         health: this.getHealth(desc.id),
         boundAssets: bindingsBySource.get(desc.id) ?? [],
       })
@@ -1161,6 +1289,7 @@ export class ScriptDatafeedManager {
       allowEmpty?: boolean
       checkQuotes?: boolean
       checkDepth?: boolean
+      checkScan?: boolean
     } = {},
   ): Promise<VerifyScriptReport> {
     const wsSource = this.store.getSourceSync(id)
@@ -1208,6 +1337,7 @@ export class ScriptDatafeedManager {
       ...(opts.allowEmpty ? { allowEmpty: true } : {}),
       ...(opts.checkQuotes ? { checkQuotes: true } : {}),
       ...(opts.checkDepth ? { checkDepth: true } : {}),
+      ...(opts.checkScan !== undefined ? { checkScan: opts.checkScan } : {}),
       extraEnv: this.extraEnvForSource(id),
     })
 
@@ -1299,6 +1429,7 @@ export class ScriptDatafeedManager {
             resolution: '1D',
             countBack: 5,
             timeoutMs: probeTimeoutMs,
+            checkScan: false,
           })
           if (report.passed) passed.push(item.id)
           else failed.push(item.id)

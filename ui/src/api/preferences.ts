@@ -1,4 +1,5 @@
 import type { ModelReasoningEffort } from './types'
+import type { CanvasDocumentV2 } from '../pages/canvas/scene-graph'
 import { fetchJson, headers } from './client'
 
 export interface QuickChatLaunchPreference {
@@ -37,6 +38,50 @@ export const DEFAULT_AGENT_RUNTIMES_PREFERENCES: AgentRuntimesPreferences = {
   quickAccessIds: [],
   recentAgentIds: [],
 }
+
+export interface PersistedExperimentEntry {
+  readonly value: boolean | string
+  readonly appliedGeneration: number
+  readonly userModified?: boolean
+  readonly everEnabled?: boolean
+  readonly updatedAt?: string
+}
+
+export interface ExperimentsPreferences {
+  readonly schemaVersion: 1
+  readonly entries: Record<string, PersistedExperimentEntry>
+}
+
+export interface PersistedCanvasViewport {
+  readonly x: number
+  readonly y: number
+  readonly zoom: number
+}
+
+export interface PersistedCanvasPage<TNode extends object = Record<string, unknown>> {
+  readonly id: string
+  readonly name: string
+  readonly viewport: PersistedCanvasViewport
+  readonly nodes: readonly TNode[]
+}
+
+export interface PersistedCanvasDocumentV1<TNode extends object = Record<string, unknown>> {
+  readonly version: 1
+  readonly activePageId: string
+  readonly pages: readonly PersistedCanvasPage<TNode>[]
+  readonly updatedAt?: string
+}
+
+export type CanvasDocumentRecord<TNode extends object = Record<string, unknown>> =
+  | CanvasDocumentV2
+  | PersistedCanvasDocumentV1<TNode>
+
+export type PersistedCanvasDocument<TNode extends object = Record<string, unknown>> =
+  CanvasDocumentRecord<TNode>
+
+export type CanvasPreferencesResponse<TDoc extends CanvasDocumentRecord = CanvasDocumentV2> =
+  | { readonly exists: false; readonly document: null }
+  | { readonly exists: true; readonly document: TDoc }
 
 export type WorkspaceShellStatus =
   | { supported: false }
@@ -126,6 +171,32 @@ export const preferencesApi = {
       method: 'PUT',
       headers,
       body: JSON.stringify({ agentId }),
+    })
+  },
+
+  getExperiments(): Promise<ExperimentsPreferences> {
+    return fetchJson('/api/preferences/experiments')
+  },
+
+  saveExperiments(entries: Record<string, PersistedExperimentEntry | null>): Promise<ExperimentsPreferences> {
+    return fetchJson('/api/preferences/experiments', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ entries }),
+    })
+  },
+
+  getCanvases<TDoc extends CanvasDocumentRecord = CanvasDocumentV2>(): Promise<CanvasPreferencesResponse<TDoc>> {
+    return fetchJson('/api/preferences/canvases')
+  },
+
+  saveCanvases<TDoc extends CanvasDocumentRecord = CanvasDocumentV2>(
+    document: TDoc,
+  ): Promise<{ readonly exists: true; readonly document: CanvasDocumentV2 }> {
+    return fetchJson('/api/preferences/canvases', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(document),
     })
   },
 }

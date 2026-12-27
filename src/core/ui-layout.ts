@@ -23,6 +23,7 @@ export const ACTIVITY_PAGE_IDS = [
   'office',
   'automation',
   'market',
+  'canvas',
   'issue',
   'connectors',
   'settings',
@@ -64,7 +65,7 @@ export function defaultUiLayout(): UiLayout {
   return {
     version: 1,
     groups: [
-      { id: 'primary', items: ['market', 'chat', 'inbox', 'issue', 'auto-quant', 'tracked'] },
+      { id: 'primary', items: ['market', 'canvas', 'chat', 'inbox', 'issue', 'auto-quant', 'tracked'] },
       { id: 'beta', items: ['prediction', 'office', 'portfolio', 'connectors'] },
       { id: 'system', items: ['workspaces', 'automation', 'settings', 'dev'] },
     ],
