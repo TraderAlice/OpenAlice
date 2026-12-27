@@ -24,20 +24,35 @@ export function TabHost() {
     state.tree.kind === 'leaf' ? state.tree.group.activeTabId : null,
   )
   const tabsMap = useWorkspace((state) => state.tabs)
+  const closeMatching = useWorkspace((state) => state.closeMatching)
   const isDesktop = useIsDesktop()
-  const activeTab = activeTabId ? tabsMap[activeTabId] ?? null : null
-  const activeView = activeTab ? getView(activeTab.spec.kind) : null
+
+  // Downgrade / branch-switch resilience: prune persisted tabs whose ViewKind
+  // no longer exists in this build instead of crashing on getView().
+  const hasUnknownTab = tabIds.some((id) => {
+    const tab = tabsMap[id]
+    return tab != null && !getView(tab.spec.kind)
+  })
+  useEffect(() => {
+    if (!hasUnknownTab) return
+    closeMatching((spec) => !getView(spec.kind))
+  }, [hasUnknownTab, closeMatching])
+
+  const activeTabRaw = activeTabId ? tabsMap[activeTabId] ?? null : null
+  const activeView = activeTabRaw ? (getView(activeTabRaw.spec.kind) ?? null) : null
+  const activeTab = activeView ? activeTabRaw : null
   const activeUsesPersistentFrame = activeView?.lifecycle === 'keep-mounted' && isDesktop
   const persistentTabs = isDesktop
     ? tabIds
       .map((id) => tabsMap[id])
-      .filter((tab): tab is Tab => tab != null && getView(tab.spec.kind).lifecycle === 'keep-mounted')
+      .filter((tab): tab is Tab => tab != null && getView(tab.spec.kind)?.lifecycle === 'keep-mounted')
     : []
+  const hasRenderableTab = activeTab != null || persistentTabs.length > 0
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="relative min-h-0 min-w-0 flex-1">
-        {tabIds.length === 0 ? (
+        {!hasRenderableTab ? (
           <EmptyEditor />
         ) : (
           <>
@@ -62,6 +77,7 @@ export function TabHost() {
 /** One mounted view frame. Hidden frames exist only for keep-mounted views. */
 function TabFrame({ tab, visible }: { tab: Tab; visible: boolean }) {
   const view = getView(tab.spec.kind)
+  if (!view) return null
   const shell = getViewShell(tab.spec)
   // Cast: each ViewModule has a Component constrained to its spec kind. The
   // map lookup loses that narrowing; the runtime type matches by construction.

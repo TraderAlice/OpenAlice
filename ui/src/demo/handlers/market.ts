@@ -170,6 +170,136 @@ export const marketHandlers = [
   http.get('/api/market-data/hub-status', () =>
     HttpResponse.json({ enabled: true, baseUrl: 'https://traderhub.openalice.ai', reachable: true }),
   ),
+
+  // ---- unified datafeed catalog, scanner & batch quotes (demo snapshot) ----
+  http.get('/api/datafeed/catalog', () =>
+    HttpResponse.json({
+      sources: [
+        {
+          id: 'yfinance',
+          origin: 'builtin',
+          kind: 'vendor',
+          displayName: 'Yahoo Finance',
+          enabled: true,
+          active: true,
+          overridden: false,
+          supportedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'],
+          supports_scanner: true,
+          scanner_presets: ['active', 'gainers', 'losers', 'growth_tech', 'small_caps', 'crypto_top'],
+          health: { status: 'healthy', consecutiveFailures: 0 },
+          boundAssets: [],
+        },
+        {
+          id: 'eastmoney',
+          origin: 'builtin',
+          kind: 'vendor',
+          displayName: 'Eastmoney A-Shares',
+          enabled: true,
+          active: true,
+          overridden: false,
+          supportedResolutions: ['1', '5', '15', '30', '60', '1D', '1W'],
+          supports_scanner: true,
+          scanner_presets: ['gainers', 'losers', 'active'],
+          health: { status: 'healthy', consecutiveFailures: 0 },
+          boundAssets: [],
+        },
+      ],
+      bindings: [],
+    }),
+  ),
+
+  http.get('/api/datafeed/scan', ({ request }) => {
+    const url = new URL(request.url)
+    const sourceId = url.searchParams.get('sourceId') || 'yfinance'
+    const preset = url.searchParams.get('preset') || 'active'
+    const asOf = '2026-06-10T13:30:00.000Z'
+
+    if (sourceId === 'eastmoney') {
+      const cnRows = [
+        { barId: 'eastmoney|0.000858', sourceId: 'eastmoney', symbol: '000858.SZ', nativeSymbol: '0.000858', name: '五粮液', assetClass: 'equity', price: 146.1, change: 2.65, changePct: 1.85, volume: 1.54e7, dollarVolume: 2.25e9, relativeVolume: 1.9, high: 146.8, low: 142.9 },
+        { barId: 'eastmoney|1.600519', sourceId: 'eastmoney', symbol: '600519.SH', nativeSymbol: '1.600519', name: '贵州茅台', assetClass: 'equity', price: 1559.0, change: 21.0, changePct: 1.37, volume: 3.6e6, dollarVolume: 5.61e9, relativeVolume: 1.4, high: 1562.0, low: 1533.0 },
+        { barId: 'eastmoney|0.300750', sourceId: 'eastmoney', symbol: '300750.SZ', nativeSymbol: '0.300750', name: '宁德时代', assetClass: 'equity', price: 258.4, change: 8.1, changePct: 3.24, volume: 2.4e7, dollarVolume: 6.2e9, relativeVolume: 2.3, high: 261.0, low: 249.5 },
+      ]
+      return HttpResponse.json({ ok: true, sourceId, preset, asOf, rows: cnRows })
+    }
+
+    if (preset === 'crypto_top') {
+      return HttpResponse.json({
+        ok: true,
+        sourceId: 'yfinance',
+        preset,
+        asOf,
+        rows: [
+          { barId: 'yfinance|BTC-USD', sourceId: 'yfinance', symbol: 'BTC-USD', nativeSymbol: 'BTC-USD', name: 'Bitcoin USD', assetClass: 'crypto', price: 100400, change: 2600, changePct: 2.66, volume: 3.2e5, dollarVolume: 3.21e10, relativeVolume: 1.7, high: 101200, low: 97400 },
+          { barId: 'yfinance|ETH-USD', sourceId: 'yfinance', symbol: 'ETH-USD', nativeSymbol: 'ETH-USD', name: 'Ethereum USD', assetClass: 'crypto', price: 3680, change: 112, changePct: 3.14, volume: 4.1e6, dollarVolume: 1.51e10, relativeVolume: 1.6, high: 3720, low: 3540 },
+          { barId: 'yfinance|SOL-USD', sourceId: 'yfinance', symbol: 'SOL-USD', nativeSymbol: 'SOL-USD', name: 'Solana USD', assetClass: 'crypto', price: 218.5, change: 11.4, changePct: 5.51, volume: 2.8e7, dollarVolume: 6.12e9, relativeVolume: 2.4, high: 222.0, low: 205.8 },
+        ],
+      })
+    }
+
+    const listMap: Record<string, MoverRow[]> = {
+      gainers: demoMovers.gainers,
+      losers: demoMovers.losers,
+      active: demoMovers.active,
+      growth_tech: demoMovers.growthTech,
+      small_caps: demoMovers.smallCaps,
+      undervalued_growth: demoMovers.undervaluedGrowth,
+      undervalued_large: demoMovers.undervaluedLarge,
+    }
+    const sourceRows = listMap[preset] ?? demoMovers.active
+    const rows = sourceRows.map((m) => ({
+      barId: `yfinance|${m.symbol}`,
+      sourceId: 'yfinance',
+      symbol: m.symbol,
+      nativeSymbol: m.symbol,
+      name: m.name,
+      assetClass: 'equity' as const,
+      price: m.price,
+      change: m.change,
+      changePct: m.percent_change != null ? Number((m.percent_change * 100).toFixed(2)) : null,
+      volume: m.volume,
+      dollarVolume: m.dollar_volume,
+      relativeVolume: m.relative_volume,
+      high: m.price != null ? Number((m.price * 1.018).toFixed(2)) : null,
+      low: m.price != null ? Number((m.price * 0.982).toFixed(2)) : null,
+    }))
+    return HttpResponse.json({ ok: true, sourceId, preset, asOf, rows })
+  }),
+
+  http.get('/api/datafeed/quotes', ({ request }) => {
+    const raw = new URL(request.url).searchParams.get('symbols') ?? ''
+    const symbols = raw.split(',').map((s) => s.trim()).filter(Boolean)
+    const demoQuoteBook: Record<string, { lp: number; ch: number; chp: number; description: string; volume?: number; dollar_volume?: number; relative_volume?: number }> = {
+      'yfinance|SPY': { lp: 599.2, ch: 5.1, chp: 0.86, description: 'SPDR S&P 500 ETF', volume: 4.8e7, dollar_volume: 2.87e10, relative_volume: 1.1 },
+      'yfinance|QQQ': { lp: 518.4, ch: 6.3, chp: 1.23, description: 'Invesco QQQ Trust', volume: 3.4e7, dollar_volume: 1.76e10, relative_volume: 1.3 },
+      'yfinance|DIA': { lp: 441.8, ch: 1.9, chp: 0.43, description: 'SPDR Dow Jones ETF', volume: 4.2e6, dollar_volume: 1.85e9, relative_volume: 0.95 },
+      'yfinance|IWM': { lp: 234.6, ch: -1.4, chp: -0.59, description: 'iShares Russell 2000 ETF', volume: 2.1e7, dollar_volume: 4.92e9, relative_volume: 1.15 },
+      'yfinance|GC=F': { lp: 2718.5, ch: 14.2, chp: 0.53, description: 'Gold Futures', volume: 1.8e5, dollar_volume: 4.89e8, relative_volume: 1.2 },
+      'yfinance|SI=F': { lp: 31.45, ch: 0.38, chp: 1.22, description: 'Silver Futures', volume: 7.4e4, dollar_volume: 2.32e7, relative_volume: 1.3 },
+      'yfinance|CL=F': { lp: 71.25, ch: -0.65, chp: -0.90, description: 'WTI Crude Oil', volume: 2.6e5, dollar_volume: 1.85e8, relative_volume: 1.05 },
+      'yfinance|EURUSD=X': { lp: 1.0842, ch: -0.0028, chp: -0.26, description: 'EUR / USD' },
+      'yfinance|USDJPY=X': { lp: 157.35, ch: 0.62, chp: 0.40, description: 'USD / JPY' },
+      'yfinance|USDCNH=X': { lp: 7.185, ch: 0.011, chp: 0.15, description: 'USD / CNH' },
+      'yfinance|BTC-USD': { lp: 100400, ch: 2600, chp: 2.66, description: 'Bitcoin USD', dollar_volume: 3.21e10, relative_volume: 1.7 },
+      'yfinance|ETH-USD': { lp: 3680, ch: 112, chp: 3.14, description: 'Ethereum USD', dollar_volume: 1.51e10, relative_volume: 1.6 },
+      'eastmoney|0.000858': { lp: 146.1, ch: 2.65, chp: 1.85, description: '五粮液', dollar_volume: 2.25e9, relative_volume: 1.9 },
+      'eastmoney|1.600519': { lp: 1559.0, ch: 21.0, chp: 1.37, description: '贵州茅台', dollar_volume: 5.61e9, relative_volume: 1.4 },
+    }
+    const d = symbols.map((n) => {
+      const hit = demoQuoteBook[n]
+      if (!hit) return { s: 'error' as const, n, errmsg: 'No demo quote' }
+      return {
+        s: 'ok' as const,
+        n,
+        v: {
+          ...hit,
+          high_price: Number((hit.lp * 1.012).toFixed(4)),
+          low_price: Number((hit.lp * 0.988).toFixed(4)),
+        },
+      }
+    })
+    return HttpResponse.json({ s: 'ok', d })
+  }),
 ]
 
 // ---- movers fixture ----

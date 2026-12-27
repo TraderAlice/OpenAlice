@@ -1,4 +1,5 @@
 import type { BarQuality } from './quality.js'
+import type { DatafeedRegistry } from '../datafeed/types.js'
 import type { BarFreshness } from './freshness.js'
 /**
  * Federated bar layer — types.
@@ -20,13 +21,7 @@ import type { BarFreshness } from './freshness.js'
  */
 
 import type { Bar, BarParams, ContractSearchHit } from '@traderalice/uta-protocol'
-import type { AssetClass, MarketSearchDeps } from '../aggregate-search.js'
-import type {
-  EquityClientLike,
-  CryptoClientLike,
-  CurrencyClientLike,
-  CommodityClientLike,
-} from '../client/types.js'
+import type { AssetClass } from '../aggregate-search.js'
 
 // ==================== barId ====================
 
@@ -66,7 +61,7 @@ export interface OhlcvBar {
   [key: string]: unknown
 }
 
-export type BarSourceKind = 'vendor' | 'uta'
+export type BarSourceKind = 'vendor' | 'uta' | 'custom'
 export type BarCapability = 'free' | 'delayed' | 'subscription' | 'iex' | 'realtime'
 
 /** Data-source metadata — structurally a superset of `DataSourceMeta`. */
@@ -82,6 +77,8 @@ export interface BarMeta {
   barId?: string
   provider?: string
   barCapability?: BarCapability
+  /** True when the request resolved through a Project-level asset binding. */
+  bound?: boolean
   /** Requested interval. Sources may reject unsupported intervals. */
   interval?: string
   /** Local response ceiling; not a guarantee of upstream history completeness. */
@@ -165,12 +162,11 @@ export interface UtaBarGateway {
 }
 
 export interface BarServiceDeps {
-  marketSearch: MarketSearchDeps
-  equityClient: EquityClientLike
-  cryptoClient: CryptoClientLike
-  currencyClient: CurrencyClientLike
-  commodityClient: CommodityClientLike
-  utaManager: UtaBarGateway
+  utaManager?: UtaBarGateway
   /** Configured default provider per asset class — the `provider` we report. */
   vendorProviders: Record<AssetClass, string>
+  /** Shared DatafeedRegistry. When omitted, createBarService builds a UTA-only baseline registry. */
+  datafeedRegistry?: DatafeedRegistry
+  /** Optional asset-to-source binding resolver (checked before built-in vendor defaults). */
+  resolveBinding?: (assetClass: AssetClass, symbol: string) => { sourceId: string; nativeSymbol: string } | null
 }

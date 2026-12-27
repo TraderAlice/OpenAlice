@@ -1,9 +1,16 @@
 import type { QueryExecutor } from '@traderalice/opentypebb'
 import type { UTAManagerSDK } from '../services/uta-client/index.js'
+import type { UTAManager } from '../domain/trading/uta-manager.js'
+import type { FxService } from '../domain/trading/fx-service.js'
+import type { SnapshotService } from '../domain/trading/snapshot/index.js'
+import type { ScriptBrokerManager } from '../domain/trading/plugin/index.js'
 import type { INewsProvider } from '../domain/news/types.js'
+import type { ScriptNewsfeedManager } from '../domain/news/newsfeed/index.js'
+import type { ProjectWatchlistStore } from '../domain/news/watchlist-store.js'
 import type { MarketSearchDeps } from '../domain/market-data/aggregate-search.js'
 import type { EquityClientLike } from '../domain/market-data/client/types.js'
 import type { BarService } from '../domain/market-data/bars/index.js'
+import type { DatafeedRegistry, ScriptDatafeedManager } from '../domain/market-data/datafeed/index.js'
 import type { ReferenceDataService } from '../domain/market-data/reference/types.js'
 import type { Config, WebChannel } from './config.js'
 import type { TradingModePolicy } from '../services/trading-mode.js'
@@ -49,9 +56,14 @@ export interface EngineContext {
   /** Equity market-data client. Shared between the equity/analysis/sector-rotation
    *  AI tools and the /api/market/* HTTP routes (e.g. sector-rotation). */
   equityClient: EquityClientLike
-  /** Federated K-line / bar layer — unifies embedded vendors + broker (UTA)
-   *  OHLCV behind one barId-keyed interface. Consumed by the analysis tools and
-   *  (Phase 3) the /api/bars chart route. */
+  /** TradingView-native federated Datafeed registry backing `/api/datafeed/*`
+   *  and `barService`. Supports dynamic source registration and override. */
+  datafeedRegistry: DatafeedRegistry
+  /** Project-scoped manager for custom Workspace-hosted TS/Python Datafeed scripts
+   *  and asset-to-source bindings (`$OPENALICE_HOME/data/datafeeds.json`). */
+  scriptDatafeedManager?: ScriptDatafeedManager
+  /** Federated K-line / bar layer — thin backwards-compatible facade over
+   *  `datafeedRegistry`. Consumed by the analysis tools and `/api/bars/*`. */
   barService: BarService
   /** Reference-data contract (low-frequency boards: movers, macro, calendar,
    *  …). OpenAlice's own standard replacing the OpenBB-compatible
@@ -64,8 +76,16 @@ export interface EngineContext {
   // now goes through the SDK (e.g. `await utaManager.getAggregatedEquity()`
   // for FX-converted totals).
   utaManager: UTAManagerSDK
+  inProcessUtaManager?: UTAManager
+  fxService?: FxService
+  snapshotService?: SnapshotService
+  scriptBrokerManager?: ScriptBrokerManager
+  reconfigureTradingRuntime?: () => Promise<void>
+  startedAt?: string
   tradingModePolicy: () => TradingModePolicy
   newsProvider?: INewsProvider
+  scriptNewsfeedManager?: ScriptNewsfeedManager
+  watchlistStore?: ProjectWatchlistStore
 }
 
 /** A media attachment collected from tool results (e.g. browser screenshots). */

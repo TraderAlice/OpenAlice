@@ -255,12 +255,17 @@ export interface NewsCollectorConfig {
 // ==================== News Articles ====================
 
 export interface NewsArticle {
+  id?: number
   time: string
   title: string
   content: string
   source: string | null
+  feedId?: string | null
   link: string | null
   categories: string | null
+  symbols?: string[]
+  importance?: 'normal' | 'important' | null
+  sentiment?: 'positive' | 'negative' | 'neutral' | null
   image?: string | null
 }
 
@@ -569,7 +574,7 @@ export interface BrokerPreset {
   defaultName: string
   badge: string
   badgeColor: string
-  engine: 'ccxt' | 'alpaca' | 'ibkr' | 'leverup' | 'longbridge' | 'mock'
+  engine: 'ccxt' | 'alpaca' | 'ibkr' | 'leverup' | 'longbridge' | 'mock' | (string & {})
   guardCategory: 'crypto' | 'securities'
   modes?: ModeOption[]
   subtitleFields: SubtitleField[]

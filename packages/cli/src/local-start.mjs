@@ -16,7 +16,6 @@ import {
 const RUNTIME_ARTIFACTS = [
   'dist/main.js',
   'ui/dist/index.html',
-  'services/uta/dist/uta.js',
   'services/connector/dist/connector.cjs',
   'packages/guardian-runtime/dist/index.js',
   'node_modules',

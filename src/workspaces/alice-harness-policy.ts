@@ -5,7 +5,7 @@ import { CLI_EXPORTS } from '../server/cli-commands.js'
 
 export const ALICE_HARNESS_CONFIG_PATH = '.alice/alice-harness-config.json'
 export const ALICE_HARNESS_VERSION_PATH = '.alice/alice-harness-version.json'
-export const ALICE_HARNESS_SKILLS = ['alice', 'market-data', 'alice-analysis', 'alice-uta', 'traderhub', 'self-scheduling', 'file-delivery', 'orchestration'] as const
+export const ALICE_HARNESS_SKILLS = ['alice', 'market-data', 'alice-analysis', 'alice-uta', 'traderhub', 'trading-canvas', 'self-scheduling', 'file-delivery', 'orchestration'] as const
 export const LEGACY_ALICE_HARNESS_SKILLS = [...ALICE_HARNESS_SKILLS, 'alice-workspace']
 export const aliceHarnessConfigSchema = z.object({
   schemaVersion: z.literal(1),
@@ -28,7 +28,8 @@ export function parseAliceHarnessConfig(value: unknown): AliceHarnessConfig {
 }
 export async function readAliceHarnessConfig(dir: string): Promise<AliceHarnessConfig> {
   try {
-    return parseAliceHarnessConfig(JSON.parse(await readFile(join(dir, ALICE_HARNESS_CONFIG_PATH), 'utf8')))
+    const raw = (await readFile(join(dir, ALICE_HARNESS_CONFIG_PATH), 'utf8')).replace(/^\uFEFF/, '')
+    return parseAliceHarnessConfig(JSON.parse(raw))
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return DEFAULT_ALICE_HARNESS_CONFIG
     throw new Error('Invalid .alice/alice-harness-config.json; fix the configuration before using Workspace CLI commands', { cause: error })

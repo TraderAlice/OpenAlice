@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import Decimal from 'decimal.js'
 import { ContractDescription } from '@traderalice/ibkr'
-import { UTAManager } from '../../../services/uta/src/domain/trading/uta-manager.js'
-import { UnifiedTradingAccount } from '../../../services/uta/src/domain/trading/UnifiedTradingAccount.js'
+import { UTAManager } from '../../../src/domain/trading/uta-manager.js'
+import { UnifiedTradingAccount } from '../../../src/domain/trading/UnifiedTradingAccount.js'
 import {
   MockBroker,
   makeContract,
   makePosition,
-} from '../../../services/uta/src/domain/trading/brokers/mock/index.js'
-import '../../../services/uta/src/domain/trading/contract-ext.js'
+} from '../../../src/domain/trading/brokers/mock/index.js'
+import '../../../src/domain/trading/contract-ext.js'
 
 function makeUta(broker: MockBroker, options?: ConstructorParameters<typeof UnifiedTradingAccount>[1]): UnifiedTradingAccount {
   return new UnifiedTradingAccount(broker, options)

@@ -2,6 +2,7 @@ import { newsActivityPayload } from './domain/news/activity.js'
 import { publishCliEndpoint } from './server/cli-endpoint.js'
 import { createMarketBarsTools } from './tool/market-bars.js'
 import { createNetworkCheckTools } from './tool/network-check.js'
+import { createCanvasTools, canvasWorkspaceToolFactories } from './tool/canvas-tools.js'
 import {
   acquireOpenAliceRuntimeLocks,
   takeoverRequested,
@@ -11,21 +12,37 @@ import {
 // The in-process AI loop (AgentCenter, then GenerateRouter + AgentWork) is gone
 // as of 0.40 — the model loop runs inside the native workspace CLIs; autonomous
 // runs go through headless workspace dispatch (cron → workspace).
-import { loadConfig, readMarketDataConfig } from './core/config.js'
+import { Hono } from 'hono'
+import {
+   loadConfig,
+  readMarketDataConfig,
+  writeConfigSection,
+  readUTAsConfig,
+  purgeEphemeralUTAs,
+  type UTAConfig,
+} from './core/config.js'
+import { createEventLog } from './core/event-log.js'
 import { printLegacyDataNotice } from './core/legacy-data-notice.js'
-import { userDataHome } from '@/core/paths.js'
+import { dataPath, defaultPath, userDataHome } from '@/core/paths.js'
 import { resolveLauncherRoot } from '@/workspaces/config.js'
 import type { Plugin, EngineContext } from './core/types.js'
 import { McpPlugin } from './server/mcp.js'
 import { LocalToolGatewayPlugin } from './server/local-tool-gateway.js'
 import { WebPlugin } from './webui/index.js'
 import { createWorkspaceServiceRef } from './webui/plugin.js'
-import { createThinkingTools } from './tool/thinking.js'
+import { createTradingRoutes } from './webui/routes/routes-trading.js'
+import { createSimulatorRoutes } from './webui/routes/routes-simulator.js'
 import { createUTAClient } from '@traderalice/uta-protocol'
 import { UTAManagerSDK } from './services/uta-client/index.js'
-import { waitForUTAReady } from './services/uta-supervisor/health.js'
-import { resolveUTAUrl } from './services/uta-supervisor/url.js'
-import { scheduleInstalledBrokerPackReconciliation } from './services/broker-packs/auto-updater.js'
+import {
+  UTAManager,
+  createSnapshotService,
+  createSnapshotScheduler,
+  createScriptBrokerManager,
+  type SnapshotScheduler,
+} from './domain/trading/index.js'
+import { FxService } from './domain/trading/fx-service.js'
+import { buildKeylessDataUTAs } from './domain/trading/keyless-data-sources.js'
 import {
   liteUnavailableReason,
   readonlyMutationReason,
@@ -46,7 +63,8 @@ import { createVendorTools } from './tool/market-vendors.js'
 import { createQuantTools } from './tool/quant.js'
 import { createSnapshotTools } from './tool/snapshot.js'
 import { createSimulateTools } from './tool/simulate.js'
-import { createBarService } from './domain/market-data/bars/index.js'
+import { buildDefaultDatafeedRegistry, createBarService } from './domain/market-data/bars/index.js'
+import { createScriptDatafeedManager, type ScriptDatafeedManager } from './domain/market-data/datafeed/index.js'
 import { createReferenceData } from './domain/market-data/reference/service.js'
 import { createSectorRotationTools } from './tool/sector-rotation.js'
 import { createReferenceBoardTools } from './tool/reference-board.js'
@@ -77,12 +95,20 @@ import { sessionRenameFactory } from './tool/session-rename.js'
 import { sessionToolFactories } from './tool/session-tools.js'
 import { headlessToolFactories } from './tool/headless-tools.js'
 import { workspaceRuntimeToolFactories } from './tool/workspace-runtime-tools.js'
+import { datafeedToolFactories } from './tool/datafeed-tools.js'
+import { newsfeedWorkspaceToolFactories } from './tool/newsfeed-tools.js'
+import { brokerWorkspaceToolFactories } from './tool/broker-tools.js'
 import { provenanceShowFactory } from './tool/provenance-show.js'
 import { conversationToolFactories } from './tool/conversation.js'
 import { artifactConversationToolFactories } from './tool/conversation-artifacts.js'
 import { orchestrationToolFactories } from './tool/orchestration-tools.js'
 import { createToolCallLog } from './core/tool-call-log.js'
-import { NewsCollectorStore, NewsCollector } from './domain/news/index.js'
+import {
+  NewsCollectorStore,
+  ProjectWatchlistStore,
+  createScriptNewsfeedManager,
+  type NewsRecord,
+} from './domain/news/index.js'
 import { createNewsArchiveTools } from './tool/news.js'
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -127,17 +153,33 @@ async function main() {
   for (const f of sessionToolFactories) workspaceToolCenter.register(f)
   for (const f of headlessToolFactories) workspaceToolCenter.register(f)
   for (const f of workspaceRuntimeToolFactories) workspaceToolCenter.register(f)
+  for (const f of datafeedToolFactories) workspaceToolCenter.register(f)
+  for (const f of newsfeedWorkspaceToolFactories) workspaceToolCenter.register(f)
+  for (const f of brokerWorkspaceToolFactories) workspaceToolCenter.register(f)
   for (const f of conversationToolFactories) workspaceToolCenter.register(f)
   for (const f of artifactConversationToolFactories) workspaceToolCenter.register(f)
   for (const f of orchestrationToolFactories) workspaceToolCenter.register(f)
+  for (const f of canvasWorkspaceToolFactories) workspaceToolCenter.register(f)
 
-  // ==================== UTA SDK (HTTP boundary) ====================
-  //
-  // Trading domain lives in the UTA carrier. Guardian normally spawns it
-  // beside Alice, but UTA is optional: Alice can boot in lite mode while the
-  // proxy reports trading unavailable. Explicit OPENALICE_LITE_MODE disables
-  // SDK carrier calls locally; ordinary offline mode can recover when the
-  // carrier appears at the resolved URL.
+  // ==================== In-Process UTA & Broker Plugins (Zero Boot Network Calls) ====================
+
+  const startedAt = new Date().toISOString()
+  const workspaceServiceRef = createWorkspaceServiceRef()
+
+  const scriptBrokerManager = createScriptBrokerManager({
+    filePath: dataPath('brokers.json'),
+    builtinDir: defaultPath('brokers'),
+    stageRootDir: dataPath('uta-brokers'),
+    cacheRootDir: dataPath('cache', 'uta-brokers'),
+    resolveWorkspace: (id) => {
+      const svc = workspaceServiceRef.current
+      const meta = svc?.resolveRuntimeWorkspace?.(id) ?? svc?.registry.get(id)
+      return meta ? { id: meta.id, dir: meta.dir, tag: meta.tag } : null
+    },
+  })
+  await scriptBrokerManager.reload().catch((err: unknown) => {
+    console.warn('[broker] Failed to initialize broker plugins:', err)
+  })
 
   const initialTradingMode = await resolveTradingModePolicy(config)
   const currentTradingModePolicy = (): TradingModePolicy => {
@@ -148,25 +190,16 @@ async function main() {
       mode: config.trading.mode ?? initialTradingMode.mode,
       source: config.trading.mode ? 'config' : initialTradingMode.source,
       envLocked: false,
+      hasUTAConfig: inProcessUtaManager.size > 0 || initialTradingMode.hasUTAConfig,
     }
   }
-  const utaDisabled = currentTradingModePolicy().mode === 'lite'
-  const utaUrl = resolveUTAUrl()
-  const utaClient = createUTAClient({ baseUrl: utaUrl })
-  if (utaDisabled) {
-    console.warn('uta: disabled by trading mode lite — continuing without trading carrier')
-  } else {
-    const utaHealth = await waitForUTAReady({ baseUrl: utaUrl, timeoutMs: 750 })
-    if (utaHealth) {
-      console.log(`uta: ready (${utaHealth.utas} accounts, startedAt=${utaHealth.startedAt})`)
-    } else {
-      console.warn(`uta: unavailable at ${utaUrl} — continuing in lite mode`)
-    }
-  }
-  const utaManager = new UTAManagerSDK({
-    client: utaClient,
-    unavailableReason: () => liteUnavailableReason(currentTradingModePolicy()),
-    readonlyMutationReason: () => readonlyMutationReason(currentTradingModePolicy()),
+
+  const tradingEventLog = await createEventLog()
+  const inProcessUtaManager = new UTAManager({
+    eventLog: tradingEventLog,
+    toolCenter,
+    scriptBrokerManager,
+    lazyConnect: true,
   })
 
   // ==================== News Collector Store ====================
@@ -176,6 +209,9 @@ async function main() {
     retentionDays: config.news.retentionDays,
   })
   await newsStore.init()
+
+  const watchlistStore = new ProjectWatchlistStore(dataPath('watchlist.json'))
+  await watchlistStore.load()
 
   // ==================== Embedded Provider Clients ====================
 
@@ -222,18 +258,188 @@ async function main() {
     return [...new Set([md.providers.equity, ...md.extraVendors])]
   }
 
+  const fxService = new FxService(currencyClient, undefined, config.marketData.hub)
+  inProcessUtaManager.setFxService(fxService)
+
+  const snapshotService = createSnapshotService({ utaManager: inProcessUtaManager, eventLog: tradingEventLog })
+  inProcessUtaManager.setSnapshotHooks({
+    onPostPush: (id) => { snapshotService.takeSnapshot(id, 'post-push') },
+    onPostReject: (id) => { snapshotService.takeSnapshot(id, 'post-reject') },
+  })
+
+  let stopped = false
+
+  const readDesiredEnabledUTAs = async (): Promise<UTAConfig[]> => {
+    const survivors = await purgeEphemeralUTAs(await readUTAsConfig())
+    const userIds = new Set(survivors.map((u) => u.id))
+    const dataUTAs: UTAConfig[] = buildKeylessDataUTAs(config.trading.keylessDataSources, userIds)
+    return [...dataUTAs, ...survivors].filter((a) => a.enabled !== false)
+  }
+
+  const autoHealConfiguredBrokerPlugins = async (desiredSnapshot: UTAConfig[]): Promise<void> => {
+    try {
+      const { installed, failed } = await scriptBrokerManager.ensurePluginsInstalledForPresets(
+        desiredSnapshot.map((u) => u.presetId),
+      )
+      if (stopped) return
+
+      if (failed.length > 0) {
+        const summary = failed.map((f) => `${f.pluginId}: ${f.error}`).join('; ')
+        console.warn(`[broker] startup plugin auto-install failed (${summary})`)
+        await tradingEventLog.append('plugin.auto_heal_failed', { failed }).catch(() => {})
+      }
+
+      if (installed.length === 0 || currentTradingModePolicy().mode === 'lite') {
+        return
+      }
+
+      const installedSet = new Set(installed)
+      const currentEnabled = await readDesiredEnabledUTAs()
+      if (stopped) return
+
+      const refreshedAccountIds: string[] = []
+      for (const acc of currentEnabled) {
+        if (stopped) return
+        let pluginId: string
+        try {
+          pluginId = scriptBrokerManager.resolvePreset(acc.presetId).pluginId
+        } catch {
+          continue
+        }
+        if (!installedSet.has(pluginId)) continue
+        try {
+          await inProcessUtaManager.upsertUTAFromConfig(acc)
+          refreshedAccountIds.push(acc.id)
+        } catch (err) {
+          console.warn(
+            `[uta] failed to refresh "${acc.id}" after plugin auto-install: ${err instanceof Error ? err.message : String(err)}`,
+          )
+        }
+      }
+
+      inProcessUtaManager.registerCcxtToolsIfNeeded()
+      console.log(
+        `[broker] auto-installed plugin dependencies (${installed.join(', ')}); refreshed ${refreshedAccountIds.length} UTA account(s)`,
+      )
+      await tradingEventLog
+        .append('plugin.auto_heal', { installed, refreshedAccountIds })
+        .catch(() => {})
+    } catch (err) {
+      if (!stopped) {
+        console.warn(
+          `[broker] unexpected error during startup plugin auto-heal: ${err instanceof Error ? err.message : String(err)}`,
+        )
+      }
+    }
+  }
+
+  const syncConfiguredUTAs = async (): Promise<void> => {
+    const desired = await readDesiredEnabledUTAs()
+    const desiredIds = new Set(desired.map((a) => a.id))
+    for (const existing of inProcessUtaManager.listUTAs()) {
+      if (!desiredIds.has(existing.id)) {
+        await inProcessUtaManager.removeUTA(existing.id)
+      }
+    }
+    for (const accCfg of desired) {
+      if (!inProcessUtaManager.has(accCfg.id)) {
+        try {
+          await inProcessUtaManager.initUTA(accCfg)
+        } catch (err) {
+          console.warn(`[uta] failed to register "${accCfg.id}": ${err instanceof Error ? err.message : String(err)}`)
+        }
+      }
+    }
+    inProcessUtaManager.registerCcxtToolsIfNeeded()
+
+    if (
+      currentTradingModePolicy().mode !== 'lite' &&
+      process.env['VITEST'] !== 'true' &&
+      process.env['OPENALICE_DISABLE_AUTO_PLUGIN_INSTALL'] !== '1' &&
+      desired.length > 0
+    ) {
+      void autoHealConfiguredBrokerPlugins(desired)
+    }
+  }
+  await syncConfiguredUTAs()
+
+  let snapshotScheduler: SnapshotScheduler | null = null
+  const refreshSnapshotScheduler = async (): Promise<void> => {
+    snapshotScheduler?.stop()
+    snapshotScheduler = null
+    const enabled = config.snapshot.enabled && currentTradingModePolicy().mode !== 'lite'
+    snapshotScheduler = createSnapshotScheduler({
+      snapshotService,
+      config: { enabled, every: config.snapshot.every },
+    })
+    await snapshotScheduler.start()
+  }
+  await refreshSnapshotScheduler()
+
+  const reconfigureTradingRuntime = async (): Promise<void> => {
+    await syncConfiguredUTAs()
+    await refreshSnapshotScheduler()
+  }
+
+  const inProcessUtaApp = new Hono()
+  const inProcessUtaCtx = {
+    utaManager: inProcessUtaManager,
+    fxService,
+    snapshotService,
+    scriptBrokerManager,
+    startedAt,
+    getPolicy: currentTradingModePolicy,
+  }
+  inProcessUtaApp.route('/api/trading', createTradingRoutes(inProcessUtaCtx))
+  inProcessUtaApp.route('/api/simulator', createSimulatorRoutes(inProcessUtaCtx))
+
+  const utaClient = createUTAClient({
+    baseUrl: 'http://uta.in-process',
+    fetch: ((input: RequestInfo | URL, init?: RequestInit) =>
+      Promise.resolve(inProcessUtaApp.fetch(new Request(input, init)))) as typeof globalThis.fetch,
+  })
+  const utaManager = new UTAManagerSDK({
+    client: utaClient,
+    inProcessManager: inProcessUtaManager,
+    unavailableReason: () => liteUnavailableReason(currentTradingModePolicy()),
+    readonlyMutationReason: () => readonlyMutationReason(currentTradingModePolicy()),
+  })
+
   const marketSearch = { symbolIndex, equityVendors: getEquityVendors, equityClient, cryptoClient, currencyClient, commodityCatalog }
 
-  // Federated bar layer — embedded vendor adapters + broker (UTA) OHLCV behind one
-  // barId-keyed interface. Vendor branch live now; UTA branch lands with Phase 1.
-  const barService = createBarService({
-    marketSearch,
-    equityClient,
-    cryptoClient,
-    currencyClient,
-    commodityClient,
+  // TradingView-native Datafeed registry + unified official/Workspace script manager +
+  // backwards-compatible BarService facade.
+  let scriptDatafeedManager!: ScriptDatafeedManager
+  const datafeedRegistry = buildDefaultDatafeedRegistry({
     utaManager,
     vendorProviders: config.marketData.providers,
+    bindingSearch: (query) => scriptDatafeedManager?.searchBindings(query) ?? [],
+  })
+  scriptDatafeedManager = createScriptDatafeedManager({
+    filePath: dataPath('datafeeds.json'),
+    builtinDir: defaultPath('datafeeds'),
+    datafeedRegistry,
+    getExtraVendors: () => config.marketData.extraVendors,
+    getFmpApiKey: () => config.marketData.providerKeys.fmp,
+    resolveWorkspace: (id) => {
+      const svc = workspaceServiceRef.current
+      const meta = svc?.resolveRuntimeWorkspace?.(id) ?? svc?.registry.get(id)
+      return meta ? { id: meta.id, dir: meta.dir, tag: meta.tag } : null
+    },
+  })
+  // Register official scripts immediately at boot (Workspace scripts finish
+  // resolving once WebPlugin initializes WorkspaceService and calls reload() again).
+  await scriptDatafeedManager.reload().catch((err: unknown) => {
+    console.warn('[datafeed] Failed to initialize script datafeeds:', err)
+  })
+  const barService = createBarService({
+    utaManager,
+    vendorProviders: config.marketData.providers,
+    datafeedRegistry,
+    resolveBinding: (assetClass, symbol) => {
+      const resolved = scriptDatafeedManager.resolveBinding(assetClass, symbol)
+      return resolved ? { sourceId: resolved.binding.sourceId, nativeSymbol: resolved.binding.nativeSymbol } : null
+    },
   })
 
   // Hub-first calendars: tools, CLI and boards all inherit through the
@@ -253,8 +459,6 @@ async function main() {
 
   // ==================== Tool Registration ====================
 
-  toolCenter.register(createThinkingTools(), 'thinking')
-
   // One unified set of trading tools — routes via `source` parameter at runtime.
   // The getter reads `config.agent.allowAiTrading` live (config is mutated in
   // place on Settings writes), so toggling AI trading takes effect without a
@@ -268,12 +472,35 @@ async function main() {
   toolCenter.register(createVendorTools(getSDKExecutor()), 'market-vendors')
   toolCenter.register(createReferenceBoardTools(reference), 'market-board')
   toolCenter.register(createEquityTools(equityClient), 'equity')
+  let newsActivitySink: ((record: NewsRecord) => Promise<void>) | null = null
+  const scriptNewsfeedManager = createScriptNewsfeedManager({
+    filePath: dataPath('newsfeeds.json'),
+    builtinDir: defaultPath('newsfeeds'),
+    newsStore,
+    getFmpApiKey: () => config.marketData.providerKeys.fmp,
+    getWatchlist: () => watchlistStore.getEntries(),
+    getNewsConfig: () => config.news,
+    persistNewsConfig: async (next) => {
+      await writeConfigSection('news', next)
+      config.news = next
+    },
+    resolveWorkspace: (id) => {
+      const svc = workspaceServiceRef.current
+      const meta = svc?.resolveRuntimeWorkspace?.(id) ?? svc?.registry.get(id)
+      return meta ? { id: meta.id, dir: meta.dir, tag: meta.tag } : null
+    },
+    onIngested: async (record) => {
+      await newsActivitySink?.(record)
+    },
+  })
+  await scriptNewsfeedManager.reload().catch((err: unknown) => {
+    console.warn('[newsfeed] Failed to initialize script newsfeeds:', err)
+  })
+
   if (etfClient) {
     toolCenter.register(createEtfTools(etfClient), 'etf')
   }
-  if (config.news.enabled) {
-    toolCenter.register(createNewsArchiveTools(newsStore), 'rss')
-  }
+  toolCenter.register(createNewsArchiveTools(newsStore, scriptNewsfeedManager), 'rss')
   // v1 calculateIndicator (createAnalysisTools) is retired from the tool surface
   // — calculateQuant (v2, barId-keyed) supersedes it and the two descriptions
   // confused the model / bloated context. The code remains for now.
@@ -291,12 +518,13 @@ async function main() {
   toolCenter.register(createEconomyTools(economyClient, commodityClient), 'economy')
   toolCenter.register(
     createNetworkCheckTools({
-      utaUrl,
+      utaUrl: 'in-process',
       utaDisabled: () => currentTradingModePolicy().mode === 'lite',
       hub: config.marketData.hub,
     }),
     'network',
   )
+  toolCenter.register(createCanvasTools(), 'canvas')
 
   console.log(`tool-center: ${toolCenter.list().length} tools registered`)
 
@@ -310,11 +538,8 @@ async function main() {
 
   // ==================== Cron Listener ====================
 
-  // Cross-plugin ref so the cron listener (and McpPlugin) can reach the
-  // WorkspaceService even though WebPlugin — its actual creator — starts later.
-  // `ref.current` is null until the plugin boots; an early cron fire is a loud
-  // skip (see cron listener). Created here so cron dispatch can hold it.
-  const workspaceServiceRef = createWorkspaceServiceRef()
+  // workspaceServiceRef was initialized above so scriptDatafeedManager, cron
+  // listener, and McpPlugin all share the same box WebPlugin fills on start.
   startInboxConnectorBridge(inboxStore, () => workspaceServiceRef.current)
   startConnectorActionBridge(inboxStore, () => workspaceServiceRef.current, {
     utaManager,
@@ -340,8 +565,7 @@ async function main() {
   // its own scheduler at boot.
 
   // ==================== News Collector ====================
-
-  let newsCollector: NewsCollector | null = null
+  // Managed dynamically by `scriptNewsfeedManager` (official scripts + Workspace scrapers + RSS).
 
   // ==================== Plugins ====================
 
@@ -381,6 +605,9 @@ async function main() {
       inboxStore,
       entityStore,
       getWorkspaceService: () => workspaceServiceRef.current,
+      scriptDatafeedManager,
+      scriptNewsfeedManager,
+      scriptBrokerManager,
     }))
   }
 
@@ -418,11 +645,21 @@ async function main() {
     bbEngine: getSDKExecutor(),
     marketSearch,
     equityClient,
+    datafeedRegistry,
+    scriptDatafeedManager,
     barService,
     reference,
     utaManager,
+    inProcessUtaManager,
+    fxService,
+    snapshotService,
+    scriptBrokerManager,
+    reconfigureTradingRuntime,
+    startedAt,
     tradingModePolicy: currentTradingModePolicy,
     newsProvider: newsStore,
+    scriptNewsfeedManager,
+    watchlistStore,
   }
 
   for (const plugin of [...corePlugins, ...optionalPlugins.values()]) {
@@ -435,39 +672,37 @@ async function main() {
   // Optional products actively install their own journal producer after the
   // shared Workspace service is ready. NanoAlice can omit News entirely; the
   // journal core never imports or starts the collector.
-  if (config.news.enabled && config.news.feeds.length > 0) {
-    const newsActivity = workspaceServiceRef.current?.activityJournal.registerFamily({
-      family: 'news',
-      types: ['news.ingested'] as const,
-    })
-    newsCollector = new NewsCollector({
-      store: newsStore,
-      feeds: config.news.feeds,
-      intervalMs: config.news.intervalMinutes * 60 * 1000,
-      ...(newsActivity ? {
-        onIngested: async (record) => {
-          await newsActivity.record('news.ingested', newsActivityPayload(record))
-        },
-      } : {}),
-    })
-    newsCollector.start()
-    const activeCount = config.news.feeds.filter((f) => f.enabled !== false).length
-    console.log(`news-collector: started (${activeCount}/${config.news.feeds.length} feeds active, every ${config.news.intervalMinutes}m)`)
+  const newsActivity = workspaceServiceRef.current?.activityJournal.registerFamily({
+    family: 'news',
+    types: ['news.ingested'] as const,
+  })
+  if (newsActivity) {
+    newsActivitySink = async (record) => {
+      await newsActivity.record('news.ingested', newsActivityPayload(record))
+    }
+  }
+  scriptNewsfeedManager.start()
+  {
+    const cat = scriptNewsfeedManager.getUnifiedCatalog()
+    const activeScripts = cat.sources.filter((s) => s.active).length
+    const activeRss = cat.rssFeeds.filter((f) => f.active).length
+    console.log(
+      `newsfeed: started (enabled=${cat.enabled}, ${activeScripts}/${cat.sources.length} script scrapers active, ${activeRss}/${cat.rssFeeds.length} RSS feeds active)`,
+    )
   }
 
   console.log('engine: started')
-  scheduleInstalledBrokerPackReconciliation()
-
-  // Broker catalog refresh, snapshot scheduling, and broker close-on-
-  // shutdown all live in the UTA service after Step 6.
 
   // ==================== Shutdown ====================
 
-  let stopped = false
   const shutdown = async () => {
     stopped = true
+    snapshotScheduler?.stop()
     await removeCliEndpoint()
-    newsCollector?.stop()
+    await scriptNewsfeedManager.stop()
+    await inProcessUtaManager.closeAll().catch(() => {})
+    await scriptBrokerManager.closeAll().catch(() => {})
+    await tradingEventLog.close().catch(() => {})
     for (const plugin of [...corePlugins, ...optionalPlugins.values()]) {
       await plugin.stop()
     }

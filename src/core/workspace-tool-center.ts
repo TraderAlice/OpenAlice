@@ -44,6 +44,9 @@ import type {
   TemplateUpgradeResult,
 } from '../workspaces/template-upgrade.js'
 import type { OrchestrationManager } from '../workspaces/orchestration/index.js'
+import type { ScriptDatafeedManager } from '../domain/market-data/datafeed/script-manager.js'
+import type { ScriptNewsfeedManager } from '../domain/news/newsfeed/script-manager.js'
+import type { ScriptBrokerManager } from '../domain/trading/plugin/plugin-manager.js'
 
 export type WorkspaceConversationTarget =
   | { kind: 'resume'; resumeId: string }
@@ -157,6 +160,14 @@ export interface WorkspaceConversationMailboxItem {
   readonly assistantText: string | null
   readonly error?: string
   readonly durationMs?: number
+  readonly reportSource?: {
+    readonly kind: 'scheduled-issue'
+    readonly workspaceId: string
+    readonly workspaceTag?: string
+    readonly issueId: string
+    readonly issueTitle?: string
+    readonly fire?: 'schedule' | 'manual' | 'retry'
+  }
   readonly createdAt: number
 }
 
@@ -345,6 +356,12 @@ export interface WorkspaceToolContext {
       readonly clearEffort?: boolean
     }): Promise<Record<string, unknown>>
   }
+  /** Project-scoped custom Workspace Datafeed script manager (alice datafeed CLI). */
+  scriptDatafeedManager?: ScriptDatafeedManager
+  /** Project-scoped official & Workspace Newsfeed hot-scraper manager (alice newsfeed CLI). */
+  scriptNewsfeedManager?: ScriptNewsfeedManager
+  /** Project-scoped official & Workspace UTA Broker Plugin manager (alice broker CLI). */
+  scriptBrokerManager?: ScriptBrokerManager
 }
 
 // ==================== Factory shape ====================
@@ -392,6 +409,7 @@ export class WorkspaceToolCenter {
  *  needs — kept structural so core/ doesn't depend on the workspaces/ module. */
 interface WorkspaceRegistryLike {
   registry: { get(id: string): { id: string; dir: string; tag: string } | undefined }
+  resolveRuntimeWorkspace?: (id: string) => { id: string; dir: string; tag: string } | undefined
 }
 
 interface InboxOriginRegistryLike {
@@ -413,7 +431,8 @@ export function makeWorkspaceResolver(
   getService: () => WorkspaceRegistryLike | null,
 ): NonNullable<WorkspaceToolContext['resolveWorkspace']> {
   return (id) => {
-    const meta = getService()?.registry.get(id)
+    const svc = getService()
+    const meta = svc?.resolveRuntimeWorkspace?.(id) ?? svc?.registry.get(id)
     return meta ? { id: meta.id, dir: meta.dir, tag: meta.tag } : null
   }
 }

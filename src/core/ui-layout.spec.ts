@@ -34,10 +34,31 @@ describe('ui-layout', () => {
 
   it('hides Dev by default and keeps Settings visible', () => {
     const layout = defaultUiLayout()
+    expect(layout.groups.find((group) => group.id === 'primary')?.items.slice(0, 3)).toEqual([
+      'canvas',
+      'chat',
+      'market',
+    ])
     expect(layout.hidden).toEqual(['dev'])
     expect(layout.groups.find((group) => group.id === 'system')?.items).toContain('dev')
     expect(layout.groups.find((group) => group.id === 'system')?.items).toContain('settings')
     expect(layout.hidden).not.toContain('settings')
+  })
+
+  it('promotes unseen canvas ahead of chat and market in pre-canvas saved layouts', () => {
+    const layout = normalizeUiLayout({
+      version: 1,
+      groups: [
+        { id: 'primary', items: ['market', 'chat', 'inbox', 'issue', 'auto-quant', 'tracked'] },
+      ],
+      hidden: ['dev'],
+    })
+    expect(layout.groups.find((group) => group.id === 'primary')?.items.slice(0, 4)).toEqual([
+      'canvas',
+      'chat',
+      'market',
+      'inbox',
+    ])
   })
 
   it('drops a retired news rail entry from persisted layouts', () => {

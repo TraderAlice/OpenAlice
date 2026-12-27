@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest'
-import { CcxtBroker } from '../../../services/uta/src/domain/trading/brokers/ccxt/CcxtBroker.js'
+import { CcxtBroker } from '../../../default/brokers/ccxt/CcxtBroker.ts'
 
 const DUMMY_WALLET = '0x0000000000000000000000000000000000000001'
 const DUMMY_PRIVATE_KEY = '0x' + '0'.repeat(64)

@@ -65,6 +65,11 @@ Sources retain their own identity; inspect coverage and freshness metadata.
 `alice analysis quant` and `snapshot` remain optional conveniences; see the
 `alice-analysis` Skill for their formula syntax.
 
+**Spatial Trading Canvas** (`alice canvas context` and `alice canvas use`) lets
+you inspect and programmatically build multi-asset K-line desks, Auto-Layout
+grids, Scanners, Sticky notes, and magnetic Connectors via the `figma.*` Plugin
+API sandbox; read the `trading-canvas` Skill before authoring canvas scripts.
+
 Workspace shells inherit their Alice Project automatically. Outside a Workspace,
 use `openalice exec --project <key> alice <group> <verb> ...`; omitting the
 selector uses the configured Project context/default. Explicit Project selection

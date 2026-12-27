@@ -5,14 +5,14 @@ import { runtimeProcessSpec } from '../../../scripts/guardian/runtime-process-sp
 describe('runtimeProcessSpec', () => {
   it('re-enters the Bun standalone executable under a private role', () => {
     expect(runtimeProcessSpec({
-      role: 'uta',
-      legacyPath: 'services/uta/dist/uta.js',
+      role: 'connector',
+      legacyPath: 'services/connector/dist/connector.cjs',
       provider: 'bun',
       executable: '/opt/openalice/bin/openalice',
       nodeBinary: '/usr/bin/node',
     })).toEqual({
       cmd: '/opt/openalice/bin/openalice',
-      args: ['--internal-role', 'uta'],
+      args: ['--internal-role', 'connector'],
     })
   })
 

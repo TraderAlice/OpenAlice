@@ -37,7 +37,10 @@ export interface RSSFeedConfig {
 }
 
 /** Discriminator for how a news item was ingested */
-export type IngestSource = 'rss'
+export type IngestSource = 'rss' | 'script'
+
+export type NewsImportance = 'normal' | 'important'
+export type NewsSentiment = 'positive' | 'negative' | 'neutral'
 
 // ==================== News Provider Interface ====================
 
@@ -84,4 +87,6 @@ export interface INewsProvider {
   getNewsV2(options: GetNewsV2Options): Promise<NewsItem[]>
   /** Resolve a durable id beyond the recent search index, when supported. */
   getNewsById?(id: number): Promise<NewsItem | null>
+  /** Subscribe to newly ingested non-duplicate news items (powers live SSE stream). */
+  subscribe?(listener: (item: NewsItem) => void): () => void
 }

@@ -8,6 +8,7 @@
 import { tool } from 'ai'
 import { z } from 'zod'
 import type { INewsProvider, NewsItem } from '../types.js'
+import type { ScriptNewsfeedManager } from '../newsfeed/script-manager.js'
 
 const SEARCH_DEFAULT_LIMIT = 500
 /** Default cap on windowRss OUTPUT — a wide date window can match hundreds; we
@@ -189,7 +190,10 @@ export async function readRss(
 
 // ==================== AI Tool factory ====================
 
-export function createNewsArchiveTools(provider: INewsProvider) {
+export function createNewsArchiveTools(
+  provider: INewsProvider,
+  newsfeedManager?: Pick<ScriptNewsfeedManager, 'searchNews'>,
+) {
   return {
     globRss: tool({
       description: `Search the collected-RSS archive by title pattern (like "ls" / "glob").
@@ -309,6 +313,38 @@ which may be a summary; this does not fetch the publisher webpage.`,
           { id },
         )
         return result ?? { error: `Article id ${id} not found` }
+      },
+    }),
+
+    searchNews: tool({
+      description: [
+        'On-demand live news search by symbol and/or keyword across active Newsfeed hot scrapers',
+        '(such as Eastmoney for China/HK equities, Yahoo Finance for US/global markets, FMP, and custom Workspace scrapers).',
+        'Newly discovered articles are automatically deduplicated and persisted into the local news archive.',
+      ].join(' '),
+      inputSchema: z.object({
+        symbol: z.string().optional().describe('Ticker symbol to search news for (e.g. "AAPL", "600519", "0700.HK", "BTC")'),
+        keyword: z.string().optional().describe('Keyword or phrase to search for'),
+        sourceId: z.string().optional().describe('Optional specific newsfeed sourceId to query (e.g. "eastmoney", "yfinance")'),
+        limit: z.number().int().min(1).max(100).optional().describe('Maximum number of articles to return (default 20)'),
+      }).meta({ examples: [{ symbol: 'AAPL', limit: 10 }, { symbol: '600519', keyword: '分红' }] }),
+      execute: async ({ symbol, keyword, sourceId, limit }) => {
+        if (!symbol?.trim() && !keyword?.trim()) {
+          return { error: 'Provide at least one of symbol or keyword' }
+        }
+        if (!newsfeedManager) {
+          return { error: 'Live script newsfeed manager is unavailable; use glob/grep on collected archive' }
+        }
+        try {
+          return await newsfeedManager.searchNews({
+            ...(symbol?.trim() ? { symbol: symbol.trim() } : {}),
+            ...(keyword?.trim() ? { keyword: keyword.trim() } : {}),
+            ...(sourceId?.trim() ? { sourceId: sourceId.trim() } : {}),
+            ...(limit !== undefined ? { limit } : {}),
+          })
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : String(err) }
+        }
       },
     }),
   }

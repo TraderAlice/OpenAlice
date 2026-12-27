@@ -11,7 +11,6 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { ToolCenter } from '../../../src/core/tool-center.js'
 import { WorkspaceToolCenter } from '../../../src/core/workspace-tool-center.js'
-import { createThinkingTools } from '../../../src/tool/thinking.js'
 import { inboxReadFactory } from '../../../src/tool/inbox-read.js'
 import { workspacePathFactory } from '../../../src/tool/workspace-path.js'
 import { createMemoryInboxStore } from '../../../src/core/inbox-store.js'
@@ -25,7 +24,6 @@ import { registerCliRoutes, type CliGatewayDeps } from '../../../src/server/cli.
  */
 function makeApp(manifestOnly = false): Hono {
   const toolCenter = new ToolCenter()
-  toolCenter.register(createThinkingTools(), 'thinking') // must remain unreachable from CLI
   toolCenter.register({ marketSearchForResearch: tool({
     description: 'Local search fixture',
     inputSchema: z.object({ query: z.string() }),
@@ -80,7 +78,7 @@ describe('CLI gateway — data export', () => {
     expect(body.groups['analysis'] ?? {}).not.toHaveProperty('simulate')
   })
 
-  it('rejects the removed calculator even when the tool remains registered', async () => {
+  it('rejects the removed calculator', async () => {
     const response = await post('/cli/ws1/data/invoke', { tool: 'calculate', args: { expression: '2 + 2' } })
     expect(response.status).toBe(404)
   })

@@ -5,7 +5,9 @@
 import { configApi } from './config'
 import { scheduleApi } from './schedule'
 import { issuesApi } from './issues'
+import { dispatchApi } from './dispatch'
 import { tradingApi } from './trading'
+import { brokerApi } from './broker'
 import { marketDataApi } from './openbb'
 import { toolsApi } from './tools'
 import { agentStatusApi } from './agentStatus'
@@ -27,7 +29,9 @@ export const api = {
   config: configApi,
   schedule: scheduleApi,
   issues: issuesApi,
+  dispatch: dispatchApi,
   trading: tradingApi,
+  broker: brokerApi,
   marketData: marketDataApi,
   tools: toolsApi,
   agentStatus: agentStatusApi,
@@ -113,3 +117,17 @@ export type {
   AgentConversationSource,
   AgentConversationTarget,
 } from './agentConversations'
+export type {
+  DispatchArtifact,
+  DispatchBoardSnapshot,
+  DispatchBoardSummary,
+  DispatchDeliverable,
+  DispatchEdge,
+  DispatchEdgeKind,
+  DispatchLane,
+  DispatchScheduleMarker,
+  DispatchSpan,
+  DispatchSpanDelivery,
+  DispatchSpanTrigger,
+  DispatchTemplateKind,
+} from './dispatch'

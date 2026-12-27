@@ -1,9 +1,11 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, X } from 'lucide-react'
+import { Bot, ChevronDown, Database, X } from 'lucide-react'
 import { type AssetClass, type BarSourceCandidate } from '../api/market'
+import { useDatafeedCatalog } from '../live/datafeed-catalog'
+import { useNewsfeedCatalog } from '../live/newsfeed-catalog'
 import { useAssetSearch } from './market/useAssetSearch'
 import { useWorkspace } from '../tabs/store'
 import { useWatchlist } from '../tabs/watchlist-store'
@@ -50,6 +52,14 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const [watchlistOpen, setWatchlistOpen] = useState(true)
   // Shared with the main search box — one search logic, no drift.
   const { results, loading } = useAssetSearch(query)
+  const { sources: datafeedSources, bindings } = useDatafeedCatalog()
+  const { sources: newsfeedSources, rssFeeds: newsRssFeeds } = useNewsfeedCatalog()
+  const activeFeedCount = datafeedSources.filter((s) => s.active).length
+  const brokenFeedCount = datafeedSources.filter((s) => s.enabled && s.health.status === 'broken').length
+  const activeNewsfeedCount = newsfeedSources.filter((s) => s.active).length + newsRssFeeds.filter((f) => f.active).length
+  const brokenNewsfeedCount =
+    newsfeedSources.filter((s) => s.enabled && s.health.status === 'broken').length +
+    newsRssFeeds.filter((f) => f.enabled && f.health.status === 'broken').length
   const [highlight, setHighlight] = useState(0)
 
   useEffect(() => {
@@ -58,6 +68,19 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
 
   const watchlist = useWatchlist((s) => s.entries)
   const removeFromWatchlist = useWatchlist((s) => s.remove)
+  const syncBoundAssets = useWatchlist((s) => s.syncBoundAssets)
+
+  useEffect(() => {
+    if (bindings.length > 0) syncBoundAssets(bindings)
+  }, [bindings, syncBoundAssets])
+
+  const bindingByKey = useMemo(() => {
+    const map = new Map<string, (typeof bindings)[number]>()
+    for (const b of bindings) {
+      map.set(`${b.assetClass}:${b.symbol.toLowerCase()}`, b)
+    }
+    return map
+  }, [bindings])
   const openTab = useWorkspace((s) => s.openOrFocus)
   const openOrFocus = (spec: ViewSpec) => {
     openTab(spec)
@@ -128,7 +151,22 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
               </div>
             )}
             {!loading && results.length === 0 && (
-              <p className="px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">{t('market.noMatches')}</p>
+              <div className="px-3 py-1.5 space-y-1">
+                <p className="text-[12px] leading-relaxed text-muted-foreground">{t('market.noMatches')}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sym = query.trim().toUpperCase()
+                    if (!sym) return
+                    setQuery('')
+                    openOrFocus({ kind: 'market-detail', params: { assetClass: 'equity', symbol: sym } })
+                  }}
+                  className="flex w-full items-center gap-1.5 rounded-md border border-dashed border-primary/40 bg-primary/5 px-2.5 py-1.5 text-left text-[12px] font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                >
+                  <Bot className="size-3.5 shrink-0" aria-hidden />
+                  <span className="leading-snug">{t('market.openAndConnectScraper', { symbol: query.trim() })}</span>
+                </button>
+              </div>
             )}
             {results.map((c, index) => (
               <div
@@ -153,19 +191,51 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
           </>
         )}
 
-        <NewsMarketNavigation active={isFocused('news')} category={focusedSpec?.kind === 'news' ? focusedSpec.params.category ?? null : null} onSelect={(category) => {
+        <NewsMarketNavigation
+          active={isFocused('news')}
+          category={focusedSpec?.kind === 'news' ? focusedSpec.params.category ?? null : null}
+          onSelect={(category) => {
             const next = new URLSearchParams()
             if (focusedSpec?.kind === 'news' && focusedSpec.params.view) next.set('view', focusedSpec.params.view)
             if (category) next.set('category', category)
             else next.delete('category')
             navigate({ pathname: '/market/news', search: next.toString() })
             onNavigate?.()
-          }} />
+          }}
+          newsfeedsActive={isFocused('market-newsfeeds')}
+          activeNewsfeedCount={activeNewsfeedCount}
+          brokenNewsfeedCount={brokenNewsfeedCount}
+          onOpenNewsfeeds={() => openOrFocus({ kind: 'market-newsfeeds', params: {} })}
+        />
         <MarketSection label={t('market.marketsSection')}>
           <SidebarRow
             label={t('market.browseMarkets')}
             active={isFocused('market-list')}
             onClick={() => openOrFocus({ kind: 'market-list', params: {} })}
+          />
+          <SidebarRow
+            label={
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Database className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                <span className="truncate">{t('market.datafeedsNav')}</span>
+              </span>
+            }
+            active={isFocused('market-datafeeds')}
+            onClick={() => openOrFocus({ kind: 'market-datafeeds', params: {} })}
+            trail={
+              <span className="flex items-center gap-1.5 shrink-0">
+                {brokenFeedCount > 0 && (
+                  <span
+                    className="size-2 rounded-full bg-destructive"
+                    title={t('market.datafeedBrokenBanner', { count: brokenFeedCount })}
+                    aria-label={t('market.datafeedBrokenBanner', { count: brokenFeedCount })}
+                  />
+                )}
+                {activeFeedCount > 0 && (
+                  <span className="text-[11px] tabular-nums text-muted-foreground">{activeFeedCount}</span>
+                )}
+              </span>
+            }
           />
           <Collapsible open={watchlistOpen} onOpenChange={setWatchlistOpen}>
             <CollapsibleTrigger aria-label={t('market.watchlist')} className="oa-nav-row group mx-2 flex min-h-10 w-[calc(100%-1rem)] items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] leading-[18px] text-sidebar-foreground hover:bg-sidebar-accent/60 focus-visible:outline-2 focus-visible:outline-ring md:min-h-8">
@@ -180,37 +250,66 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
                     {t('market.emptyWatchlistHint')}
                   </p>
                 ) : (
-                  watchlist.map((entry) => (
-                    <SidebarRow
-                      key={`${entry.assetClass}:${entry.symbol}`}
-                      label={<span className="font-mono font-semibold truncate">{entry.symbol}</span>}
-                      active={isFocusedDetail(entry.assetClass, entry.symbol)}
-                      onClick={() =>
-                        openOrFocus({
-                          kind: 'market-detail',
-                          params: { assetClass: entry.assetClass, symbol: entry.symbol },
-                        })
-                      }
-                      trail={
-                        <>
-                          <AssetClassChip cls={entry.assetClass} />
-                          <Button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              removeFromWatchlist(entry.assetClass, entry.symbol)
-                            }}
-                            variant="ghost"
-                            size="icon-sm"
-                            className="text-muted-foreground/70 hover:text-destructive focus-visible:text-destructive"
-                            aria-label={t('market.removeFromWatchlist', { symbol: entry.symbol })}
-                          >
-                            <X className="size-3" aria-hidden />
-                          </Button>
-                        </>
-                      }
-                    />
-                  ))
+                  watchlist.map((entry) => {
+                    const binding = bindingByKey.get(`${entry.assetClass}:${entry.symbol.toLowerCase()}`)
+                    const dotColor = binding
+                      ? binding.health.status === 'healthy'
+                        ? 'bg-success'
+                        : binding.health.status === 'broken'
+                          ? 'bg-destructive'
+                          : 'bg-muted-foreground/50'
+                      : null
+                    return (
+                      <SidebarRow
+                        key={`${entry.assetClass}:${entry.symbol}`}
+                        title={binding ? `${entry.symbol}${binding.displayName ? ` · ${binding.displayName}` : ''} · ${binding.barId}` : undefined}
+                        label={
+                          binding ? (
+                            <span className="flex items-center gap-1.5 min-w-0">
+                              <span className={`size-1.5 rounded-full shrink-0 ${dotColor}`} aria-hidden />
+                              <span className="text-[12.5px] font-medium tabular-nums shrink-0">{entry.symbol}</span>
+                              {binding.displayName && (
+                                <span className="text-[12px] text-muted-foreground truncate">{binding.displayName}</span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="text-[12.5px] font-medium tabular-nums truncate">{entry.symbol}</span>
+                          )
+                        }
+                        active={
+                          binding
+                            ? isFocusedDetail(entry.assetClass, entry.symbol, binding.barId) || isFocusedDetail(entry.assetClass, entry.symbol)
+                            : isFocusedDetail(entry.assetClass, entry.symbol)
+                        }
+                        onClick={() =>
+                          openOrFocus({
+                            kind: 'market-detail',
+                            params: binding
+                              ? { assetClass: entry.assetClass, symbol: entry.symbol, source: binding.barId }
+                              : { assetClass: entry.assetClass, symbol: entry.symbol },
+                          })
+                        }
+                        trail={
+                          <>
+                            {!binding && <AssetClassChip cls={entry.assetClass} />}
+                            <Button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                removeFromWatchlist(entry.assetClass, entry.symbol)
+                              }}
+                              variant="ghost"
+                              size="icon-xs"
+                              className="size-5 text-muted-foreground/55 hover:text-destructive focus-visible:text-destructive"
+                              aria-label={t('market.removeFromWatchlist', { symbol: entry.symbol })}
+                            >
+                              <X className="size-3" aria-hidden />
+                            </Button>
+                          </>
+                        }
+                      />
+                    )
+                  })
                 )}
               </div>
             </CollapsibleContent>

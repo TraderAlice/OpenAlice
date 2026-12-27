@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, ChevronRight, CircleAlert, LoaderCircle, MinusCircle } from 'lucide-react'
+import { ArrowRight, CheckCircle2, ChevronRight, CircleAlert, Database, LoaderCircle, MinusCircle } from 'lucide-react'
 import { api, type AppConfig } from '../api'
 import { SaveIndicator } from '../components/SaveIndicator'
 import { ConfigSection, SettingsScrollArea, inputClass } from '../components/form'
@@ -9,47 +9,16 @@ import { PageHeader } from '../components/PageHeader'
 import { CenteredLoading } from '../components/StateViews'
 import { Button } from '@/components/ui/button'
 import { useTradingConfig } from '../hooks/useTradingConfig'
+import { useDatafeedCatalog } from '../live/datafeed-catalog'
 import { useWorkspace } from '../tabs/store'
 import { UTADataSourceRow } from '../components/uta/UTADataSourceRow'
 import { displayNameForUTA } from '../lib/uta-account-filter'
 import type { UTAConfig } from '../api/types'
+import type { UnifiedDatafeedCatalogItem } from '../api/datafeed'
 
 type MarketDataConfig = Record<string, unknown>
 
 // ==================== Constants ====================
-
-// Chart vendors — live K-line / quote sources. These are the high-frequency,
-// can't-be-mediated data the Data Hub deliberately doesn't carry, so each is a
-// direct vendor you switch on. There is NO per-asset-class configuration: a
-// vendor that's on joins the searchBars candidate pool, and what it can serve
-// is discovered by searching (heuristic), never declared here. yfinance is the
-// always-on global default; the rest are user-opted regional vendors
-// (marketData.extraVendors). TWSE / Vietnam slot in here as new rows.
-interface ChartVendor {
-  id: string
-  name: string
-  desc: string
-  alwaysOn?: boolean
-}
-
-const CHART_VENDORS: ChartVendor[] = [
-  {
-    id: 'yfinance',
-    name: 'yfinance',
-    desc: 'Global charts and quotes across Yahoo-listed markets. Free and keyless.',
-    alwaysOn: true,
-  },
-  {
-    id: 'eastmoney',
-    name: 'Eastmoney 东方财富',
-    desc: 'Chinese search and adjusted A-share K-lines from public keyless endpoints.',
-  },
-  {
-    id: 'twse',
-    name: 'TWSE + TPEx 臺灣證交所',
-    desc: 'Official Taiwan company roster, valuation ratios, and profiles. Yahoo serves K-lines for .TW and .TWO symbols.',
-  },
-]
 
 // Data-provider keys — LOW-frequency data (boards, economy, fundamentals). The
 // Data Hub already mediates all of this, so a key here is just a compatibility
@@ -109,11 +78,15 @@ function deriveSourceRows(
   keys: Record<string, string>,
   extraVendors: string[],
   utas: UTAConfig[],
+  catalogSources: UnifiedDatafeedCatalogItem[],
 ): SourceRow[] {
   const hubLive = hubOn && ping !== 'down' // optimistic while checking
   const hub = { source: 'Hub', state: 'ok' as const }
   const utaCount = utas.filter((uta) => uta.enabled && uta.asVendor !== false).length
-  const chartVendors = ['yfinance', ...extraVendors, ...(utaCount ? [`${utaCount} UTA${utaCount === 1 ? '' : 's'}`] : [])].join(', ')
+  const activeScriptIds = catalogSources.filter((s) => s.origin !== 'uta' && s.active).map((s) => s.id)
+  const chartVendors = activeScriptIds.length > 0
+    ? [...activeScriptIds, ...(utaCount ? [`${utaCount} UTA${utaCount === 1 ? '' : 's'}`] : [])].join(', ')
+    : ['yfinance', ...extraVendors, ...(utaCount ? [`${utaCount} UTA${utaCount === 1 ? '' : 's'}`] : [])].join(', ')
 
   return [
     {
@@ -167,6 +140,7 @@ function deriveSourceRows(
 
 export function MarketDataPage() {
   const trading = useTradingConfig()
+  const datafeeds = useDatafeedCatalog()
   const openOrFocus = useWorkspace((state) => state.openOrFocus)
   const { config, status, loadError, updateConfig, updateConfigImmediate, retry } = useConfigPage<MarketDataConfig>({
     section: 'marketData',
@@ -221,12 +195,7 @@ export function MarketDataPage() {
 
   const providerKeys = (config.providerKeys ?? {}) as Record<string, string>
   const extraVendors = (config.extraVendors ?? []) as string[]
-  const sourceRows = deriveSourceRows(hub.enabled, ping, providerKeys, extraVendors, trading.utas)
-
-  const handleExtraVendorToggle = (id: string, on: boolean) => {
-    const next = on ? [...new Set([...extraVendors, id])] : extraVendors.filter((v) => v !== id)
-    updateConfigImmediate({ extraVendors: next })
-  }
+  const sourceRows = deriveSourceRows(hub.enabled, ping, providerKeys, extraVendors, trading.utas, datafeeds.sources)
 
   const handleKeyChange = (keyName: string, value: string) => {
     const all = (config.providerKeys ?? {}) as Record<string, string>
@@ -292,7 +261,11 @@ export function MarketDataPage() {
 
           <SourcesCard rows={sourceRows} onAddFmp={jumpToFmp} />
 
-          <ChartVendorsSection extraVendors={extraVendors} onToggle={handleExtraVendorToggle} />
+          <DatafeedsSummaryCard
+            sources={datafeeds.sources}
+            bindingCount={datafeeds.bindings.length}
+            onOpenCenter={() => openOrFocus({ kind: 'market-datafeeds', params: {} })}
+          />
         </div>
         <BrokerKlineSourcesSection
           utas={trading.utas}
@@ -436,45 +409,53 @@ function SourcesCard({ rows, onAddFmp }: { rows: SourceRow[]; onAddFmp: () => vo
   )
 }
 
-// ==================== Chart Vendors (live K-line sources) ====================
+// ==================== Unified K-Line Datafeeds Link Card ====================
 
-function ChartVendorsSection({
-  extraVendors,
-  onToggle,
+function DatafeedsSummaryCard({
+  sources,
+  bindingCount,
+  onOpenCenter,
 }: {
-  extraVendors: string[]
-  onToggle: (id: string, on: boolean) => void
+  sources: UnifiedDatafeedCatalogItem[]
+  bindingCount: number
+  onOpenCenter: () => void
 }) {
+  const officialActive = sources.filter((s) => s.origin === 'builtin' && s.active).length
+  const customActive = sources.filter((s) => s.origin === 'workspace' && s.active).length
+  const brokenCount = sources.filter((s) => s.enabled && s.health.status === 'broken').length
+
   return (
-    <section className="mb-6">
-      <h2 className="mb-2 text-[13px] leading-[18px] font-semibold text-foreground">Chart vendors</h2>
-      <p className="text-[12px] text-muted-foreground/70 mb-2.5 max-w-[640px]">
-        Live K-line &amp; quote sources — queried per symbol, never via the hub. Switch one on and it
-        joins the search pool; what it covers is found by searching, not configured here. yfinance is
-        the always-on global default.
-      </p>
-      <div className="space-y-2.5">
-        {CHART_VENDORS.map((v) => {
-          const on = v.alwaysOn || extraVendors.includes(v.id)
-          return (
-            <div key={v.id} className="rounded-lg border border-border/70 bg-card px-4 py-3.5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-0">
-                  {on
-                    ? <CheckCircle2 aria-hidden className="size-3.5 shrink-0 text-success" />
-                    : <MinusCircle aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
-                  <span className="text-[13px] leading-[18px] font-semibold text-foreground truncate">{v.name}</span>
-                </div>
-                {v.alwaysOn ? (
-                  <span className="shrink-0 text-[11px] font-medium text-muted-foreground">Always on</span>
-                ) : (
-                  <Toggle ariaLabel={v.name} size="sm" checked={on} onChange={(val) => onToggle(v.id, val)} />
-                )}
-              </div>
-              <p className="mt-1.5 max-w-2xl text-[12px] leading-5 text-muted-foreground/70">{v.desc}</p>
-            </div>
-          )
-        })}
+    <section className="mb-6 rounded-lg border border-border/70 bg-card p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <Database aria-hidden className="size-4 shrink-0 text-primary" />
+            <h2 className="text-[14px] leading-[19px] font-semibold text-foreground">K-line datafeeds</h2>
+          </div>
+          <p className="mt-1.5 max-w-[640px] text-[12px] leading-5 text-muted-foreground">
+            Official K-line scripts (yfinance, Eastmoney, TWSE, FMP), custom Workspace hot scrapers, fork/override controls, and bound assets are managed in the Market Datafeeds Center.
+          </p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <span className="rounded-md bg-muted px-2 py-0.5 font-medium text-foreground/85">
+              {officialActive} official active
+            </span>
+            <span className="rounded-md bg-muted px-2 py-0.5 font-medium text-foreground/85">
+              {customActive} custom scrapers
+            </span>
+            <span className="rounded-md bg-muted px-2 py-0.5 font-medium text-foreground/85">
+              {bindingCount} bound assets
+            </span>
+            {brokenCount > 0 && (
+              <span className="rounded-md bg-destructive/15 px-2 py-0.5 font-medium text-destructive">
+                {brokenCount} broken
+              </span>
+            )}
+          </div>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={onOpenCenter} className="shrink-0">
+          Open Datafeeds Center
+          <ArrowRight aria-hidden className="size-3.5" />
+        </Button>
       </div>
     </section>
   )

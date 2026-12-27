@@ -12,6 +12,7 @@
 import { Hono } from 'hono'
 import type { EngineContext } from '../../core/types.js'
 import type { BarSourceRef, GetBarsOpts } from '../../domain/market-data/bars/index.js'
+import { ScriptExecError } from '../../domain/market-data/datafeed/index.js'
 import type { AssetClass } from '../../domain/market-data/aggregate-search.js'
 
 export function createBarsRoutes(ctx: EngineContext): Hono {
@@ -56,7 +57,15 @@ export function createBarsRoutes(ctx: EngineContext): Hono {
       return c.json({ results: bars, meta })
     } catch (err) {
       // Loud-but-graceful: the chart shows the message, doesn't crash.
-      return c.json({ results: null, meta: null, error: err instanceof Error ? err.message : String(err) })
+      // When a custom workspace script fails, attach its provenance & stderr
+      // diagnostic so KlinePanel can offer one-click self-healing back to the owning workspace.
+      const diagnostic = err instanceof ScriptExecError ? err.diagnostic : undefined
+      return c.json({
+        results: null,
+        meta: null,
+        error: err instanceof Error ? err.message : String(err),
+        ...(diagnostic ? { diagnostic } : {}),
+      })
     }
   })
 

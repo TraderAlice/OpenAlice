@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { bunReleaseContentIdentity } from '../../../scripts/cli/bun-release-content-identity.mjs'
 import { pinnedBunVersion } from '../../../scripts/cli/bun-toolchain.mjs'
 import { fixtureMachO } from '../../../scripts/fixtures/macho.mjs'
-import { verifyCliReleaseArchive, verifyCliReleaseDirectory } from '../../../scripts/cli/verify-cli-release.mjs'
+import { parseTarEntryList, verifyCliReleaseArchive, verifyCliReleaseDirectory } from '../../../scripts/cli/verify-cli-release.mjs'
 
 const roots = []
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -82,6 +82,13 @@ describe.skipIf(process.platform === 'win32')('final CLI archive gate', () => {
     expect(() => verifyCliReleaseArchive(f.options)).toThrow('actual files')
     writeFileSync(f.resource, bytes); f.pack()
     expect(verifyCliReleaseArchive(f.options).metadata.contentIdentity).toBe(f.metadata.contentIdentity)
+  })
+  it('strips Windows bsdtar CRLF line terminators without masking embedded CR characters', () => {
+    expect(parseTarEntryList('openalice-cli-0.95.0-win32-x64/\r\nopenalice-cli-0.95.0-win32-x64/bin/openalice.exe\r\n')).toEqual([
+      'openalice-cli-0.95.0-win32-x64/',
+      'openalice-cli-0.95.0-win32-x64/bin/openalice.exe',
+    ])
+    expect(parseTarEntryList('openalice-cli-0.95.0-win32-x64/bad\rname.txt\r\n')[0]).toContain('\r')
   })
 })
 

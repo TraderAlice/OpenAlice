@@ -30,8 +30,9 @@ export function UrlAdopter() {
       <Routes>
         {/* Adopt the launch surface directly so a previously focused tab cannot
             race a redirect and replace the default entry during startup. */}
-        <Route path="/" element={<AdoptStatic spec={{ kind: 'quick-start', params: {} }} />} />
+        <Route path="/" element={<AdoptTraderStatic spec={{ kind: 'canvas', params: {} }} fallback="/quick-start" />} />
         <Route path="/quick-start" element={<AdoptStatic spec={{ kind: 'quick-start', params: {} }} />} />
+        <Route path="/commander" element={<AdoptStatic spec={{ kind: 'commander', params: {} }} />} />
         <Route path="/design/:project" element={<AdoptDesignProject />} />
 
         {/* Activities */}
@@ -39,8 +40,6 @@ export function UrlAdopter() {
             /chat/:channelId (the retired traditional-chat channels) still
             redirects to Inbox so stale bookmarks land on a live surface. */}
         <Route path="/chat" element={<AdoptStatic spec={{ kind: 'chat-landing', params: {} }} />} />
-        <Route path="/chat/manager" element={<AdoptStatic spec={{ kind: 'workspace-manager', params: {} }} />} />
-        <Route path="/chat/manager/s/:sessionId" element={<AdoptWorkspaceManager />} />
         <Route path="/chat/workspaces/:wsId/view/:path" element={<AdoptChatFileViewer />} />
         <Route path="/chat/workspaces/:wsId" element={<AdoptChatWorkspace />} />
         <Route path="/chat/workspaces/:wsId/details" element={<AdoptWorkspaceDetails source="chat" />} />
@@ -73,7 +72,10 @@ export function UrlAdopter() {
           element={<AdoptStatic key="office-floor" spec={{ kind: 'office', params: {} }} />}
         />
         <Route path="/news" element={<Navigate to="/market/news" replace />} />
+        <Route path="/canvas" element={<AdoptTraderStatic spec={{ kind: 'canvas', params: {} }} fallback="/chat" />} />
         <Route path="/market" element={<AdoptTraderStatic spec={{ kind: 'market-list', params: {} }} />} />
+        <Route path="/market/datafeeds" element={<AdoptTraderStatic spec={{ kind: 'market-datafeeds', params: {} }} />} />
+        <Route path="/market/newsfeeds" element={<AdoptTraderStatic spec={{ kind: 'market-newsfeeds', params: {} }} />} />
         <Route path="/market/rotation" element={<AdoptTraderStatic spec={{ kind: 'market-rotation', params: {} }} />} />
         <Route path="/market/news" element={<AdoptNewsSelection />} />
         {/* Static `boards` segment outranks /market/:assetClass/:symbol in
@@ -102,7 +104,7 @@ export function UrlAdopter() {
         <Route path="/settings/harness" element={<Navigate to="/settings/visibility" replace />} />
         <Route path="/settings/mcp" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'mcp' } }} />} />
         <Route path="/settings/market-data" element={<AdoptTraderSettings category="market-data" />} />
-        <Route path="/settings/news-collector" element={<AdoptTraderSettings category="news-collector" />} />
+        <Route path="/settings/news-collector" element={<Navigate to="/market/newsfeeds" replace />} />
         <Route path="/settings/connectors" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'connectors' } }} />} />
         <Route path="/settings/beta" element={<AdoptStatic spec={{ kind: 'settings', params: { category: 'beta' } }} />} />
         <Route path="/settings/developer" element={<AdoptStatic spec={{ kind: 'dev', params: { tab: 'tools' } }} />} />
@@ -145,7 +147,7 @@ export function UrlAdopter() {
         <Route path="/trading" element={<Navigate to="/settings/trading" replace />} />
         <Route path="/trading-accounts" element={<Navigate to="/settings/trading" replace />} />
         <Route path="/market-data" element={<Navigate to="/settings/market-data" replace />} />
-        <Route path="/news-collector" element={<Navigate to="/settings/news-collector" replace />} />
+        <Route path="/news-collector" element={<Navigate to="/market/newsfeeds" replace />} />
         <Route path="/data-sources" element={<Navigate to="/settings/market-data" replace />} />
         <Route path="/tools" element={<Navigate to="/settings/tools" replace />} />
         <Route path="/uta/:id" element={<RedirectUtaDetail />} />
@@ -189,9 +191,9 @@ function TraderOnly({
   return children
 }
 
-function AdoptTraderStatic({ spec }: { spec: ViewSpec }) {
+function AdoptTraderStatic({ spec, fallback = '/chat' }: { spec: ViewSpec; fallback?: string }) {
   return (
-    <TraderOnly fallback="/chat">
+    <TraderOnly fallback={fallback}>
       <AdoptStatic spec={spec} />
     </TraderOnly>
   )
@@ -357,12 +359,6 @@ function AdoptHarnessSurface({ source }: { source: 'auto-quant' | 'prediction' }
   return <AdoptStatic spec={{ kind: 'harness-surface', params: { wsId, source, capability: 'studio' } }} />
 }
 
-function AdoptWorkspaceManager() {
-  const { sessionId } = useParams<{ sessionId: string }>()
-  if (!sessionId) return <Navigate to="/chat/manager" replace />
-  return <AdoptStatic spec={{ kind: 'workspace-manager', params: { sessionId } }} />
-}
-
 function AdoptFileViewer() {
   const { wsId, path } = useParams<{ wsId: string; path: string }>()
   const [search] = useSearchParams()
@@ -480,6 +476,7 @@ function RedirectUtaDetail() {
 function specToSection(spec: ViewSpec): ActivitySection {
   switch (spec.kind) {
     case 'quick-start':        return 'quick-start'
+    case 'commander':          return 'commander'
     case 'inbox':              return 'inbox'
     case 'tracked':            return 'tracked'
     case 'tracked-issue-detail': return 'tracked'
@@ -487,7 +484,6 @@ function specToSection(spec: ViewSpec): ActivitySection {
     case 'auto-quant-landing': return 'auto-quant'
     case 'auto-prediction-landing': return 'prediction'
     case 'harness-surface':    return spec.params.source
-    case 'workspace-manager':  return 'chat'
     case 'workspace-details': return spec.params.source
     case 'workspace':
       return spec.params.source === 'chat'
@@ -514,8 +510,11 @@ function specToSection(spec: ViewSpec): ActivitySection {
     case 'issue-detail':       return 'issue'
     case 'automation':         return 'settings'
     case 'office':             return 'office'
+    case 'canvas':             return 'canvas'
     case 'news':
     case 'market-list':
+    case 'market-datafeeds':
+    case 'market-newsfeeds':
     case 'market-rotation':
     case 'market-board':
     case 'market-detail':      return 'market'
@@ -565,6 +564,7 @@ function UrlSync() {
   useEffect(() => {
     if (!focusedSpec) return
     const view = getView(focusedSpec.kind)
+    if (!view) return
     const target = view.toUrl(focusedSpec as never)
     const current = window.location.pathname + window.location.search + window.location.hash
     if (current === target) return

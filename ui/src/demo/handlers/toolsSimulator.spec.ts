@@ -22,7 +22,6 @@ describe('demo tool handlers', () => {
 
     expect(inventoryResponse.status).toBe(200)
     expect(inventory.inventory.map((tool: { name: string }) => tool.name)).toEqual([
-      'calculate',
       'marketSearchForResearch',
       'searchBars',
       'equityGetProfile',

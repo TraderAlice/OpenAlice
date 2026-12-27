@@ -26,9 +26,9 @@ beforeEach(async () => {
   mocks.loadTools.mockResolvedValue({
     inventory: [
       {
-        name: 'calculate',
-        group: 'thinking',
-        description: 'Perform mathematical calculations with precision.',
+        name: 'equityGetProfile',
+        group: 'equity',
+        description: 'Get a company profile and key valuation metrics for a stock symbol.',
       },
     ],
     disabled: [],
@@ -41,16 +41,16 @@ describe('Settings Tools', () => {
   it('toggles groups independently of disclosure and marks collapsed controls inert', async () => {
     render(<ToolsSection />)
 
-    const disclosure = await screen.findByRole('button', { name: /Thinking Kit/ })
+    const disclosure = await screen.findByRole('button', { name: /Equity Data/ })
     const panelId = disclosure.getAttribute('aria-controls')
     const panel = panelId ? document.getElementById(panelId) : null
 
     expect(disclosure.getAttribute('aria-expanded')).toBe('false')
     expect(panel?.getAttribute('aria-hidden')).toBe('true')
     expect(panel?.hasAttribute('inert')).toBe(true)
-    expect(screen.queryByRole('switch', { name: 'calculate' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'equityGetProfile' })).toBeNull()
 
-    const groupToggle = screen.getByRole('switch', { name: 'Thinking Kit tools' })
+    const groupToggle = screen.getByRole('switch', { name: 'Equity Data tools' })
     fireEvent.click(groupToggle)
     expect(disclosure.getAttribute('aria-expanded')).toBe('false')
     expect(groupToggle.getAttribute('aria-checked')).toBe('false')
@@ -60,11 +60,11 @@ describe('Settings Tools', () => {
     expect(disclosure.getAttribute('aria-expanded')).toBe('true')
     expect(panel?.getAttribute('aria-hidden')).toBe('false')
     expect(panel?.hasAttribute('inert')).toBe(false)
-    expect(screen.getByRole('switch', { name: 'calculate' })).toBeTruthy()
+    expect(screen.getByRole('switch', { name: 'equityGetProfile' })).toBeTruthy()
 
     fireEvent.click(disclosure)
 
-    expect(screen.queryByRole('switch', { name: 'calculate' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'equityGetProfile' })).toBeNull()
   })
 
   it('explains a failed catalog load and retries it', async () => {

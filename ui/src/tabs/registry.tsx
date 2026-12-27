@@ -13,7 +13,10 @@ import { IssueDetailPage } from '../pages/IssueDetailPage'
 import { TrackedIssueDetailPage } from '../pages/TrackedIssueDetailPage'
 import { OfficePage } from '../pages/OfficePage'
 import { NewsPage } from '../pages/NewsPage'
+import { CanvasPage } from '../pages/CanvasPage'
 import { MarketPage } from '../pages/MarketPage'
+import { MarketDatafeedsPage } from '../pages/MarketDatafeedsPage'
+import { MarketNewsfeedsPage } from '../pages/MarketNewsfeedsPage'
 import { MarketRotationPage } from '../pages/MarketRotationPage'
 import { MarketBoardPage } from '../pages/MarketBoardPage'
 import { MARKET_BOARD_TITLES } from '../pages/market-board-titles'
@@ -40,7 +43,7 @@ import { InboxPage } from '../pages/InboxPage'
 import { InboxPageShell } from '../pages/InboxPageShell'
 import { TrackedPage } from '../pages/TrackedPage'
 import { AutoPredictionLandingPage, AutoQuantLandingPage, ChatLandingPage } from '../pages/ChatLandingPage'
-import { WorkspaceManagerPage } from '../pages/WorkspaceManagerPage'
+import { CommanderPage } from '../pages/CommanderPage'
 import { PageSidebarShell } from '../pages/PageSidebarShell'
 import { WorkspacePage } from '../pages/WorkspacePage'
 import { WorkspaceHarnessRedirect } from './WorkspaceHarnessRedirect'
@@ -228,12 +231,36 @@ const newsModule: ViewModule<'news'> = {
   Component: ({ spec }) => <NewsPage spec={spec} />,
 }
 
+const canvasModule: ViewModule<'canvas'> = {
+  kind: 'canvas',
+  lifecycle: 'keep-mounted',
+  title: () => 'Canvas',
+  toUrl: () => '/canvas',
+  Component: () => <CanvasPage />,
+}
+
 const marketListModule: ViewModule<'market-list'> = {
   kind: 'market-list',
   title: () => 'Market',
   toUrl: () => '/market',
   shell: 'market',
   Component: () => <MarketPage />,
+}
+
+const marketDatafeedsModule: ViewModule<'market-datafeeds'> = {
+  kind: 'market-datafeeds',
+  title: () => 'Datafeeds',
+  toUrl: () => '/market/datafeeds',
+  shell: 'market',
+  Component: () => <MarketDatafeedsPage />,
+}
+
+const marketNewsfeedsModule: ViewModule<'market-newsfeeds'> = {
+  kind: 'market-newsfeeds',
+  title: () => 'Newsfeeds',
+  toUrl: () => '/market/newsfeeds',
+  shell: 'market',
+  Component: () => <MarketNewsfeedsPage />,
 }
 
 const marketRotationModule: ViewModule<'market-rotation'> = {
@@ -305,7 +332,7 @@ function SettingsRouter({ spec }: ViewProps<'settings'>) {
     case 'connectors': return <ConnectorsPage />
     case 'mcp': return <MCPPage />
     case 'market-data': return <MarketDataPage />
-    case 'news-collector': return <NewsCollectorPage />
+    case 'news-collector': return <MarketNewsfeedsPage />
     case 'workspace-injection': return <WorkspaceInjectionPage />
     case 'beta': return <BetaSettingsPage />
   }
@@ -460,14 +487,11 @@ const harnessSurfaceModule: ViewModule<'harness-surface'> = {
   Component: ({ spec }) => <HarnessSurfacePage workspaceId={spec.params.wsId} source={spec.params.source} />,
 }
 
-const workspaceManagerModule: ViewModule<'workspace-manager'> = {
-  kind: 'workspace-manager',
-  shell: 'chat',
-  title: () => 'Workspace Manager',
-  toUrl: (spec) => spec.params.sessionId
-    ? `/chat/manager/s/${encodeURIComponent(spec.params.sessionId)}`
-    : '/chat/manager',
-  Component: ({ spec, visible }) => <WorkspaceManagerPage spec={spec} visible={visible} />,
+const commanderModule: ViewModule<'commander'> = {
+  kind: 'commander',
+  title: () => 'Commander',
+  toUrl: () => '/commander',
+  Component: ({ visible }) => <CommanderPage visible={visible} />,
 }
 
 const workspaceDetailsModule: ViewModule<'workspace-details'> = {
@@ -599,7 +623,10 @@ const VIEWS = {
   automation: automationModule,
   office: officeModule,
   news: newsModule,
+  canvas: canvasModule,
   'market-list': marketListModule,
+  'market-datafeeds': marketDatafeedsModule,
+  'market-newsfeeds': marketNewsfeedsModule,
   'market-rotation': marketRotationModule,
   'market-board': marketBoardModule,
   'market-detail': marketDetailModule,
@@ -614,7 +641,7 @@ const VIEWS = {
   'auto-quant-landing': autoQuantLandingModule,
   'auto-prediction-landing': autoPredictionLandingModule,
   'harness-surface': harnessSurfaceModule,
-  'workspace-manager': workspaceManagerModule,
+  commander: commanderModule,
   'workspace-list': workspaceListModule,
   'workspace-details': workspaceDetailsModule,
   workspace: workspaceModule,
@@ -623,6 +650,11 @@ const VIEWS = {
   'file-viewer': fileViewerModule,
 } as const satisfies { [K in ViewKind]: ViewModule<K> }
 
+/** Runtime guard for persisted tabs from newer/reverted builds. */
+export function hasView(kind: string): kind is ViewKind {
+  return Object.hasOwn(VIEWS, kind)
+}
+
 /** Untyped lookup — narrow at the call site by inspecting `spec.kind`. */
 export function getView<K extends ViewKind>(kind: K): ViewModule<K> {
   return VIEWS[kind] as unknown as ViewModule<K>
@@ -630,6 +662,7 @@ export function getView<K extends ViewKind>(kind: K): ViewModule<K> {
 
 /** Resolve shared product chrome without leaking per-kind generic narrowing to TabHost. */
 export function getViewShell(spec: ViewSpec): ViewShell | null {
+  if (!hasView(spec.kind)) return null
   const shell = (getView(spec.kind) as unknown as {
     shell?: ViewShell | ((candidate: ViewSpec) => ViewShell | null)
   }).shell

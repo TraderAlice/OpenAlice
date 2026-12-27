@@ -8,9 +8,9 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { UnifiedTradingAccount } from '../../../services/uta/src/domain/trading/UnifiedTradingAccount.js'
-import { MockBroker } from '../../../services/uta/src/domain/trading/brokers/mock/index.js'
-import '../../../services/uta/src/domain/trading/contract-ext.js'
+import { UnifiedTradingAccount } from '../../../src/domain/trading/UnifiedTradingAccount.js'
+import { MockBroker } from '../../../src/domain/trading/brokers/mock/index.js'
+import '../../../src/domain/trading/contract-ext.js'
 
 /** Let _connect() (fire-and-forget from constructor) complete via microtask flush. */
 async function flush() { await vi.advanceTimersByTimeAsync(0) }

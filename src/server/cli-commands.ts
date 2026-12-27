@@ -23,16 +23,22 @@ const BASE_EXPORTS: Record<string, CliExport> = {
     scope: 'global',
     description: 'Market & research data sources',
     groupDescriptions: {
-      rss: 'Search and read the user\'s collected subscribed-feed archive',
+      news: 'Search and read the unified news archive (hot scrapers + RSS) and run live symbol/keyword searches',
+      rss: 'Backwards-compatible alias for reading the collected news & RSS archive',
       market: 'Discover symbols, bar sources, and optional market-data vendors',
       analysis: 'Read dated K-lines and calculate indicators',
+      canvas: 'Inspect and programmatically author the spatial Trading Canvas via the Figma/FigJam Plugin API sandbox',
       network: 'Probe network connectivity to UTA, Yahoo Finance, and TraderHub',
     },
     commands: {
-      // `rss`, not `news`: the backing store is the RSS collector's archive —
-      // only what the user's subscribed feeds pulled. Naming it "news" baited
-      // agents into treating it as general news search; the group name should
-      // say what the data actually is.
+      news: {
+        glob: 'globRss',
+        grep: 'grepRss',
+        window: 'windowRss',
+        read: 'readRss',
+        search: 'searchNews',
+      },
+      // Preserved as a backwards-compatible alias so existing Workspace skills keep working.
       rss: {
         glob: 'globRss',
         grep: 'grepRss',
@@ -56,6 +62,10 @@ const BASE_EXPORTS: Record<string, CliExport> = {
         quant: 'calculateQuant',
         // Dated as-of read with a freshness contract for retrospective analysis.
         snapshot: 'marketSnapshot',
+      },
+      canvas: {
+        context: 'get_canvas_context',
+        use: 'use_canvas',
       },
       network: {
         check: 'network_check',
@@ -154,6 +164,9 @@ const BASE_EXPORTS: Record<string, CliExport> = {
       track: 'Maintain the shared index of durable assets and topics',
       harness: 'Review and update Project-provided Skill files while respecting Workspace preferences',
       template: 'Preview or apply managed Workspace-template updates',
+      datafeed: 'Verify, register, bind, and reload custom Workspace TS/Python K-line scrapers',
+      newsfeed: 'Verify, register, fork, restore, and pull custom or official Newsfeed hot scrapers',
+      broker: 'Verify, install, register, fork, and restore pluggable UTA Broker Plugins (TS/Python/native binary)',
     },
     commands: {
       // Peer commands only provide collaboration addresses. Coding Agents use
@@ -249,6 +262,37 @@ const BASE_EXPORTS: Record<string, CliExport> = {
       harness: { upgrade: 'alice_harness_upgrade' },
       template: {
         upgrade: 'workspace_template_upgrade',
+      },
+      datafeed: {
+        verify: 'datafeed_verify',
+        register: 'datafeed_register',
+        unregister: 'datafeed_unregister',
+        fork: 'datafeed_fork',
+        restore: 'datafeed_restore',
+        bind: 'datafeed_bind',
+        unbind: 'datafeed_unbind',
+        list: 'datafeed_list',
+        reload: 'datafeed_reload',
+      },
+      newsfeed: {
+        verify: 'newsfeed_verify',
+        register: 'newsfeed_register',
+        unregister: 'newsfeed_unregister',
+        fork: 'newsfeed_fork',
+        restore: 'newsfeed_restore',
+        list: 'newsfeed_list',
+        reload: 'newsfeed_reload',
+        pull: 'newsfeed_pull',
+      },
+      broker: {
+        list: 'broker_list',
+        verify: 'broker_verify',
+        install: 'broker_install',
+        register: 'broker_register',
+        unregister: 'broker_unregister',
+        fork: 'broker_fork',
+        restore: 'broker_restore',
+        reload: 'broker_reload',
       },
     },
   },

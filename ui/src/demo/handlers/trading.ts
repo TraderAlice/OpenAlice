@@ -235,4 +235,165 @@ export const tradingHandlers = [
   http.get('/api/trading/contracts/search', () =>
     HttpResponse.json({ results: [], count: 0, utasConfigured: demoTradingAccounts.length }),
   ),
+
+  // ==================== Pluggable Broker Plugins (/api/broker/*) ====================
+  http.get('/api/broker/catalog', () =>
+    HttpResponse.json({
+      plugins: [
+        {
+          id: 'alpaca',
+          origin: 'builtin',
+          hasBuiltin: true,
+          displayName: 'Alpaca',
+          description: 'Zero-dependency native fetch plugin for Alpaca US Equities, Options, and Crypto.',
+          pluginDir: 'default/brokers/alpaca',
+          entry: 'index.ts',
+          runtime: 'auto',
+          enabled: true,
+          active: true,
+          status: 'active',
+          dependencyStatus: { requiresInstall: false, installed: true, missingPackages: [] },
+          presets: demoBrokerPresets.filter((p) => p.engine === 'alpaca'),
+          capabilities: { supportedSecTypes: ['STK', 'OPT', 'CRYPTO'], supportedOrderTypes: ['MKT', 'LMT', 'STP', 'STP LMT'] },
+        },
+        {
+          id: 'ccxt',
+          origin: 'builtin',
+          hasBuiltin: true,
+          displayName: 'CCXT Crypto Exchanges',
+          description: 'Binance, OKX, Bybit, Bitget, Hyperliquid, and 100+ CCXT exchanges.',
+          pluginDir: 'default/brokers/ccxt',
+          entry: 'index.ts',
+          runtime: 'auto',
+          enabled: true,
+          active: true,
+          status: 'active',
+          dependencyStatus: { requiresInstall: true, installed: true, missingPackages: [] },
+          presets: demoBrokerPresets.filter((p) => p.engine === 'ccxt'),
+          capabilities: { supportedSecTypes: ['CRYPTO'], supportedOrderTypes: ['MKT', 'LMT', 'STP', 'STP LMT'] },
+        },
+        {
+          id: 'ibkr',
+          origin: 'builtin',
+          hasBuiltin: true,
+          displayName: 'Interactive Brokers',
+          description: 'TWS / IB Gateway TCP socket plugin with ephemeral idle session pooling.',
+          pluginDir: 'default/brokers/ibkr',
+          entry: 'index.ts',
+          runtime: 'auto',
+          enabled: true,
+          active: true,
+          status: 'active',
+          dependencyStatus: { requiresInstall: false, installed: true, missingPackages: [] },
+          presets: [],
+          capabilities: { supportedSecTypes: ['STK', 'OPT', 'FUT', 'CASH'], supportedOrderTypes: ['MKT', 'LMT', 'STP', 'STP LMT'] },
+        },
+      ],
+      presets: demoBrokerPresets,
+    }),
+  ),
+  http.post('/api/broker/reload', () =>
+    HttpResponse.json({ ok: true, plugins: [], presets: demoBrokerPresets }),
+  ),
+  http.post('/api/broker/verify', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { pluginId?: string }
+    const id = body.pluginId ?? 'alpaca'
+    return HttpResponse.json({
+      ok: true,
+      pluginId: id,
+      displayName: id.toUpperCase(),
+      resolvedRuntime: 'node',
+      durationMs: 42,
+      capabilities: { supportedSecTypes: ['STK', 'CRYPTO'], supportedOrderTypes: ['MKT', 'LMT'] },
+      presets: [],
+      dependencyStatus: { requiresInstall: false, installed: true, missingPackages: [] },
+    })
+  }),
+  http.post('/api/broker/plugins/:id/install', ({ params }) =>
+    HttpResponse.json({
+      ok: true,
+      plugin: {
+        id: String(params.id),
+        origin: 'builtin',
+        hasBuiltin: true,
+        displayName: String(params.id).toUpperCase(),
+        description: 'Installed in demo mode.',
+        pluginDir: `default/brokers/${String(params.id)}`,
+        entry: 'index.ts',
+        runtime: 'auto',
+        enabled: true,
+        active: true,
+        status: 'active',
+        dependencyStatus: { requiresInstall: true, installed: true, missingPackages: [] },
+        presets: [],
+        capabilities: { supportedSecTypes: ['CRYPTO'], supportedOrderTypes: ['MKT', 'LMT'] },
+      },
+    }),
+  ),
+  http.patch('/api/broker/plugins/:id', async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as { enabled?: boolean }
+    const enabled = body.enabled !== false
+    return HttpResponse.json({
+      ok: true,
+      plugin: {
+        id: String(params.id),
+        origin: 'builtin',
+        hasBuiltin: true,
+        displayName: String(params.id),
+        description: '',
+        pluginDir: `default/brokers/${String(params.id)}`,
+        entry: 'index.ts',
+        runtime: 'auto',
+        enabled,
+        active: enabled,
+        status: enabled ? 'active' : 'disabled',
+        dependencyStatus: { requiresInstall: false, installed: true, missingPackages: [] },
+        presets: [],
+        capabilities: { supportedSecTypes: [], supportedOrderTypes: [] },
+      },
+    })
+  }),
+  http.post('/api/broker/plugins/:id/fork', ({ params }) =>
+    HttpResponse.json({
+      ok: true,
+      workspaceId: 'demo-ws',
+      workspaceDir: '/demo/workspace',
+      targetEntry: `brokers/${String(params.id)}/index.ts`,
+      targetAbsPath: `/demo/workspace/brokers/${String(params.id)}/index.ts`,
+      verify: {
+        ok: true,
+        pluginId: String(params.id),
+        displayName: String(params.id),
+        resolvedRuntime: 'node',
+        durationMs: 35,
+        capabilities: { supportedSecTypes: [], supportedOrderTypes: [] },
+        presets: [],
+        dependencyStatus: { requiresInstall: false, installed: true, missingPackages: [] },
+      },
+    }, { status: 201 }),
+  ),
+  http.post('/api/broker/plugins/:id/restore', ({ params }) =>
+    HttpResponse.json({
+      ok: true,
+      plugin: {
+        id: String(params.id),
+        origin: 'builtin',
+        hasBuiltin: true,
+        displayName: String(params.id),
+        description: '',
+        pluginDir: `default/brokers/${String(params.id)}`,
+        entry: 'index.ts',
+        runtime: 'auto',
+        enabled: true,
+        active: true,
+        status: 'active',
+        dependencyStatus: { requiresInstall: false, installed: true, missingPackages: [] },
+        presets: [],
+        capabilities: { supportedSecTypes: [], supportedOrderTypes: [] },
+      },
+    }),
+  ),
+  http.delete('/api/broker/plugins/:id', ({ params }) =>
+    HttpResponse.json({ ok: true, id: String(params.id) }),
+  ),
 ]

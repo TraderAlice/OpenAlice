@@ -23,6 +23,7 @@ export const ACTIVITY_PAGE_IDS = [
   'office',
   'automation',
   'market',
+  'canvas',
   'issue',
   'connectors',
   'settings',
@@ -64,7 +65,7 @@ export function defaultUiLayout(): UiLayout {
   return {
     version: 1,
     groups: [
-      { id: 'primary', items: ['chat', 'inbox', 'issue', 'auto-quant', 'tracked', 'market'] },
+      { id: 'primary', items: ['canvas', 'chat', 'market', 'inbox', 'issue', 'auto-quant', 'tracked'] },
       { id: 'beta', items: ['prediction', 'office', 'portfolio', 'connectors'] },
       { id: 'system', items: ['workspaces', 'automation', 'settings', 'dev'] },
     ],
@@ -215,7 +216,20 @@ export function normalizeUiLayout(input: unknown): UiLayout {
     if (seen.has(page)) continue
     const targetId = defaultGroupIdForPage(page)
     const target = groups.find((group) => group.id === targetId) ?? groups[0]
-    target.items.push(page)
+    if (page === 'canvas' && target.id === 'primary') {
+      if (target.items[0] === 'market' && target.items[1] === 'chat') {
+        target.items.splice(0, 2, 'canvas', 'chat', 'market')
+      } else {
+        const chatIndex = target.items.indexOf('chat')
+        if (chatIndex >= 0) {
+          target.items.splice(chatIndex, 0, 'canvas')
+        } else {
+          target.items.push('canvas')
+        }
+      }
+    } else {
+      target.items.push(page)
+    }
     seen.add(page)
   }
 

@@ -183,15 +183,25 @@ export async function runNetworkChecks(opts: NetworkCheckOptions = {}): Promise<
           ? 'unconfigured (UTA disabled in lite mode)'
           : 'unconfigured (UTA URL is not set)',
       })
-    : probeEndpoint({
-        service: 'uta',
-        url: `${utaBase}/__uta/health`,
-        optional: true,
-        timeoutMs,
-        fetchImpl,
-        now,
-        headers: { Accept: 'application/json' },
-      })
+    : utaBase === 'in-process'
+      ? Promise.resolve({
+          service: 'uta',
+          host: 'in-process',
+          ok: true,
+          state: 'ok',
+          optional: true,
+          status: 200,
+          latencyMs: 0,
+        })
+      : probeEndpoint({
+          service: 'uta',
+          url: `${utaBase}/__uta/health`,
+          optional: true,
+          timeoutMs,
+          fetchImpl,
+          now,
+          headers: { Accept: 'application/json' },
+        })
 
   const yahooCheck = probeEndpoint({
     service: 'yfinance',

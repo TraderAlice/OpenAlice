@@ -25,8 +25,8 @@ export interface DataSourceMeta {
   from: string   // 第一根 bar 的 date
   to: string     // 最后一根 bar 的 date
   bars: number
-  /** 'uta'(broker) | 'vendor' — bar 的来源种类。 */
-  source?: 'uta' | 'vendor'
+  /** 'uta'(broker) | 'vendor' | 'custom' — bar 的来源种类。 */
+  source?: 'uta' | 'vendor' | 'custom'
   /** 具体源 id:vendor provider 名(yfinance)或 UTA 账户 id(alpaca-paper)。 */
   sourceId?: string
   /** "{sourceId}|{nativeSymbol}" — 操作命名空间的唯一句柄。 */

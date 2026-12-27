@@ -1,6 +1,6 @@
 import { safeNotificationImage } from '../lib/notifications/image'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ChevronDown, CircleAlert, RefreshCw, Search } from 'lucide-react'
+import { ArrowUp, ChevronDown, CircleAlert, RefreshCw, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import type { NewsArticle } from '../api'
@@ -54,7 +54,18 @@ export function NewsPage({ spec }: { spec: Extract<ViewSpec, { kind: 'news' }> }
   const [draft, setDraft] = useState(INITIAL_FILTERS)
   const [query, setQuery] = useState<NewsQuery>({ lookback: '24h', limit: 200 })
   const [dateError, setDateError] = useState(false)
-  const { articles, sources, loading, refreshing, loadError, retry } = useNewsFeed(query)
+  const [isNearTop, setIsNearTop] = useState(true)
+  const {
+    articles,
+    sources,
+    loading,
+    refreshing,
+    loadError,
+    liveConnected,
+    liveIncoming = [],
+    flushLiveIncoming,
+    retry,
+  } = useNewsFeed(query)
   const watchlist = useWatchlist((state) => state.entries)
   const locale = i18n.resolvedLanguage ?? i18n.language
 
@@ -63,11 +74,42 @@ export function NewsPage({ spec }: { spec: Extract<ViewSpec, { kind: 'news' }> }
     const sorted = [...scoped].sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
     if (selection === 'latest') return sorted
     if (selection === 'watchlist') {
-      const symbols = watchlist.map((entry) => entry.symbol.trim().toLowerCase()).filter(Boolean)
+      const watchSymbols = watchlist.map((entry) => entry.symbol.trim().toLowerCase()).filter(Boolean)
+      const normalizedWatchSet = new Set(
+        watchSymbols.flatMap((sym) => {
+          const clean = sym.replace(/^[01]\./, '')
+          const bare = clean.replace(/\.(sh|sz|ss|bj|hk)$/i, '')
+          return [sym, clean, bare]
+        }),
+      )
       return sorted.filter((article) => {
+        if (article.symbols && article.symbols.length > 0) {
+          const matchedStructured = article.symbols.some((sym) => {
+            const low = sym.trim().toLowerCase()
+            const bare = low.replace(/\.(sh|sz|ss|bj|hk)$/i, '')
+            return normalizedWatchSet.has(low) || normalizedWatchSet.has(bare)
+          })
+          if (matchedStructured) return true
+        }
         const words = [article.title, article.content, article.categories ?? ''].join(' ').toLowerCase().split(/[^\p{L}\p{N}.^-]+/u)
-        return symbols.some((symbol) => words.includes(symbol))
+        return watchSymbols.some((symbol) => words.includes(symbol))
       })
+    }
+    if (selection === 'important') {
+      const definition = NEWS_VIEWS.find((item) => item.id === 'important')!
+      return sorted.filter(
+        (article) =>
+          article.importance === 'important' ||
+          definition.tags.some((tag) => articleTags(article).includes(tag)),
+      )
+    }
+    if (selection === 'positive' || selection === 'negative') {
+      const definition = NEWS_VIEWS.find((item) => item.id === selection)!
+      return sorted.filter(
+        (article) =>
+          article.sentiment === selection ||
+          definition.tags.some((tag) => articleTags(article).includes(tag)),
+      )
     }
     const definition = NEWS_VIEWS.find((item) => item.id === selection)
     return definition ? sorted.filter((article) => definition.tags.some((tag) => articleTags(article).includes(tag))) : sorted
@@ -90,8 +132,16 @@ export function NewsPage({ spec }: { spec: Extract<ViewSpec, { kind: 'news' }> }
 
   useEffect(() => {
     setVisibleCount(NEWS_PAGE_SIZE)
+    setIsNearTop(true)
     if (streamRef.current) streamRef.current.scrollTop = 0
   }, [category?.id, query, selection])
+
+  // Auto-flush incoming SSE dispatches immediately when the reader is at the top of the stream
+  useEffect(() => {
+    if (isNearTop && liveIncoming.length > 0) {
+      flushLiveIncoming?.()
+    }
+  }, [isNearTop, liveIncoming.length, flushLiveIncoming])
 
   useEffect(() => {
     const root = streamRef.current
@@ -138,6 +188,25 @@ export function NewsPage({ spec }: { spec: Extract<ViewSpec, { kind: 'news' }> }
     setDraft((current) => ({ ...current, keyword: tag }))
     setQuery((current) => ({ ...current, keyword: tag }))
   }, [])
+  const selectSymbol = useCallback((sym: string) => {
+    setDraft((current) => ({ ...current, symbol: sym }))
+    setQuery((current) => ({ ...current, symbol: sym }))
+  }, [])
+  const handleStreamScroll = useCallback(() => {
+    const top = streamRef.current?.scrollTop ?? 0
+    setIsNearTop(top <= 36)
+  }, [])
+  const revealLiveIncoming = useCallback(() => {
+    flushLiveIncoming?.()
+    setIsNearTop(true)
+    if (streamRef.current) {
+      if (typeof streamRef.current.scrollTo === 'function') {
+        streamRef.current.scrollTo({ top: 0, behavior: 'smooth' })
+      } else {
+        streamRef.current.scrollTop = 0
+      }
+    }
+  }, [flushLiveIncoming])
 
   return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -184,6 +253,12 @@ export function NewsPage({ spec }: { spec: Extract<ViewSpec, { kind: 'news' }> }
                 {sources.map((source) => <option key={source} value={source}>{source}</option>)}
               </select>
               <span aria-live="polite">{t('news.articleCount', { count: visibleArticles.length })}</span>
+              {liveConnected && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 text-[11px] font-medium text-success">
+                  <span className="size-1.5 rounded-full bg-success" aria-hidden />
+                  {t('news.liveConnected')}
+                </span>
+              )}
               {articles.length === 200 && <span>{t('news.resultLimit', { count: 200 })}</span>}
               <Button type="button" variant="ghost" size="icon-sm" className="ml-auto" aria-label={t('news.refresh')} onClick={retry} disabled={loading || refreshing}>
                 <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden />
@@ -191,7 +266,21 @@ export function NewsPage({ spec }: { spec: Extract<ViewSpec, { kind: 'news' }> }
             </div>
           </div>
           {loadError && articles.length > 0 && <NewsStaleNotice refreshing={refreshing} onRetry={retry} />}
-          <section ref={streamRef} aria-label={t('news.streamLabel')} className="min-h-0 flex-1 overflow-y-auto">
+          <section ref={streamRef} onScroll={handleStreamScroll} aria-label={t('news.streamLabel')} className="relative min-h-0 flex-1 overflow-y-auto">
+            {!isNearTop && liveIncoming.length > 0 && (
+              <div aria-live="polite" className="sticky top-2 z-10 flex justify-center px-3 pointer-events-none">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="secondary"
+                  onClick={revealLiveIncoming}
+                  className="pointer-events-auto shadow-md border border-border/80 gap-1.5 rounded-full px-3"
+                >
+                  <ArrowUp className="size-3" aria-hidden />
+                  {t('news.newArticlesBanner', { count: liveIncoming.length })}
+                </Button>
+              </div>
+            )}
             <div data-testid="news-feed" aria-busy={loading || refreshing}>
               {loading && articles.length === 0 ? <NewsStreamSkeleton /> : loadError && articles.length === 0 ? (
                 <NewsLoadError refreshing={refreshing} onRetry={retry} />
@@ -203,7 +292,7 @@ export function NewsPage({ spec }: { spec: Extract<ViewSpec, { kind: 'news' }> }
                       return <section key={dayKey}>
                         <h3 className="mb-1 text-xs font-medium text-muted-foreground">{day}</h3>
                         <div role="list" aria-label={day}>
-                          {items.map((article) => <NewsStreamRow key={articleKey(article)} article={article} locale={locale} onTag={selectTag} />)}
+                          {items.map((article) => <NewsStreamRow key={articleKey(article)} article={article} locale={locale} onTag={selectTag} onSymbol={selectSymbol} />)}
                         </div>
                       </section>
                     })}
@@ -219,13 +308,24 @@ export function NewsPage({ spec }: { spec: Extract<ViewSpec, { kind: 'news' }> }
 }
 
 
-const NewsStreamRow = memo(function NewsStreamRow({ article, locale, onTag }: { article: NewsArticle; locale: string; onTag: (tag: string) => void }) {
+const NewsStreamRow = memo(function NewsStreamRow({
+  article,
+  locale,
+  onTag,
+  onSymbol,
+}: {
+  article: NewsArticle
+  locale: string
+  onTag: (tag: string) => void
+  onSymbol: (symbol: string) => void
+}) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const [failedImage, setFailedImage] = useState<string | null>(null)
   const summaryId = useId()
   const link = safeNewsUrl(article.link)
   const image = safeNotificationImage(article.image)
+  const isImportant = article.importance === 'important'
   const labels = new Map<string, { tag: string; flag?: string }>()
   for (const tag of (article.categories ?? '').split(/[;,]/).map((value) => value.trim()).filter(Boolean)) {
     const definition = NEWS_TAG_DEFINITIONS.get(tag.toLowerCase())
@@ -234,6 +334,7 @@ const NewsStreamRow = memo(function NewsStreamRow({ article, locale, onTag }: { 
   }
   const content = article.content.trim()
   const hasImage = Boolean(image && failedImage !== image)
+  const symbols = (article.symbols ?? []).slice(0, 5)
   const source = link ? (
     <a href={link} target="_blank" rel="noopener noreferrer" aria-label={t('news.openOriginal')} title={article.source ?? t('news.openOriginal')}
       className="inline-flex min-h-7 max-w-full items-center rounded-sm text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring [overflow-wrap:anywhere]">
@@ -243,20 +344,32 @@ const NewsStreamRow = memo(function NewsStreamRow({ article, locale, onTag }: { 
   return (
     <article role="listitem" className="grid min-w-0 grid-cols-[46px_minmax(0,1fr)] sm:grid-cols-[54px_minmax(0,1fr)]">
       <div className="relative border-r border-border/60 pr-2 text-right">
-        <time className="text-xs leading-[22px] tabular-nums text-muted-foreground" dateTime={article.time} title={formatPublishedTime(article.time, locale)}>
+        <time className={cn('text-xs leading-[22px] tabular-nums', isImportant ? 'font-semibold text-destructive' : 'text-muted-foreground')} dateTime={article.time} title={formatPublishedTime(article.time, locale)}>
           {formatNewsTime(article.time, locale)}
         </time>
-        <span aria-hidden className="absolute -right-[3px] top-2 size-[5px] rounded-full bg-muted-foreground/60" />
+        <span aria-hidden className={cn('absolute -right-[3px] top-2 size-[5px] rounded-full', isImportant ? 'bg-destructive' : 'bg-muted-foreground/60')} />
       </div>
       <div className={cn('grid min-w-0 items-start gap-x-3 pb-4 pl-3', hasImage && 'sm:grid-cols-[minmax(0,1fr)_124px]')}>
         <div className="min-w-0">
-          <h4 className="text-sm font-semibold leading-[22px] text-foreground [overflow-wrap:anywhere]">
+          <h4 className={cn('text-sm font-semibold leading-[22px] [overflow-wrap:anywhere]', isImportant ? 'text-destructive' : 'text-foreground')}>
             {link ? <a href={link} target="_blank" rel="noopener noreferrer" className="rounded-sm underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">{article.title}</a> : article.title}
           </h4>
           {content && <p id={summaryId} className={cn('mt-1 whitespace-pre-wrap text-[13px] leading-[21px] text-muted-foreground [overflow-wrap:anywhere]', !expanded && 'line-clamp-3')}>
             {content}
           </p>}
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5">
+            {symbols.map((sym) => (
+              <Button
+                key={`sym-${sym}`}
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => onSymbol(sym)}
+                className="h-auto min-h-7 rounded-sm bg-primary/8 px-2 font-mono text-[11px] font-medium text-foreground"
+              >
+                {sym}
+              </Button>
+            ))}
             {[...labels].map(([label, { tag, flag }]) => (
               <Button key={label} type="button" variant="outline" size="xs" onClick={() => onTag(tag)}
                 className="h-auto min-h-7 max-w-full gap-1.5 whitespace-normal rounded-sm bg-muted/20 px-2 text-left font-normal text-muted-foreground [overflow-wrap:anywhere]">

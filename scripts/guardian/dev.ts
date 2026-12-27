@@ -49,10 +49,10 @@ import {
 } from './shared.js'
 import {
   ALICE_BACKEND_WATCH_INCLUDES,
-  UTA_BACKEND_WATCH_INCLUDES,
   CONNECTOR_BACKEND_WATCH_INCLUDES,
   buildTsxWatchArgs,
   isBackendHotReloadEnabled,
+  resolveDevWatchEnv,
 } from './dev-hot-reload.js'
 import { parseDevGuardianOptions } from './dev-options.js'
 import { buildGuardianChildEnv } from './system-proxy.js'
@@ -203,7 +203,7 @@ async function main(): Promise<void> {
   console.log(`[guardian] project  →  ${aliceProject.displayName} (${aliceProject.id})`)
   console.log(`[guardian] app      →  ${process.cwd()}`)
   console.log(`[guardian] product  →  ${projectProduct}`)
-  console.log(`[guardian] UTA      →  ${skipUta ? (projectProduct === 'nano' ? 'disabled (NanoAlice)' : 'disabled (trading mode lite)') : utaUrl}`)
+  console.log(`[guardian] UTA      →  ${skipUta ? (projectProduct === 'nano' ? 'disabled (NanoAlice)' : 'disabled (trading mode lite)') : 'in-process (Alice + stdio broker plugins)'}`)
   console.log(`[guardian] Connector→  ${connectorEnabled ? connectorUrl : 'disabled'}`)
   console.log(`[guardian] Alice    →  http://localhost:${ports.webPort}`)
   console.log(`[guardian] Tools    →  http://127.0.0.1:${ports.mcpPort}/cli`)
@@ -279,37 +279,21 @@ async function main(): Promise<void> {
     console.warn(`[guardian] ${baseEnvResolution.diagnostic}`)
   }
   const baseEnv = baseEnvResolution.env
+  const devWatch = await resolveDevWatchEnv(process.env, { appRoot: process.cwd() })
+  if (devWatch.diagnostic) {
+    console.warn(`[guardian] ${devWatch.diagnostic}`)
+  }
+  const backendBaseEnv = { ...baseEnv, ...devWatch.backendEnv }
 
-  // ── UTA spec (re-used by Guardian for restart) ────────────
-  const utaSpec: SpawnSpec = {
-    name: 'uta',
-    command: 'tsx',
-    args: buildTsxWatchArgs('services/uta/src/main.ts', UTA_BACKEND_WATCH_INCLUDES, process.env),
-    env: { ...baseEnv, OPENALICE_UTA_PORT: String(ports.utaPort) },
-    prefixLogs: true,
-  }
-
-  const spawnUTAController = () => {
-    utaStatus = 'starting'
-    const utaInitial = spawnChild(utaSpec)
-    void waitForHttp(`${utaUrl}/__uta/health`, { timeoutMs: 15_000 })
-      .then((ready) => {
-        utaStatus = ready ? 'ready' : 'offline'
-        if (ready) console.log(`[guardian] UTA ready`)
-        else console.warn(`[guardian] UTA did not become ready within 15s — continuing with trading offline`)
-      })
-    return new OptionalServiceController(utaSpec, `${utaUrl}/__uta/health`, utaInitial)
-  }
-  if (!skipUta) {
-    uta = spawnUTAController()
-  }
+  // UTA now runs in-process inside Alice (broker drivers spawn on demand as stdio plugins).
+  utaStatus = skipUta ? 'disabled' : 'ready'
 
   const connectorSpec: SpawnSpec = {
     name: 'connector',
     command: 'tsx',
     args: buildTsxWatchArgs('services/connector/src/main.ts', CONNECTOR_BACKEND_WATCH_INCLUDES, process.env),
     env: {
-      ...baseEnv,
+      ...backendBaseEnv,
       OPENALICE_CONNECTOR_PORT: String(ports.connectorPort),
       OPENALICE_MCP_PORT: String(ports.mcpPort),
       OPENALICE_TOOL_SOCKET: '',
@@ -341,7 +325,7 @@ async function main(): Promise<void> {
     command: 'tsx',
     args: buildTsxWatchArgs('src/main.ts', ALICE_BACKEND_WATCH_INCLUDES, process.env),
     env: {
-      ...baseEnv,
+      ...backendBaseEnv,
       OPENALICE_WEB_PORT: String(ports.webPort),
       OPENALICE_MCP_PORT: String(ports.mcpPort),
       OPENALICE_TOOL_BASE_URL: `http://127.0.0.1:${ports.mcpPort}/cli`,
@@ -377,6 +361,7 @@ async function main(): Promise<void> {
     backendPort: ports.webPort,
     uiPort: ports.uiPort,
     vitePort,
+    explicitLocalTarget: explicitDataHome || Boolean(process.env['OPENALICE_PROJECT']),
   }) : null
 
   // ── Vite ──────────────────────────────────────────────────
@@ -386,6 +371,7 @@ async function main(): Promise<void> {
     args: ['--filter', 'open-alice-ui', 'dev'],
     env: {
       ...baseEnv,
+      ...devWatch.viteEnv,
       OPENALICE_BACKEND_PORT: String(ports.webPort),
       // Guardian is the port authority: Vite binds exactly this (strictPort).
       OPENALICE_UI_PORT: String(vitePort),
@@ -455,37 +441,6 @@ async function main(): Promise<void> {
     attachServiceCascade(connector)
     armConnectorRecovery(connector)
   }
-
-  // ── Flag watch ────────────────────────────────────────────
-  // Triggered by Alice after `accounts.json` mutations. Guardian restarts
-  // UTA — Alice and Vite untouched.
-  await startFlagWatcher({
-    flagPath,
-    onTrigger: () => {
-      void (async () => {
-        const mode = await resolveGuardianTradingMode(process.env, dataHome)
-        const product = await readAliceProjectProduct(dataHome)
-        if (product === 'nano' || mode.mode === 'lite') {
-          if (uta) {
-            console.log(`[guardian] ${product === 'nano' ? 'NanoAlice' : 'trading mode lite'} — stopping UTA`)
-            cascade.expectExit(uta.process)
-            try { uta.process.kill('SIGTERM') } catch { /* noop */ }
-            uta = null
-            utaStatus = 'disabled'
-          }
-          return
-        }
-        if (!uta) {
-          console.log(`[guardian] trading mode ${mode.mode} — starting UTA`)
-          uta = spawnUTAController()
-          cascade.trackChild(uta.process, { nonCritical: true })
-          attachServiceCascade(uta)
-          return
-        }
-        void uta.restart()
-      })()
-    },
-  })
 
   await startFlagWatcher({
     flagPath: connectorFlagPath,

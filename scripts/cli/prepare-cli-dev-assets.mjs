@@ -1,16 +1,13 @@
 #!/usr/bin/env node
 
 import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, parse, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { verifyCliReleaseArchive as validateCliReleaseArchive } from './verify-cli-release.mjs'
-import { CLI_RELEASE_TARGETS, cliExecutableName } from '../../packages/cli/src/release-targets.mjs'
-
-import { readDevBrokerCatalog } from './dev-broker-binding.mjs'
+import { CLI_RELEASE_TARGETS } from '../../packages/cli/src/release-targets.mjs'
 
 export { CLI_RELEASE_TARGETS }
 
@@ -60,18 +57,6 @@ export function prepareCliDevAssets({ inputDir, outputDir, commit, version, inst
       platform,
       arch,
     })
-
-    const catalog = readDevBrokerCatalog(inputRoot, { commit, version, platform, arch }, immutableRoot)
-    const bindingPath = `${archiveName.slice(0, -'.tar.gz'.length)}/share/openalice/broker-pack-source.json`
-    const bindingBytes = execFileSync('tar', ['-xOzf', archivePath, bindingPath])
-    const binding = JSON.parse(bindingBytes.toString('utf8'))
-    const bindingEntry = metadata.files.find(entry => entry.path === 'share/openalice/broker-pack-source.json')
-    if (bindingEntry?.sha256 !== createHash('sha256').update(bindingBytes).digest('hex') || bindingEntry?.bytes !== bindingBytes.length) {
-      throw new Error('CLI content identity does not cover its broker catalog')
-    }
-    if (binding.schemaVersion !== 1 || binding.commit !== commit || JSON.stringify(binding.catalog) !== JSON.stringify(catalog)) {
-      throw new Error('CLI broker binding differs from published catalog')
-    }
 
     copyFileSync(archivePath, join(immutableRoot, archiveName))
     copyFileSync(checksumPath, join(immutableRoot, `${archiveName}.sha256`))

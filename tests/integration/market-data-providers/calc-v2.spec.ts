@@ -4,26 +4,28 @@
  * data path compute correct values on live data, not just mocks.
  */
 import { describe, it, expect, beforeAll } from 'vitest'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { getTestContext, type TestContext } from '../../../src/domain/market-data/__tests__/bbProviders/setup.js'
-import { getSDKExecutor } from '@/domain/market-data/client/typebb/executor.js'
-import { buildRouteMap } from '@/domain/market-data/client/typebb/route-map.js'
-import { SDKEquityClient } from '@/domain/market-data/client/typebb/equity-client.js'
-import { SDKCryptoClient } from '@/domain/market-data/client/typebb/crypto-client.js'
-import { SDKCurrencyClient } from '@/domain/market-data/client/typebb/currency-client.js'
-import { SDKCommodityClient } from '@/domain/market-data/client/typebb/commodity-client.js'
+import { defaultPath } from '@/core/paths.js'
 import { createBarService, type BarService } from '@/domain/market-data/bars/index.js'
+import { createDatafeedRegistry, createScriptDatafeedManager } from '@/domain/market-data/datafeed/index.js'
 import { runScript } from '@/domain/analysis/calc-v2/index.js'
 
 function build(provider: string, creds: Record<string, string>): BarService {
-  const ex = getSDKExecutor(); const rm = buildRouteMap()
+  const vendorProviders = { equity: provider, crypto: provider, currency: provider, commodity: provider }
+  const registry = createDatafeedRegistry({ defaultSources: vendorProviders })
+  const mgr = createScriptDatafeedManager({
+    filePath: join(tmpdir(), `oa-int-calc-${provider}-datafeeds.json`),
+    builtinDir: defaultPath('datafeeds'),
+    datafeedRegistry: registry,
+    getFmpApiKey: () => creds.fmp_api_key ?? process.env.FMP_API_KEY,
+    resolveWorkspace: () => null,
+  })
+  mgr.syncRegistry()
   return createBarService({
-    marketSearch: { symbolIndex: {} as never, equityVendors: [], equityClient: {} as never, cryptoClient: new SDKCryptoClient(ex, 'crypto', provider, creds, rm), currencyClient: new SDKCurrencyClient(ex, 'currency', provider, creds, rm), commodityCatalog: {} as never },
-    equityClient: new SDKEquityClient(ex, 'equity', provider, creds, rm),
-    cryptoClient: new SDKCryptoClient(ex, 'crypto', provider, creds, rm),
-    currencyClient: new SDKCurrencyClient(ex, 'currency', provider, creds, rm),
-    commodityClient: new SDKCommodityClient(ex, 'commodity', provider, creds, rm),
-    utaManager: { has: async () => false, get: async () => undefined, searchContracts: async () => [] },
-    vendorProviders: { equity: provider, crypto: provider, currency: provider, commodity: provider },
+    datafeedRegistry: registry,
+    vendorProviders,
   })
 }
 

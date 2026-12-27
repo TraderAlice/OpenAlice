@@ -55,3 +55,66 @@ not silently switch feeds. There is no need to generate or attach a chart file.
 
 For broker quotes, contracts, positions or orders, use `alice-uta` instead.
 A market reference only displays data; it does not place a trade.
+
+## Custom K-line scrapers (`alice datafeed`)
+
+When an asset has no built-in bar source, needs fresher/alternative K-lines, or
+an existing custom scraper broke upstream, author or repair a Workspace-local
+TypeScript (`.ts`) or Python (`.py`) scraper and bind it to the asset. Read
+`references/custom-datafeed.md` for the exact Stdio JSON v1 protocol and
+minimal TS/Python templates.
+
+Standard 4-step workflow inside the owning Workspace:
+
+```bash
+# 1. Write or edit e.g. datafeeds/<name>.ts (or .py) in THIS Workspace
+# 2. Validate against the deterministic contract verifier
+alice datafeed verify --entry datafeeds/<name>.ts --symbol <nativeSymbol> --resolution 1D
+# 3. Explicitly register this Workspace's script into the Project DatafeedRegistry
+alice datafeed register --id <sourceId> --entry datafeeds/<name>.ts
+# 4. Bind the asset page so Market UI, search, and bar queries use it by default
+alice datafeed bind --asset-class equity --symbol <uiSymbol> --source <sourceId> --native-symbol <nativeSymbol> --display-name "<Human Name>"
+```
+
+All 4 official K-line vendors (`yfinance`, `eastmoney`, `twse`, `fmp`) run on the
+same Stdio JSON v1 script engine. When an official feed hits upstream rate limits
+or anti-scraping blocks, fork it straight into THIS Workspace to patch it in place:
+
+```bash
+alice datafeed fork --id eastmoney
+# Edit datafeeds/eastmoney.ts, verify with `alice datafeed verify`, and test immediately.
+# Revert to the shipped official script anytime:
+alice datafeed restore --id eastmoney
+```
+
+Inspect active custom sources and health diagnostics anytime with
+`alice datafeed list`. Edits to an already-registered script take effect
+immediately on the next fetch (no server restart needed); run
+`alice datafeed verify` after every repair to confirm bars pass all contract checks.
+
+## News archive & hot-scraper newsfeeds (`alice news` / `alice newsfeed`)
+
+Read and search the unified news archive (7×24 script scrapers + RSS feeds) or
+run live per-symbol/keyword news queries with `alice news`:
+
+```bash
+alice news glob --pattern "FOMC|rate" --lookback 1d
+alice news grep --pattern "回购|增持" --lookback 2d
+alice news window --from 2026-12-15 --to 2026-12-20 --pattern "NVDA|AI"
+alice news read --id 42
+alice news search --symbol AAPL --limit 10
+```
+
+Official newsfeeds (`cls`, `jin10`, `eastmoney`, `yfinance`, `fomc`, `gelonghui`,
+`fmp`) and custom Workspace news scrapers run on the hot-reloadable
+`ScriptNewsfeedManager`. Read `references/custom-newsfeed.md` for the Stdio JSON /
+NDJSON v1 protocol (`poll` self-paced mode and `stream` resident WebSocket/SSE mode):
+
+```bash
+alice newsfeed list
+alice newsfeed verify --entry newsfeeds/<name>.ts
+alice newsfeed register --id <sourceId> --entry newsfeeds/<name>.ts --display-name "<Name>"
+alice newsfeed pull --id <sourceId>
+alice newsfeed fork --id cls
+alice newsfeed restore --id cls
+```

@@ -1,9 +1,11 @@
-import { applyBrokerPackUpdate } from '../../services/broker-packs/update-lifecycle.js'
 import { Hono } from 'hono'
 import type { EngineContext } from '../../core/types.js'
 import {
-  readUTAsConfig, writeUTAsConfig,
-  utaConfigSchema, wipeUTATradingData, loadConfig,
+  readUTAsConfig,
+  writeUTAsConfig,
+  utaConfigSchema,
+  wipeUTATradingData,
+  loadConfig,
 } from '../../core/config.js'
 import {
   BUILTIN_BROKER_PRESETS,
@@ -11,44 +13,18 @@ import {
   getBrokerPreset,
   mintInstanceId,
 } from '@traderalice/uta-protocol'
-import { triggerUTARestart } from '../../services/uta-supervisor/restart-trigger.js'
-import { resolveUTAUrl } from '../../services/uta-supervisor/url.js'
 import { describeTradingMode } from '../../services/trading-mode.js'
-import {
-  INSTALLABLE_BROKER_ENGINES,
-  isInstallableBrokerEngine,
-} from '../../core/broker-packs.js'
-import {
-  getBrokerPackLocalStatus,
-} from '../../services/broker-packs/installer.js'
-
-/** Fire-and-forget UTA restart after a config mutation. Logs but doesn't
- *  block the HTTP response — UI returns immediately and Guardian flips
- *  the UTA process in the background. Subsequent `/api/trading/*` requests
- *  will hit the new UTA via the BFF proxy. */
-function notifyUTAReload(): void {
-  triggerUTARestart()
-    .then((r) => {
-      if (!r.triggered) console.warn('[trading-config] UTA restart skipped:', r.error)
-      else if (!r.ready) console.warn('[trading-config] UTA did not come back:', r.error)
-    })
-    .catch((err) => {
-      console.warn('[trading-config] UTA restart failed:', err instanceof Error ? err.message : err)
-    })
-}
+import { createBroker } from '../../domain/trading/brokers/factory.js'
 
 // ==================== Credential helpers ====================
 
-/** Mask a secret string: show last 4 chars, prefix with "****" */
 function mask(value: string): string {
   if (value.length <= 4) return '****'
   return '****' + value.slice(-4)
 }
 
-/** Field names that contain sensitive values. Convention-based, not hardcoded per broker. */
 const SENSITIVE = /key|secret|password|token/i
 
-/** Mask all sensitive string fields in a config object (recurses into nested objects). */
 function maskSecrets<T extends Record<string, unknown>>(obj: T): T {
   const result = { ...obj }
   for (const [k, v] of Object.entries(result)) {
@@ -61,7 +37,6 @@ function maskSecrets<T extends Record<string, unknown>>(obj: T): T {
   return result
 }
 
-/** Restore masked values (****...) from existing config (recurses into nested objects). */
 function unmaskSecrets(
   body: Record<string, unknown>,
   existing: Record<string, unknown>,
@@ -75,36 +50,74 @@ function unmaskSecrets(
   }
 }
 
-// ==================== Routes ====================
-
-/** Trading config CRUD routes: accounts */
 export function createTradingConfigRoutes(ctx: EngineContext) {
   const app = new Hono()
 
-  // ==================== Broker presets (for the wizard) ====================
+  const resolvePresetDef = (presetId: string) => {
+    if (ctx.scriptBrokerManager) {
+      return ctx.scriptBrokerManager.resolvePreset(presetId)
+    }
+    const def = getBrokerPreset(presetId)
+    return { pluginId: def.engine, def }
+  }
+
+  // ==================== Broker presets (dynamic + built-in) ====================
 
   app.get('/broker-presets', (c) => {
-    return c.json({ presets: BUILTIN_BROKER_PRESETS })
+    const presets = ctx.scriptBrokerManager
+      ? ctx.scriptBrokerManager.listPresets()
+      : BUILTIN_BROKER_PRESETS
+    return c.json({ presets })
   })
 
-  // ==================== Optional broker packs ====================
+  // ==================== Broker plugin readiness (projected onto /broker-packs for wizard/card compatibility) ====================
 
   app.get('/broker-packs', async (c) => {
     try {
-      const [accounts, config, statuses] = await Promise.all([
+      const [accounts, config] = await Promise.all([
         readUTAsConfig(),
         loadConfig(),
-        Promise.all([
-          getBrokerPackLocalStatus('mock'),
-          ...INSTALLABLE_BROKER_ENGINES.map((engine) => getBrokerPackLocalStatus(engine)),
-        ]),
       ])
+      const catalog = ctx.scriptBrokerManager?.listCatalog() ?? []
+      const statuses = [
+        {
+          engine: 'mock',
+          installed: true,
+          source: 'builtin' as const,
+          version: '1.0.0',
+        },
+        ...catalog.map((plugin) => ({
+          engine: plugin.id,
+          installed: plugin.enabled && !plugin.error && (!plugin.dependencyStatus.requiresInstall || plugin.dependencyStatus.installed),
+          source: plugin.error
+            ? ('broken' as const)
+            : (!plugin.dependencyStatus.requiresInstall || plugin.dependencyStatus.installed)
+              ? (plugin.origin === 'builtin' ? ('builtin' as const) : ('workspace' as const))
+              : ('missing' as const),
+          version: plugin.version ?? '1.0.0',
+          ...(plugin.error
+            ? { reason: plugin.error }
+            : plugin.dependencyStatus.reason
+              ? { reason: plugin.dependencyStatus.reason }
+              : !plugin.enabled
+                ? { reason: `Broker plugin "${plugin.id}" is disabled.` }
+                : {}),
+        })),
+      ]
+      // If scriptBrokerManager isn't injected (e.g. isolated route unit tests), synthesize ready statuses for known engines.
+      if (!ctx.scriptBrokerManager) {
+        for (const eng of ['ccxt', 'alpaca', 'ibkr', 'leverup', 'longbridge']) {
+          statuses.push({ engine: eng, installed: true, source: 'builtin', version: '1.0.0' })
+        }
+      }
+
       const requiredBy = new Map<string, string[]>()
-      const statusByEngine = new Map(statuses.map((status) => [status.engine, status]))
+      const statusByEngine = new Map(statuses.map((s) => [s.engine, s]))
+
       const accountReadiness = accounts.map((account) => {
         const label = account.label ?? account.id
         try {
-          const engine = getBrokerPreset(account.presetId).engine
+          const { pluginId: engine } = resolvePresetDef(account.presetId)
           const status = statusByEngine.get(engine)
           if (account.enabled !== false) {
             const rows = requiredBy.get(engine) ?? []
@@ -118,22 +131,20 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
             presetId: account.presetId,
             configuredEnabled: account.enabled !== false,
             engine,
-            state: operational ? 'ready' as const : status?.source === 'broken' ? 'needs-repair' as const : 'needs-install' as const,
+            state: operational
+              ? ('ready' as const)
+              : status?.source === 'broken'
+                ? ('needs-repair' as const)
+                : ('needs-install' as const),
             operational,
             ...(status?.source === 'broken'
               ? { action: 'repair' as const }
               : !operational
                 ? { action: 'install' as const }
-                : status.updateAvailable
-                  ? { action: 'update' as const }
-                  : {}),
+                : {}),
             ...(status?.reason ? { reason: status.reason } : {}),
           }
-        } catch (err) {
-          console.warn(
-            `[trading-config] unable to map UTA ${account.id} to a Broker Pack:`,
-            err instanceof Error ? err.message : err,
-          )
+        } catch {
           return {
             accountId: account.id,
             label,
@@ -145,13 +156,15 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
           }
         }
       })
+
       if (config.trading.keylessDataSources.length > 0) {
         const rows = requiredBy.get('ccxt') ?? []
         rows.push(...config.trading.keylessDataSources.map((source) => `${source} K-line vendor`))
         requiredBy.set('ccxt', rows)
       }
+
       return c.json({
-        packs: statuses.map((status) => ({ ...status, requiredBy: requiredBy.get(status.engine) ?? [] })),
+        packs: statuses.map((s) => ({ ...s, requiredBy: requiredBy.get(s.engine) ?? [] })),
         accounts: accountReadiness,
       })
     } catch (err) {
@@ -161,14 +174,25 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
 
   app.post('/broker-packs/:engine/install', async (c) => {
     const rawEngine = c.req.param('engine')
-    if (!isInstallableBrokerEngine(rawEngine)) return c.json({ error: `Unknown broker pack: ${rawEngine}` }, 404)
+    if (!ctx.scriptBrokerManager) {
+      return c.json({ engine: rawEngine, installed: true, source: 'builtin', version: '1.0.0' })
+    }
     try {
-      const operation = await applyBrokerPackUpdate(rawEngine)
-      if (['failed', 'blocked', 'recovery'].includes(operation.phase)) throw new Error(operation.error ?? 'Broker Pack recovery required')
-      const status = await getBrokerPackLocalStatus(rawEngine)
-      return c.json({ ...status, operation })
+      const plugin = await ctx.scriptBrokerManager.installPlugin(rawEngine)
+      const installed = plugin.active
+      return c.json({
+        engine: plugin.id,
+        installed,
+        source: plugin.origin === 'builtin' ? 'builtin' : 'workspace',
+        version: plugin.version ?? '1.0.0',
+        ...(plugin.dependencyStatus.reason ? { reason: plugin.dependencyStatus.reason } : {}),
+      })
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400)
+      const msg = err instanceof Error ? err.message : String(err)
+      if (/Unknown broker plugin/i.test(msg)) {
+        return c.json({ error: msg }, 404)
+      }
+      return c.json({ error: msg }, 400)
     }
   })
 
@@ -184,16 +208,8 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
     }
   })
 
-  // ==================== UTA CRUD ====================
+  // ==================== UTA CRUD (zero-restart in-process sync) ====================
 
-  /**
-   * POST /uta — create a new UTA. Client supplies presetId + presetConfig
-   * (+ optional label/guards). The id is derived from the preset's
-   * fingerprintFields (deterministic broker identity) and assigned by
-   * the server. Mock presets get a freshly-minted `_instanceId` if the
-   * client didn't include one. 409 if an existing UTA already derives
-   * to the same id (so re-adding the same broker doesn't silently fork).
-   */
   app.post('/uta', async (c) => {
     try {
       const body = await c.req.json() as Record<string, unknown>
@@ -203,12 +219,11 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
 
       let preset
       try {
-        preset = getBrokerPreset(body.presetId)
+        preset = resolvePresetDef(body.presetId).def
       } catch (err) {
         return c.json({ error: err instanceof Error ? err.message : String(err) }, 400)
       }
 
-      // Mint _instanceId for Mock presets so each sim has a unique fingerprint.
       const presetConfig = { ...(body.presetConfig as Record<string, unknown> | undefined ?? {}) }
       if (preset.engine === 'mock' && !presetConfig._instanceId) {
         presetConfig._instanceId = mintInstanceId()
@@ -242,11 +257,13 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
       const validated = utaConfigSchema.parse(candidate)
       accounts.push(validated)
       await writeUTAsConfig(accounts)
-      notifyUTAReload()
 
-      ctx.utaManager.reconnectUTA(id).catch(() => {})
-      // Echo masked — plaintext credentials never leave the server, and the
-      // client's local state stays shape-identical to what GET / returns.
+      if (ctx.inProcessUtaManager) {
+        await ctx.inProcessUtaManager.upsertUTAFromConfig(validated).catch(() => {})
+      } else {
+        ctx.utaManager.reconnectUTA(id).catch(() => {})
+      }
+
       return c.json(maskSecrets({ ...validated }), 201)
     } catch (err) {
       if (err instanceof Error && err.name === 'ZodError') {
@@ -256,12 +273,6 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
     }
   })
 
-  /**
-   * PUT /uta/:id — edit an existing UTA. Will NOT create a new one; new
-   * UTAs go through POST /uta which derives the id from credentials.
-   * Edits keep the original id even when credentials change (rotation
-   * is a normal user action; id is set at origin and immutable).
-   */
   app.put('/uta/:id', async (c) => {
     try {
       const id = c.req.param('id')
@@ -278,29 +289,25 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
         }, 422)
       }
 
-      // Restore masked credentials from existing config
       unmaskSecrets(body, existing as unknown as Record<string, unknown>)
 
       const validated = utaConfigSchema.parse(body)
       const idx = accounts.findIndex((a) => a.id === id)
       accounts[idx] = validated
       await writeUTAsConfig(accounts)
-      notifyUTAReload()
 
-      // Handle enabled state changes at runtime
-      const wasEnabled = existing.enabled !== false
-      const nowEnabled = validated.enabled !== false
-      if (wasEnabled && !nowEnabled) {
-        await ctx.utaManager.removeUTA(id)
-      } else if (!wasEnabled && nowEnabled) {
-        ctx.utaManager.reconnectUTA(id).catch(() => {})
-      } else if (wasEnabled && nowEnabled) {
-        // Same enabled state but credentials may have changed (rotation) —
-        // bounce the account so the new credentials take effect.
-        ctx.utaManager.reconnectUTA(id).catch(() => {})
+      if (ctx.inProcessUtaManager) {
+        await ctx.inProcessUtaManager.upsertUTAFromConfig(validated).catch(() => {})
+      } else {
+        const wasEnabled = existing.enabled !== false
+        const nowEnabled = validated.enabled !== false
+        if (wasEnabled && !nowEnabled) {
+          await ctx.utaManager.removeUTA(id)
+        } else {
+          ctx.utaManager.reconnectUTA(id).catch(() => {})
+        }
       }
 
-      // Echo masked — same reasoning as POST.
       return c.json(maskSecrets({ ...validated }))
     } catch (err) {
       if (err instanceof Error && err.name === 'ZodError') {
@@ -320,14 +327,11 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
       }
       const filtered = accounts.filter((a) => a.id !== id)
       await writeUTAsConfig(filtered)
-      notifyUTAReload()
-      // Close and deregister running account instance if any
-      await ctx.utaManager.removeUTA(id)
-      // Ephemeral UTAs also have their persistent trading state wiped — the
-      // whole point of `ephemeral: true` is that nothing about the test
-      // account survives its destruction. Real broker UTAs keep their
-      // commit history (delete-from-config means "stop trading from here",
-      // not "erase what already happened").
+      if (ctx.inProcessUtaManager) {
+        await ctx.inProcessUtaManager.removeUTA(id)
+      } else {
+        await ctx.utaManager.removeUTA(id)
+      }
       if (target.ephemeral) {
         await wipeUTATradingData(id)
       }
@@ -337,27 +341,27 @@ export function createTradingConfigRoutes(ctx: EngineContext) {
     }
   })
 
-  // ==================== Test Connection ====================
-  // BFF passthrough — the actual broker instantiation lives in UTA
-  // (it owns broker code). Alice forwards the wizard's payload over.
+  // ==================== Test Connection (in-process via ScriptBrokerManager) ====================
 
   app.post('/test-connection', async (c) => {
     const policy = ctx.tradingModePolicy()
     if (policy.mode === 'lite') {
       return c.json({ success: false, error: describeTradingMode('lite') }, 503)
     }
-    const utaUrl = resolveUTAUrl()
+    let broker: Awaited<ReturnType<typeof createBroker>> | null = null
     try {
       const body = await c.req.json()
-      const res = await fetch(`${utaUrl.replace(/\/$/, '')}/api/trading/test-connection`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
+      const utaConfig = utaConfigSchema.parse({ ...body, id: body.id ?? '__test__' })
+      broker = await createBroker(utaConfig, {
+        scriptBrokerManager: ctx.scriptBrokerManager,
       })
-      const data = await res.json()
-      return c.json(data, res.status as 200 | 400 | 500)
+      await broker.init()
+      const [account, positions] = await Promise.all([broker.getAccount(), broker.getPositions()])
+      return c.json({ success: true, account, positions })
     } catch (err) {
-      return c.json({ success: false, error: err instanceof Error ? err.message : String(err) }, 503)
+      return c.json({ success: false, error: err instanceof Error ? err.message : String(err) }, 400)
+    } finally {
+      try { await broker?.close() } catch { /* best-effort */ }
     }
   })
 

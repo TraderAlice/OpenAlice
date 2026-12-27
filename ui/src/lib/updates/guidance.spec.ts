@@ -31,3 +31,24 @@ it('separates manual blockers and failures from available updates', () => {
     { workspaceId: 'aq', phase: 'available', toVersion: '0.8.32' },
   ], { autoUpdateAutoQuant: false, autoUpdateAutoPrediction: true }).workspaceIds).toEqual(['aq'])
 })
+
+it('treats unified autoUpdateWorkspaces and transient deferrals quietly across all managed families', () => {
+  const workspaces = [
+    { id: 'chat', template: 'chat', upgradeAvailable: { to: '1.8.9' } },
+    { id: 'aq', template: 'auto-quant-v2', upgradeAvailable: { to: '0.8.32' } },
+  ]
+  expect(selectWorkspaceUpdateGuidance(workspaces, [
+    { workspaceId: 'chat', phase: 'blocked', toVersion: '1.8.9', reason: 'active_sessions, staged_changes' },
+    { workspaceId: 'aq', phase: 'available', toVersion: '0.8.32' },
+  ], { autoUpdateWorkspaces: true, autoUpdateAutoQuant: true, autoUpdateAutoPrediction: true })).toEqual({
+    workspaceIds: [],
+    needsAttentionWorkspaceIds: [],
+  })
+  expect(selectWorkspaceUpdateGuidance(workspaces, [
+    { workspaceId: 'chat', phase: 'available', toVersion: '1.8.9' },
+    { workspaceId: 'aq', phase: 'available', toVersion: '0.8.32' },
+  ], { autoUpdateWorkspaces: false, autoUpdateAutoQuant: false, autoUpdateAutoPrediction: false })).toEqual({
+    workspaceIds: ['chat', 'aq'],
+    needsAttentionWorkspaceIds: [],
+  })
+})

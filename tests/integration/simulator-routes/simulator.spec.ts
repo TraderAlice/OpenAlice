@@ -6,9 +6,9 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { createSimulatorRoutes } from '../../../services/uta/src/http/routes-simulator.js'
-import { MockBroker } from '../../../services/uta/src/domain/trading/brokers/mock/MockBroker.js'
-import type { UTAEngineContext } from '../../../services/uta/src/types.js'
+import { createSimulatorRoutes } from '../../../src/webui/routes/routes-simulator.js'
+import { MockBroker } from '../../../src/domain/trading/brokers/mock/MockBroker.js'
+import type { UTAEngineContext } from '../../../src/webui/routes/routes-trading.js'
 
 interface FakeUTA {
   id: string

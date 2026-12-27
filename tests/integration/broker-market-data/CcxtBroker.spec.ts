@@ -7,7 +7,7 @@
  *           tests/integration/broker-market-data/CcxtBroker.spec.ts
  */
 import { describe, it, expect } from 'vitest'
-import { CcxtBroker } from '../../../services/uta/src/domain/trading/brokers/ccxt/CcxtBroker.js'
+import { CcxtBroker } from '../../../default/brokers/ccxt/CcxtBroker.ts'
 import { Contract } from '@traderalice/ibkr'
 
 describe.skipIf(!process.env.CCXT_E2E)('CcxtBroker — keyless e2e (real exchange, no key)', () => {

@@ -8,13 +8,13 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
-import { getTestAccounts, filterByProvider } from '../../../services/uta/src/domain/trading/__test__/e2e/setup.js'
-import { UnifiedTradingAccount } from '../../../services/uta/src/domain/trading/UnifiedTradingAccount.js'
-import { UTAManager } from '../../../services/uta/src/domain/trading/uta-manager.js'
+import { getTestAccounts, filterByProvider } from '../../../src/domain/trading/__test__/e2e/setup.js'
+import { UnifiedTradingAccount } from '../../../src/domain/trading/UnifiedTradingAccount.js'
+import { UTAManager } from '../../../src/domain/trading/uta-manager.js'
 import { createTradingTools } from '@/tool/trading.js'
-import { createCcxtProviderTools } from '../../../services/uta/src/domain/trading/brokers/ccxt/ccxt-tools.js'
-import type { IBroker } from '../../../services/uta/src/domain/trading/brokers/types.js'
-import '../../../services/uta/src/domain/trading/contract-ext.js'
+import { createCcxtProviderTools } from '../../../src/domain/trading/brokers/ccxt/ccxt-tools.js'
+import type { IBroker } from '../../../src/domain/trading/brokers/types.js'
+import '../../../src/domain/trading/contract-ext.js'
 
 describe('UTA — Bybit lifecycle (ETH perp)', () => {
   let broker: IBroker | null = null

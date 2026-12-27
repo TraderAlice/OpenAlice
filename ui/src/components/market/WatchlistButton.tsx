@@ -5,7 +5,7 @@ import { Button } from '../ui/button'
 
 /** Asset-local action, shared by all chart detail surfaces. */
 export function WatchlistButton({ assetClass, symbol }: { assetClass: AssetClass; symbol: string }) {
-  const pinned = useWatchlist(s => s.entries.some(e => e.assetClass === assetClass && e.symbol === symbol))
+  const pinned = useWatchlist(s => s.entries.some(e => e.assetClass === assetClass && e.symbol.toLowerCase() === symbol.toLowerCase()))
   const add = useWatchlist(s => s.add)
   const remove = useWatchlist(s => s.remove)
   const label = pinned ? 'Remove from watchlist' : 'Add to watchlist'

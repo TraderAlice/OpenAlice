@@ -1,6 +1,23 @@
 import { Hono } from 'hono'
+import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import { readUpdatePreferences, saveUpdatePreferences } from '../../core/update-preferences.js'
+import {
+  experimentsPatchSchema,
+  readExperimentsPreferences,
+  saveExperimentsPreferencesPatch,
+  type ExperimentsPreferences,
+} from '../../core/experiments-preferences.js'
+import {
+  canvasWritePayloadSchema,
+  readCanvasPreferences,
+  subscribeCanvasUpdates,
+  writeCanvasPreferences,
+  type CanvasDocumentV2,
+  type CanvasPreferencesResult,
+  type CanvasUpdateEvent,
+  type CanvasWriteInput,
+} from '../../core/canvas-preferences.js'
 
 import {
   AGENT_RUNTIME_QUICK_ACCESS_LIMIT,
@@ -62,9 +79,14 @@ const harnessPreferenceUpdateSchema = z.object({
 })
 const updatePreferenceSchema = z.object({
   autoCheckApp: z.boolean(),
-  autoUpdateAutoQuant: z.boolean(),
-  autoUpdateAutoPrediction: z.boolean(),
-})
+  autoUpdateWorkspaces: z.boolean().optional(),
+  autoUpdateAutoQuant: z.boolean().optional(),
+  autoUpdateAutoPrediction: z.boolean().optional(),
+}).refine(
+  (value) => value.autoUpdateWorkspaces !== undefined
+    || (value.autoUpdateAutoQuant !== undefined && value.autoUpdateAutoPrediction !== undefined),
+  { message: 'autoUpdateWorkspaces (or legacy autoUpdateAutoQuant + autoUpdateAutoPrediction) is required' },
+)
 
 const agentRuntimesPreferenceUpdateSchema = z.object({
   quickAccessIds: z.array(z.string().trim().min(1).max(128)).max(AGENT_RUNTIME_QUICK_ACCESS_LIMIT),
@@ -90,6 +112,11 @@ interface PreferenceRouteDeps {
     mode: 'auto' | 'custom'
     customPath?: string | null
   }): Promise<WindowsWorkspaceShellStatus>
+  readExperimentsPreferences?(): Promise<ExperimentsPreferences>
+  saveExperimentsPreferencesPatch?(patch: z.infer<typeof experimentsPatchSchema>): Promise<ExperimentsPreferences>
+  readCanvasPreferences?(): Promise<CanvasPreferencesResult>
+  writeCanvasPreferences?(doc: CanvasWriteInput): Promise<{ exists: true; document: CanvasDocumentV2 }>
+  subscribeCanvasUpdates?(listener: (event: CanvasUpdateEvent) => void): () => void
 }
 
 const defaultDeps: PreferenceRouteDeps = {
@@ -105,6 +132,11 @@ const defaultDeps: PreferenceRouteDeps = {
   rememberAgentRuntimeUse: (agentId) => rememberAgentRuntimeUse(agentId),
   getWorkspaceShellStatus: () => getWindowsWorkspaceShellStatus(),
   saveWorkspaceShellPreference: (input) => saveWindowsWorkspaceShellPreference(input),
+  readExperimentsPreferences: () => readExperimentsPreferences(),
+  saveExperimentsPreferencesPatch: (patch) => saveExperimentsPreferencesPatch(patch),
+  readCanvasPreferences: () => readCanvasPreferences(),
+  writeCanvasPreferences: (doc) => writeCanvasPreferences(doc, undefined, { source: 'ui' }),
+  subscribeCanvasUpdates: (listener) => subscribeCanvasUpdates(listener),
 }
 
 export function createPreferencesRoutes(
@@ -263,6 +295,94 @@ export function createPreferencesRoutes(
       }
       return c.json({ error: 'workspace_shell_write_failed', message: String(error) }, 500)
     }
+  })
+
+  app.get('/experiments', async (c) => {
+    try {
+      return c.json(await (deps.readExperimentsPreferences ?? defaultDeps.readExperimentsPreferences!)())
+    } catch (error) {
+      return c.json({ error: 'experiments_read_failed', message: String(error) }, 500)
+    }
+  })
+
+  app.put('/experiments', async (c) => {
+    const parsed = experimentsPatchSchema.safeParse(await c.req.json().catch(() => null))
+    if (!parsed.success) {
+      return c.json({ error: 'invalid_experiments_preferences' }, 400)
+    }
+    try {
+      return c.json(await (deps.saveExperimentsPreferencesPatch ?? defaultDeps.saveExperimentsPreferencesPatch!)(parsed.data))
+    } catch (error) {
+      return c.json({ error: 'experiments_write_failed', message: String(error) }, 500)
+    }
+  })
+
+  app.get('/canvases', async (c) => {
+    try {
+      return c.json(await (deps.readCanvasPreferences ?? defaultDeps.readCanvasPreferences!)())
+    } catch (error) {
+      return c.json({ error: 'canvases_read_failed', message: String(error) }, 500)
+    }
+  })
+
+  app.put('/canvases', async (c) => {
+    const parsed = canvasWritePayloadSchema.safeParse(await c.req.json().catch(() => null))
+    if (!parsed.success) {
+      return c.json({ error: 'invalid_canvas_preferences' }, 400)
+    }
+    try {
+      return c.json(await (deps.writeCanvasPreferences ?? defaultDeps.writeCanvasPreferences!)(parsed.data))
+    } catch (error) {
+      return c.json({ error: 'canvases_write_failed', message: String(error) }, 500)
+    }
+  })
+
+  app.get('/canvases/stream', (c) => {
+    // Electron child IPC buffers whole responses via arrayBuffer(); avoid infinite streams on IPC transport.
+    if (process.env['OPENALICE_WEB_TRANSPORT'] === 'ipc') {
+      return c.body(null, 204)
+    }
+    const subscribe = deps.subscribeCanvasUpdates ?? defaultDeps.subscribeCanvasUpdates!
+    return streamSSE(c, async (stream) => {
+      let closed = false
+      const unsub = subscribe((event) => {
+        if (closed) return
+        void stream
+          .writeSSE({
+            event: 'canvas-update',
+            id: String(event.revision),
+            data: JSON.stringify({
+              revision: event.revision,
+              activePageId: event.activePageId,
+              updatedAt: event.updatedAt,
+              source: event.source,
+              viewportCommand: event.viewportCommand,
+            }),
+          })
+          .catch(() => {})
+      })
+
+      const keepAlive = setInterval(() => {
+        if (closed) return
+        void stream.writeSSE({ event: 'ping', data: '' }).catch(() => {})
+      }, 25_000)
+
+      await stream
+        .writeSSE({
+          event: 'canvas-ready',
+          data: JSON.stringify({ ok: true }),
+        })
+        .catch(() => {})
+
+      await new Promise<void>((resolveWait) => {
+        stream.onAbort(() => {
+          closed = true
+          clearInterval(keepAlive)
+          unsub()
+          resolveWait()
+        })
+      })
+    })
   })
 
   return app

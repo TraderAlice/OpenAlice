@@ -3,7 +3,6 @@ export const INTERNAL_ROLE_FLAG = '--internal-role'
 export const OPENALICE_INTERNAL_ROLES = [
   'guardian',
   'alice',
-  'uta',
   'connector',
 ] as const
 

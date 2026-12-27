@@ -8,23 +8,6 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-const brokerPackMocks = vi.hoisted(() => ({
-  getBrokerPackLocalStatus: vi.fn(),
-  applyBrokerPackUpdate: vi.fn(),
-  triggerUTARestart: vi.fn(),
-}))
-
-vi.mock('../../services/broker-packs/installer.js', () => ({
-  getBrokerPackLocalStatus: brokerPackMocks.getBrokerPackLocalStatus,
-
-}))
-
-vi.mock('../../services/broker-packs/update-lifecycle.js', () => ({ applyBrokerPackUpdate: brokerPackMocks.applyBrokerPackUpdate }))
-
-vi.mock('../../services/uta-supervisor/restart-trigger.js', () => ({
-  triggerUTARestart: brokerPackMocks.triggerUTARestart,
-}))
-
 // Mock readUTAsConfig / writeUTAsConfig with in-memory store BEFORE importing the route.
 let utaStore: unknown[] = []
 let keylessDataSources: string[] = []
@@ -40,9 +23,33 @@ vi.mock('../../core/config.js', async () => {
 
 import { createTradingConfigRoutes } from './trading-config.js'
 import type { EngineContext } from '../../core/types.js'
-import { deriveUtaId, OKX_PRESET, SIMULATOR_PRESET } from '@traderalice/uta-protocol'
+import { BUILTIN_BROKER_PRESETS, deriveUtaId, getBrokerPreset, OKX_PRESET, SIMULATOR_PRESET } from '@traderalice/uta-protocol'
+import type { BrokerPluginCatalogEntry } from '../../domain/trading/plugin/index.js'
 
 // ==================== Test fixtures ====================
+
+let pluginCatalog: BrokerPluginCatalogEntry[] = []
+const installPluginMock = vi.fn()
+
+function defaultCatalog(): BrokerPluginCatalogEntry[] {
+  return ['ccxt', 'alpaca', 'ibkr', 'leverup', 'longbridge'].map((id) => ({
+    id,
+    origin: 'builtin',
+    hasBuiltin: true,
+    displayName: id,
+    description: '',
+    version: '1.0.0',
+    pluginDir: `/default/brokers/${id}`,
+    entry: 'index.ts',
+    runtime: 'auto',
+    enabled: true,
+    active: false,
+    status: 'needs-install',
+    dependencyStatus: { requiresInstall: true, installed: false, missingPackages: [id] },
+    presets: BUILTIN_BROKER_PRESETS.filter((p) => p.engine === id),
+    capabilities: { supportedSecTypes: [], supportedOrderTypes: [] },
+  }))
+}
 
 function makeRoutes() {
   const ctx = {
@@ -52,6 +59,16 @@ function makeRoutes() {
       listUTAs: () => [],
       reconnectUTA: vi.fn(async () => ({ success: true })),
       removeUTA: vi.fn(async () => {}),
+    },
+    scriptBrokerManager: {
+      listPresets: () => BUILTIN_BROKER_PRESETS,
+      resolvePreset: (presetId: string) => {
+        const def = getBrokerPreset(presetId)
+        const wire = BUILTIN_BROKER_PRESETS.find((p) => p.id === presetId)!
+        return { pluginId: def.engine, def, wire }
+      },
+      listCatalog: () => pluginCatalog,
+      installPlugin: installPluginMock,
     },
   } as unknown as EngineContext
   return createTradingConfigRoutes(ctx)
@@ -71,20 +88,23 @@ async function req(routes: ReturnType<typeof createTradingConfigRoutes>, method:
 beforeEach(() => {
   utaStore = []
   keylessDataSources = []
-  brokerPackMocks.getBrokerPackLocalStatus.mockImplementation(async (engine: string) => ({
-    engine,
-    installed: engine === 'mock',
-    source: engine === 'mock' ? 'builtin' : 'missing',
-  }))
-  brokerPackMocks.applyBrokerPackUpdate.mockResolvedValue({ phase: 'succeeded',
-    engine: 'ccxt', installed: true, source: 'downloaded', version: '0.80.0-beta',
+  pluginCatalog = defaultCatalog()
+  installPluginMock.mockReset()
+  installPluginMock.mockImplementation(async (pluginId: string) => {
+    const hit = pluginCatalog.find((p) => p.id === pluginId)
+    if (!hit) throw new Error(`Unknown broker plugin "${pluginId}"`)
+    return {
+      ...hit,
+      active: true,
+      status: 'active',
+      dependencyStatus: { requiresInstall: true, installed: true, missingPackages: [] },
+    }
   })
-  brokerPackMocks.triggerUTARestart.mockResolvedValue({ triggered: true, ready: true })
   vi.clearAllMocks()
 })
 
-describe('GET /broker-packs — optional engine requirements', () => {
-  it('keeps account and keyless K-line vendor requirements on the CCXT pack', async () => {
+describe('GET /broker-packs — broker plugin readiness projection', () => {
+  it('keeps account and keyless K-line vendor requirements on the CCXT plugin', async () => {
     utaStore = [
       {
         id: 'okx-main', label: 'Main OKX', presetId: 'okx', enabled: true,
@@ -113,14 +133,14 @@ describe('GET /broker-packs — optional engine requirements', () => {
     ])
   })
 
-  it('surfaces broken local status without dropping the accounts that require it', async () => {
+  it('surfaces broken plugin status without dropping the accounts that require it', async () => {
     utaStore = [{
       id: 'okx-main', label: 'Main OKX', presetId: 'okx', enabled: true,
       presetConfig: {}, guards: [], asVendor: true,
     }]
-    brokerPackMocks.getBrokerPackLocalStatus.mockImplementation(async (engine: string) => engine === 'ccxt'
-      ? { engine, installed: false, source: 'broken', reason: 'API version mismatch' }
-      : { engine, installed: engine === 'mock', source: engine === 'mock' ? 'builtin' : 'missing' })
+    pluginCatalog = pluginCatalog.map((p) =>
+      p.id === 'ccxt' ? { ...p, error: 'Syntax error in plugin', status: 'broken' } : p,
+    )
 
     const { status, body } = await req(makeRoutes(), 'GET', '/broker-packs')
 
@@ -129,20 +149,19 @@ describe('GET /broker-packs — optional engine requirements', () => {
       engine: 'ccxt',
       installed: false,
       source: 'broken',
-      reason: 'API version mismatch',
+      reason: 'Syntax error in plugin',
       requiredBy: ['Main OKX'],
     }))
     expect((body as { accounts: unknown[] }).accounts).toContainEqual(expect.objectContaining({
-      accountId: 'okx-main', state: 'needs-repair', operational: false, action: 'repair', reason: 'API version mismatch',
+      accountId: 'okx-main', state: 'needs-repair', operational: false, action: 'repair', reason: 'Syntax error in plugin',
     }))
   })
 
-  it('keeps pack recovery UI available when a legacy account references a removed preset', async () => {
+  it('keeps readiness UI available when a legacy account references a removed preset', async () => {
     utaStore = [{
       id: 'legacy-account', label: 'Legacy account', presetId: 'removed-preset', enabled: true,
       presetConfig: {}, guards: [], asVendor: true,
     }]
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     const { status, body } = await req(makeRoutes(), 'GET', '/broker-packs')
 
@@ -153,57 +172,32 @@ describe('GET /broker-packs — optional engine requirements', () => {
         accountId: 'legacy-account', state: 'unsupported-preset', operational: false,
       }),
     ])
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('legacy-account'),
-      expect.stringMatching(/unknown broker preset/i),
-    )
-    warn.mockRestore()
-  })
-
-  it('keeps an installed Pack operational while advertising an update', async () => {
-    utaStore = [{
-      id: 'okx-main', label: 'Main OKX', presetId: 'okx', enabled: true,
-      presetConfig: {}, guards: [], asVendor: true,
-    }]
-    brokerPackMocks.getBrokerPackLocalStatus.mockImplementation(async (engine: string) => engine === 'ccxt'
-      ? { engine, installed: true, source: 'downloaded', version: '0.90.2', updateAvailable: true }
-      : { engine, installed: engine === 'mock', source: engine === 'mock' ? 'builtin' : 'missing' })
-
-    const { body } = await req(makeRoutes(), 'GET', '/broker-packs')
-
-    expect((body as { accounts: unknown[] }).accounts).toContainEqual(expect.objectContaining({
-      accountId: 'okx-main', state: 'ready', operational: true, action: 'update',
-    }))
   })
 })
 
 describe('POST /broker-packs/:engine/install', () => {
-  it('rejects unknown engines before invoking the installer', async () => {
+  it('rejects unknown plugins with 404', async () => {
     const { status, body } = await req(makeRoutes(), 'POST', '/broker-packs/not-real/install')
 
     expect(status).toBe(404)
-    expect(body).toEqual({ error: 'Unknown broker pack: not-real' })
-    expect(brokerPackMocks.applyBrokerPackUpdate).not.toHaveBeenCalled()
+    expect(body).toEqual({ error: 'Unknown broker plugin "not-real"' })
   })
 
-  it('delegates installation and verified UTA activation to the Pack owner', async () => {
+  it('delegates dependency installation to ScriptBrokerManager', async () => {
     const { status, body } = await req(makeRoutes(), 'POST', '/broker-packs/ccxt/install')
 
     expect(status).toBe(200)
-    expect(body).toMatchObject({ engine: 'ccxt' })
-    expect(brokerPackMocks.applyBrokerPackUpdate).toHaveBeenCalledWith('ccxt')
-    expect(body.operation).toMatchObject({ phase: 'succeeded' })
-    expect(brokerPackMocks.triggerUTARestart).not.toHaveBeenCalled()
+    expect(body).toMatchObject({ engine: 'ccxt', installed: true })
+    expect(installPluginMock).toHaveBeenCalledWith('ccxt')
   })
 
-  it('returns an actionable install error without restarting UTA', async () => {
-    brokerPackMocks.applyBrokerPackUpdate.mockRejectedValueOnce(new Error('checksum mismatch'))
+  it('returns an actionable install error on failure', async () => {
+    installPluginMock.mockRejectedValueOnce(new Error('npm install failed'))
 
     const { status, body } = await req(makeRoutes(), 'POST', '/broker-packs/ccxt/install')
 
     expect(status).toBe(400)
-    expect(body).toEqual({ error: 'checksum mismatch' })
-    expect(brokerPackMocks.triggerUTARestart).not.toHaveBeenCalled()
+    expect(body).toEqual({ error: 'npm install failed' })
   })
 })
 

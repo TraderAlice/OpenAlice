@@ -1047,13 +1047,7 @@ app.whenReady().then(async () => {
       return new Response(err instanceof Error ? err.message : String(err), { status: 503 })
     }
   })
-  if (tradingMode.mode !== 'lite') {
-    uta = spawnUTA()
-    void waitForUTA(utaUrl).then((ready) => {
-      if (ready) console.log(`[guardian] UTA ready pid=${uta?.pid ?? ''}`)
-      else console.warn(`[guardian] UTA did not become ready within ${UTA_READY_TIMEOUT_MS / 1000}s — continuing with trading offline`)
-    })
-  }
+  // UTA now runs in-process inside Alice (broker drivers spawn on demand as stdio plugins).
   if (await readConnectorServiceEnabled(homeEnv.OPENALICE_HOME)) {
     connector = spawnConnector()
     void waitForConnector(connectorUrl).then((ready) => {
@@ -1074,14 +1068,9 @@ app.whenReady().then(async () => {
     await reconcileConnector(true, connectorUrl, spawnConnector)
   }
 
-  // ── Restart-flag watcher: broker config changes touch the flag; SIGTERM
-  // + respawn UTA without restarting Alice (mirrors prod.mjs). ────────────
   let flagWatchAbort = new AbortController()
   const watchLocalFlags = (): void => { void startFlagWatcher(homeEnv.OPENALICE_HOME, {
-    uta: () => { void (async () => {
-      tradingMode = await resolveGuardianTradingMode(process.env, homeEnv.OPENALICE_HOME)
-      await reconcileUTA(tradingMode, utaUrl, spawnUTA)
-    })().catch((err) => console.error('[guardian] UTA mode reconcile failed:', err)) },
+    uta: () => { /* in-process UTA reloads without Guardian restart */ },
     connector: () => { void (async () => {
       await reconcileConnector(
         await readConnectorServiceEnabled(homeEnv.OPENALICE_HOME),
@@ -1334,7 +1323,6 @@ app.whenReady().then(async () => {
         },
       })
       tradingMode = await resolveGuardianTradingMode(process.env, homeEnv.OPENALICE_HOME)
-      if (tradingMode.mode !== 'lite') uta = spawnUTA()
       if (await readConnectorServiceEnabled(homeEnv.OPENALICE_HOME)) connector = spawnConnector()
       alice = spawnAlice()
       await waitForAliceReady()

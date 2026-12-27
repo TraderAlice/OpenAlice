@@ -40,7 +40,10 @@ export type ViewSpec =
   | { kind: 'automation';     params: { section: 'runs' | 'api' } }
   | { kind: 'office';         params: Record<string, never> }
   | { kind: 'news';           params: { category?: string; view?: string } }
+  | { kind: 'canvas';         params: Record<string, never> }
   | { kind: 'market-list';    params: Record<string, never> }
+  | { kind: 'market-datafeeds'; params: Record<string, never> }
+  | { kind: 'market-newsfeeds'; params: Record<string, never> }
   | { kind: 'market-rotation'; params: Record<string, never> }
   | { kind: 'market-board';   params: { board: 'movers' | 'calendar' | 'macro' | 'term-structure' | 'global-macro' | 'shipping' | 'fed' } }
   | { kind: 'market-detail';  params: { assetClass: 'equity' | 'crypto' | 'currency' | 'commodity'; symbol: string; source?: string } }
@@ -63,7 +66,7 @@ export type ViewSpec =
   | { kind: 'auto-quant-landing';  params: { targetWsId?: string; initialPrompt?: string } }
   | { kind: 'auto-prediction-landing'; params: { targetWsId?: string; initialPrompt?: string } }
   | { kind: 'harness-surface'; params: { wsId: string; capability: 'studio'; source: 'auto-quant' | 'prediction' } }
-  | { kind: 'workspace-manager';   params: { sessionId?: string } }
+  | { kind: 'commander';           params: Record<string, never> }
   | {
       kind: 'file-viewer'
       params: {
@@ -87,6 +90,7 @@ export type ViewKind = ViewSpec['kind']
  */
 export type ActivitySection =
   | 'quick-start'
+  | 'commander'
   | 'chat'
   | 'auto-quant'
   | 'prediction'
@@ -96,6 +100,7 @@ export type ActivitySection =
   | 'connectors'
   | 'settings'
   | 'market'
+  | 'canvas'
   | 'portfolio'
   | 'issue'
   | 'automation'

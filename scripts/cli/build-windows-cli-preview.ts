@@ -1,8 +1,8 @@
 import { isVersion } from '../../packages/update-lifecycle/src/release-policy.js'
 import { verifyCliReleaseArchive } from './verify-cli-release.mjs'
 import { requireBunVersion } from './bun-toolchain.mjs'
-import { writeDevBrokerBinding } from './dev-broker-binding.mjs'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,7 +30,16 @@ const resources = join(release, 'share/openalice')
 const executable = join(release, 'bin/openalice.exe')
 await mkdir(dirname(executable), { recursive: true })
 await mkdir(resources, { recursive: true })
-await stat(join(root, 'ui/dist/index.html'))
+for (const required of [
+  'ui/dist/index.html',
+  'default/datafeeds/yfinance.ts',
+  'default/newsfeeds/yfinance.ts',
+  'default/brokers/ibkr/index.ts',
+]) {
+  await stat(join(root, required)).catch(() => {
+    throw new Error(`required Windows CLI release input is missing: ${required}`)
+  })
+}
 const built = await Bun.build({
   entrypoints: [join(root, 'packages/cli/bin/openalice-bun.ts')],
   compile: {
@@ -46,6 +55,7 @@ const built = await Bun.build({
   minify: true,
 })
 if (!built.success) throw new Error(built.logs.map(String).join('\n'))
+await import('../build-ibkr-plugin-wire.ts')
 for (const path of ['ui/dist', 'default', 'templates']) {
   await cp(join(root, path), join(resources, path), { recursive: true, dereference: true })
 }
@@ -67,8 +77,6 @@ export MSYS2_ENV_CONV_EXCL='OPENALICE_TOOL_URL;OPENALICE_TOOL_SOCKET'
 exec "$(cygpath -u "$OPENALICE_RUNTIME_EXECUTABLE")" --workspace-cli ${helper} "$@"
 `, { mode: 0o755 })
 }
-
-await writeDevBrokerBinding(resources, { commit: process.env.OPENALICE_DEV_COMMIT, inputDir: join(root, 'dist/dev-broker-packs'), version, platform: 'win32', arch })
 
 if (channelBuild) await cp(join(root, 'install.ps1'), join(resources, 'install.ps1'))
 if (!channelBuild) {
@@ -95,8 +103,11 @@ const archive = join(output, `${name}.${channelBuild ? 'tar.gz' : 'zip'}`)
 // Do not overwrite an older candidate or update an existing ZIP in place.
 try { await stat(archive); throw new Error(`Candidate already exists: ${archive}`) }
 catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-if (channelBuild) run([process.platform === 'win32' ? 'tar.exe' : 'tar', '-czf', archive, '-C', staging, name])
-else if (process.platform === 'win32') run(['tar.exe', '-a', '-cf', archive, '-C', staging, name])
+const winSystemRoot = process.env.SystemRoot ?? process.env.WINDIR
+const winSystemTar = winSystemRoot ? resolve(winSystemRoot, 'System32', 'tar.exe') : null
+const tarBin = process.platform === 'win32' ? (winSystemTar && existsSync(winSystemTar) ? winSystemTar : 'tar.exe') : 'tar'
+if (channelBuild) run([tarBin, '-czf', archive, '-C', staging, name])
+else if (process.platform === 'win32') run([tarBin, '-a', '-cf', archive, '-C', staging, name])
 else run(['zip', '-qr', archive, name], staging)
 const digest = sha256(await readFile(archive))
 await writeFile(`${archive}.sha256`, `${digest}  ${basename(archive)}\n`)

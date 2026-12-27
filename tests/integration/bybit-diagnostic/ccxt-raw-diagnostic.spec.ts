@@ -7,9 +7,9 @@
  */
 
 import { describe, it, beforeAll, beforeEach } from 'vitest'
-import type { CcxtBroker } from '../../../services/uta/src/domain/trading/brokers/ccxt/CcxtBroker.js'
+import type { CcxtBroker } from '../../../default/brokers/ccxt/CcxtBroker.ts'
 type Exchange = CcxtBroker['exchange']
-import { getTestAccounts, filterByProvider } from '../../../services/uta/src/domain/trading/__test__/e2e/setup.js'
+import { getTestAccounts, filterByProvider } from '../../../src/domain/trading/__test__/e2e/setup.js'
 
 let exchange: Exchange | null = null
 

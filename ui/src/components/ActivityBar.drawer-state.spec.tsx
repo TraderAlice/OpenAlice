@@ -50,6 +50,8 @@ vi.mock('../live/activity-bar-collapse', () => ({
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => ({
+      'nav.item.canvas': 'Canvas',
+      'nav.item.market': 'Market',
       'nav.quickStart': 'Quick Start',
       'nav.item.issue': 'Issues',
       'nav.item.automation': 'Automation',
@@ -110,12 +112,13 @@ describe('ActivityBar mobile drawer state', () => {
     render(<ActivityBar open onClose={vi.fn()} desktopStatic={false} />)
 
     const primaryAction = screen.getByRole('button', { name: 'Quick Start' })
-    const predictionAction = screen.getByRole('button', { name: 'prediction Harness' })
+    const autoQuantAction = screen.getByRole('button', { name: 'auto-quant Harness' })
 
     expect(primaryAction.className).toContain('min-h-10')
     expect(primaryAction.className).toContain('md:min-h-8')
-    expect(predictionAction.className).toContain('min-h-10')
-    expect(predictionAction.className).toContain('md:min-h-8')
+    expect(autoQuantAction.className).toContain('min-h-10')
+    expect(autoQuantAction.className).toContain('md:min-h-8')
+    expect(screen.queryByRole('button', { name: 'prediction Harness' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Beta' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'nav.about' })).toBeNull()
   })
@@ -159,7 +162,7 @@ describe('ActivityBar mobile drawer state', () => {
 
     expect(drawer.getAttribute('aria-modal')).toBe('true')
     expect(firstAction.getAttribute('aria-label')).toBe('common.closePanel')
-    expect(firstDestination.textContent).toContain('Quick Start')
+    expect(firstDestination.textContent).toContain('Canvas')
     expect(lastAction.textContent).toContain('Project menu')
     await waitFor(() => expect(document.activeElement).toBe(currentDestination))
     expect(drawer.className).toContain('motion-reduce:transition-none')

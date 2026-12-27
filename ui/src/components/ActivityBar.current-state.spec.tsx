@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { DEFAULT_BETA_FEATURES, useBetaFeatures } from '../live/beta-features'
 import { ActivityBar } from './ActivityBar'
 
 const mocks = vi.hoisted(() => ({
@@ -52,10 +53,12 @@ vi.mock('../live/activity-bar-collapse', () => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => ({
+    t: (key: string, params?: { count?: number }) => ({
       'nav.quickStart': 'Quick Start',
+      'nav.item.commander': 'Commander',
       'nav.item.issue': 'Issues',
       'nav.item.connectors': 'Connectors',
+      'commander.pendingReports': `${params?.count ?? 0} pending reports`,
       'nav.connectorNeedsAttention': '1 connector needs attention',
       'nav.collapseRail': 'Collapse activity bar',
       'nav.expandRail': 'Expand activity bar',
@@ -142,7 +145,7 @@ describe('ActivityBar current destination', () => {
     mocks.focusedKind = focusedKind
     render(<ActivityBar open onClose={vi.fn()} />)
     expect(screen.getByRole('button', { name: 'Quick Start' }).hasAttribute('aria-current')).toBe(false)
-    expect(screen.getAllByTestId(/^harness-/).map(node => node.dataset.testid)).toEqual(['harness-chat', 'harness-auto-quant', 'harness-prediction'])
+    expect(screen.getAllByTestId(/^harness-/).map(node => node.dataset.testid)).toEqual(['harness-chat', 'harness-auto-quant'])
     const tools = document.getElementById('activity-section-primary')!
     expect(tools.contains(screen.getByTestId('harness-auto-quant'))).toBe(false)
   })
@@ -178,5 +181,85 @@ describe('ActivityBar current destination', () => {
     mocks.railCollapsed = true
     view.rerender(<ActivityBar open onClose={vi.fn()} railMode="full" />)
     expect(screen.getByTestId('activity-bar').getAttribute('data-rail-layout')).toBe('compact')
+  })
+
+  it('hides Commander by default and marks it active when its Beta switch is enabled', () => {
+    useBetaFeatures.setState(DEFAULT_BETA_FEATURES)
+    const { rerender } = render(<ActivityBar open onClose={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'Commander' })).toBeNull()
+
+    useBetaFeatures.setState({ ...DEFAULT_BETA_FEATURES, commander: true })
+    mocks.selectedSidebar = 'commander'
+    mocks.focusedKind = 'commander'
+    rerender(<ActivityBar open onClose={vi.fn()} />)
+    const button = screen.getByRole('button', { name: 'Commander' })
+    expect(button.getAttribute('aria-current')).toBe('page')
+    button.click()
+    expect(mocks.setSidebar).toHaveBeenCalledWith('commander')
+    expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'commander', params: {} })
+    useBetaFeatures.setState(DEFAULT_BETA_FEATURES)
+  })
+
+  it('expands compact rail as a floating Chrome-style hover-peek overlay after 150ms, locks open while a popup trigger is open, and retracts immediately on destination click', () => {
+    vi.useFakeTimers()
+    try {
+      mocks.railCollapsed = true
+      render(<ActivityBar open onClose={vi.fn()} headerAction={<button>Pin sidebar</button>} />)
+      const activityBar = screen.getByTestId('activity-bar')
+      expect(activityBar.getAttribute('data-rail-layout')).toBe('compact')
+      expect(activityBar.getAttribute('data-rail-peek')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Pin sidebar' })).toBeNull()
+
+      // Quick brush (< 150ms) does not flicker the overlay open
+      fireEvent.pointerEnter(activityBar, { pointerType: 'mouse' })
+      act(() => {
+        vi.advanceTimersByTime(90)
+      })
+      expect(activityBar.getAttribute('data-rail-peek')).toBeNull()
+      fireEvent.pointerLeave(activityBar, { pointerType: 'mouse' })
+      act(() => {
+        vi.advanceTimersByTime(100)
+      })
+      expect(activityBar.getAttribute('data-rail-peek')).toBeNull()
+
+      // Hover dwell >= 150ms glides open the floating overlay while keeping layout slot compact
+      fireEvent.pointerEnter(activityBar, { pointerType: 'mouse' })
+      act(() => {
+        vi.advanceTimersByTime(160)
+      })
+      expect(activityBar.getAttribute('data-rail-layout')).toBe('compact')
+      expect(activityBar.getAttribute('data-rail-peek')).toBe('true')
+      expect(screen.getByRole('button', { name: 'Pin sidebar' })).toBeTruthy()
+
+      // Leaving while an internal dropdown trigger is marked open keeps the overlay locked open
+      const utilityBtn = screen.getByTestId('activity-bar-utility')
+      utilityBtn.setAttribute('data-popup-open', '')
+      fireEvent.pointerLeave(activityBar, { pointerType: 'mouse' })
+      act(() => {
+        vi.advanceTimersByTime(200)
+      })
+      expect(activityBar.getAttribute('data-rail-peek')).toBe('true')
+
+      // Once the dropdown closes outside the rail, the watcher retracts the overlay
+      utilityBtn.removeAttribute('data-popup-open')
+      act(() => {
+        vi.advanceTimersByTime(150)
+      })
+      expect(activityBar.getAttribute('data-rail-peek')).toBeNull()
+
+      // Re-open via hover and verify clicking a destination retracts immediately
+      act(() => {
+        vi.advanceTimersByTime(350)
+      })
+      fireEvent.pointerEnter(activityBar, { pointerType: 'mouse' })
+      act(() => {
+        vi.advanceTimersByTime(160)
+      })
+      expect(activityBar.getAttribute('data-rail-peek')).toBe('true')
+      fireEvent.click(screen.getByRole('button', { name: 'Issues' }))
+      expect(activityBar.getAttribute('data-rail-peek')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

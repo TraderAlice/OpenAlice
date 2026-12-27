@@ -1,10 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import { ContractDescription } from '@traderalice/ibkr'
-import { searchTradeableContracts } from '../../../services/uta/src/domain/trading/contract-search.js'
-import { UTAManager } from '../../../services/uta/src/domain/trading/uta-manager.js'
-import { UnifiedTradingAccount } from '../../../services/uta/src/domain/trading/UnifiedTradingAccount.js'
-import { MockBroker, makeContract } from '../../../services/uta/src/domain/trading/brokers/mock/index.js'
-import '../../../services/uta/src/domain/trading/contract-ext.js'
+import { searchTradeableContracts } from '../../../src/domain/trading/contract-search.js'
+import { UTAManager } from '../../../src/domain/trading/uta-manager.js'
+import { UnifiedTradingAccount } from '../../../src/domain/trading/UnifiedTradingAccount.js'
+import { MockBroker, makeContract } from '../../../src/domain/trading/brokers/mock/index.js'
+import '../../../src/domain/trading/contract-ext.js'
 
 function makeDesc(aliceId: string): ContractDescription {
   const desc = new ContractDescription()

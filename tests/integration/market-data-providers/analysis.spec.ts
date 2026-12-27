@@ -6,30 +6,28 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { getTestContext, hasCredential, type TestContext } from '../../../src/domain/market-data/__tests__/bbProviders/setup.js'
-import { getSDKExecutor } from '@/domain/market-data/client/typebb/executor.js'
-import { buildRouteMap } from '@/domain/market-data/client/typebb/route-map.js'
-import { SDKEquityClient } from '@/domain/market-data/client/typebb/equity-client.js'
-import { SDKCryptoClient } from '@/domain/market-data/client/typebb/crypto-client.js'
-import { SDKCurrencyClient } from '@/domain/market-data/client/typebb/currency-client.js'
-import { SDKCommodityClient } from '@/domain/market-data/client/typebb/commodity-client.js'
+import { defaultPath } from '@/core/paths.js'
 import { createAnalysisTools } from '@/tool/analysis.js'
 import { createBarService } from '@/domain/market-data/bars/index.js'
-import type { EquityClientLike, CryptoClientLike, CurrencyClientLike, CommodityClientLike } from '@/domain/market-data/client/types.js'
+import { createDatafeedRegistry, createScriptDatafeedManager } from '@/domain/market-data/datafeed/index.js'
 
-/** Wrap the vendor clients in a bar service (analysis only uses the vendor
- *  getBars path — marketSearch / utaManager are stubbed). */
-function makeBarService(
-  equityClient: EquityClientLike,
-  cryptoClient: CryptoClientLike,
-  currencyClient: CurrencyClientLike,
-  commodityClient: CommodityClientLike,
-  commodity = 'yfinance',
-) {
+function makeBarService(fmpKey?: string, commodity = 'yfinance') {
+  const registry = createDatafeedRegistry({
+    defaultSources: { equity: 'yfinance', crypto: 'yfinance', currency: 'yfinance', commodity },
+  })
+  const mgr = createScriptDatafeedManager({
+    filePath: join(tmpdir(), 'oa-int-analysis-datafeeds.json'),
+    builtinDir: defaultPath('datafeeds'),
+    datafeedRegistry: registry,
+    getFmpApiKey: () => fmpKey,
+    resolveWorkspace: () => null,
+  })
+  mgr.syncRegistry()
   return createBarService({
-    marketSearch: { symbolIndex: {} as never, equityVendors: [], equityClient: {} as never, cryptoClient, currencyClient, commodityCatalog: {} as never },
-    equityClient, cryptoClient, currencyClient, commodityClient,
-    utaManager: { has: async () => false, get: async () => undefined, searchContracts: async () => [] },
+    datafeedRegistry: registry,
     vendorProviders: { equity: 'yfinance', crypto: 'yfinance', currency: 'yfinance', commodity },
   })
 }
@@ -39,16 +37,7 @@ let calculateIndicator: ReturnType<typeof createAnalysisTools>['calculateIndicat
 
 beforeAll(async () => {
   ctx = await getTestContext()
-  const executor = getSDKExecutor()
-  const routeMap = buildRouteMap()
-  const creds = ctx.credentials
-
-  const equityClient = new SDKEquityClient(executor, 'equity', 'yfinance', creds, routeMap)
-  const cryptoClient = new SDKCryptoClient(executor, 'crypto', 'yfinance', creds, routeMap)
-  const currencyClient = new SDKCurrencyClient(executor, 'currency', 'yfinance', creds, routeMap)
-  const commodityClient = new SDKCommodityClient(executor, 'commodity', 'yfinance', creds, routeMap)
-
-  const tools = createAnalysisTools(makeBarService(equityClient, cryptoClient, currencyClient, commodityClient))
+  const tools = createAnalysisTools(makeBarService(ctx.credentials.fmp_api_key))
   calculateIndicator = tools.calculateIndicator
 })
 
@@ -153,15 +142,7 @@ describe('analysis e2e — commodity with FMP', () => {
   beforeEach(({ skip }) => { if (!hasCredential(ctx.credentials, 'fmp')) skip('no fmp_api_key') })
 
   it('gold via FMP canonical name', async () => {
-    // Rebuild clients with FMP as commodity provider
-    const executor = getSDKExecutor()
-    const routeMap = buildRouteMap()
-    const commodityClientFmp = new SDKCommodityClient(executor, 'commodity', 'fmp', ctx.credentials, routeMap)
-    const equityClient = new SDKEquityClient(executor, 'equity', 'yfinance', ctx.credentials, routeMap)
-    const cryptoClient = new SDKCryptoClient(executor, 'crypto', 'yfinance', ctx.credentials, routeMap)
-    const currencyClient = new SDKCurrencyClient(executor, 'currency', 'yfinance', ctx.credentials, routeMap)
-
-    const tools = createAnalysisTools(makeBarService(equityClient, cryptoClient, currencyClient, commodityClientFmp, 'fmp'))
+    const tools = createAnalysisTools(makeBarService(ctx.credentials.fmp_api_key, 'fmp'))
     const result: any = await tools.calculateIndicator.execute!(
       { asset: 'commodity', formula: "CLOSE('gold', '1d')[-1]" },
       { toolCallId: 'test', messages: [] as any, abortSignal: undefined as any },

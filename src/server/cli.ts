@@ -69,6 +69,9 @@ import { projectPublicSessionRuntime } from '../workspaces/public-session.js'
 import { isAgentRuntime } from '../workspaces/cli-adapter.js'
 import { createWorkspaceConversationControl } from '../workspaces/conversation-control.js'
 import { makeWorkspaceRuntimeControl } from './workspace-runtime-control.js'
+import type { ScriptDatafeedManager } from '../domain/market-data/datafeed/script-manager.js'
+import type { ScriptNewsfeedManager } from '../domain/news/newsfeed/script-manager.js'
+import type { ScriptBrokerManager } from '../domain/trading/plugin/plugin-manager.js'
 
 export interface CliGatewayDeps {
   toolCenter: ToolCenter
@@ -78,6 +81,9 @@ export interface CliGatewayDeps {
   entityStore: IEntityStore
   /** Lazy — WorkspaceService is created after McpPlugin starts. */
   getWorkspaceService: () => WorkspaceService | null
+  scriptDatafeedManager?: ScriptDatafeedManager
+  scriptNewsfeedManager?: ScriptNewsfeedManager
+  scriptBrokerManager?: ScriptBrokerManager
 }
 
 type WsMeta = { id: string; tag: string; dir?: string }
@@ -333,7 +339,7 @@ export function makeScheduleControl(svc: WorkspaceService): NonNullable<Workspac
 
 /** Mount /cli/:wsId/:export/* onto an existing Hono app (the MCP server's app). */
 export function registerCliRoutes(app: Hono, deps: CliGatewayDeps, manifestOnly = false): void {
-  const { toolCenter, workspaceToolCenter, inboxStore, entityStore, getWorkspaceService } = deps
+  const { toolCenter, workspaceToolCenter, inboxStore, entityStore, getWorkspaceService, scriptDatafeedManager, scriptNewsfeedManager, scriptBrokerManager } = deps
   if (!manifestOnly) {
     registerConnectorModelRoutes(app, getWorkspaceService)
     registerProjectCliRoutes(app, toolCenter)
@@ -403,6 +409,9 @@ export function registerCliRoutes(app: Hono, deps: CliGatewayDeps, manifestOnly 
           scheduleControl: makeScheduleControl(svc),
           workspaceRuntimeControl: makeWorkspaceRuntimeControl(svc),
         } : {}),
+        ...(scriptDatafeedManager ? { scriptDatafeedManager } : {}),
+        ...(scriptNewsfeedManager ? { scriptNewsfeedManager } : {}),
+        ...(scriptBrokerManager ? { scriptBrokerManager } : {}),
         // Lets workspace_path resolve ANY peer's dir (not just the caller) —
         // the in-workspace cross-workspace addressing path. Shared with the
         // mcp.ts build site so the two never drift.

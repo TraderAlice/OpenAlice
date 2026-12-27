@@ -75,7 +75,7 @@ export function BrokerSupportGate({ readiness, installingEngine, onInstall, onRe
             {readiness.reason ?? (
               readiness.state === 'checking'
                 ? 'Reading support installed on this Runtime.'
-                : 'This Runtime can load the configured account after its machine-local Broker Pack is available.'
+                : 'This Runtime can load the configured account after its local broker plugin dependencies are available.'
             )}
           </p>
           {!compact && !readiness.operational && readiness.state !== 'checking' && (

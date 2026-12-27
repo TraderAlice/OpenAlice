@@ -3,7 +3,7 @@ import { createServer, type Socket } from 'node:net'
 import { describe, it, expect, vi } from 'vitest'
 import Decimal from 'decimal.js'
 import { Connection, Contract, EClient, makeField, makeMsg, NO_VALID_ID, TickTypeEnum } from '@traderalice/ibkr'
-import { RequestBridge } from '../../../services/uta/src/domain/trading/brokers/ibkr/request-bridge.js'
+import { RequestBridge } from '../../../default/brokers/ibkr/request-bridge.ts'
 
 function stk(conId: number, symbol: string): Contract {
   const c = new Contract()
