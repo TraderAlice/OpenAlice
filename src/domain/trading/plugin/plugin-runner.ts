@@ -61,12 +61,6 @@ export function buildBrokerPluginEnv(
   const env = buildScriptEnv(pluginDir, extraEnv)
   env['OPENALICE_BROKER_PROTOCOL'] = String(BROKER_PLUGIN_PROTOCOL_VERSION)
   env['OPENALICE_BROKER_CACHE_DIR'] = cacheDir
-  if (process.versions['electron']) {
-    env['ELECTRON_RUN_AS_NODE'] = '1'
-  }
-  if ((globalThis as { __OPENALICE_BUN_STANDALONE__?: boolean }).__OPENALICE_BUN_STANDALONE__) {
-    env['BUN_BE_BUN'] = '1'
-  }
   return env
 }
 

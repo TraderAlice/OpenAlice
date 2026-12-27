@@ -91,6 +91,10 @@ const STRIP_ENV_PREFIXES = [
   'GHOSTTY_',
 ]
 
+function isBunStandaloneRuntime(): boolean {
+  return Boolean((globalThis as { __OPENALICE_BUN_STANDALONE__?: boolean }).__OPENALICE_BUN_STANDALONE__)
+}
+
 export function buildScriptEnv(workspaceDir: string, extraEnv?: Record<string, string>): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(process.env)) {
@@ -125,6 +129,12 @@ export function buildScriptEnv(workspaceDir: string, extraEnv?: Record<string, s
   }
   out['PYTHONIOENCODING'] = 'utf-8'
   out['OPENALICE_DATAFEED_PROTOCOL'] = String(SCRIPT_DATAFEED_PROTOCOL_VERSION)
+  if (process.versions['electron']) {
+    out['ELECTRON_RUN_AS_NODE'] = '1'
+  }
+  if (isBunStandaloneRuntime()) {
+    out['BUN_BE_BUN'] = '1'
+  }
   if (extraEnv) {
     for (const [k, v] of Object.entries(extraEnv)) {
       if (v !== undefined) out[k] = v
@@ -167,13 +177,14 @@ export function resolveScriptCommand(
   }
   const ext = extname(absPath).toLowerCase()
   const isWin = process.platform === 'win32'
+  const isBunRuntime = Boolean(process.versions['bun'] || isBunStandaloneRuntime())
 
   if (runtime === 'node') {
-    const nodeBin = process.versions['bun'] ? (findOnPath('node', env['PATH']) ?? 'node') : process.execPath
+    const nodeBin = isBunRuntime ? (findOnPath('node', env['PATH']) ?? 'node') : process.execPath
     return { argv: [nodeBin, absPath], resolvedRuntime: 'node', absPath }
   }
   if (runtime === 'bun') {
-    const bunBin = process.versions['bun'] ? process.execPath : (findOnPath('bun', env['PATH']) ?? 'bun')
+    const bunBin = isBunRuntime ? process.execPath : (findOnPath('bun', env['PATH']) ?? 'bun')
     return { argv: [bunBin, 'run', absPath], resolvedRuntime: 'bun', absPath }
   }
   if (runtime === 'tsx') {
@@ -206,12 +217,12 @@ export function resolveScriptCommand(
       if (existsSync(localTsx)) {
         return { argv: [localTsx, absPath], resolvedRuntime: 'tsx', absPath }
       }
-      if (process.versions['bun']) {
+      if (isBunRuntime) {
         return { argv: [process.execPath, 'run', absPath], resolvedRuntime: 'bun', absPath }
       }
       return { argv: [process.execPath, absPath], resolvedRuntime: 'node', absPath }
     }
-    if (process.versions['bun']) {
+    if (isBunRuntime) {
       return { argv: [process.execPath, 'run', absPath], resolvedRuntime: 'bun', absPath }
     }
     return { argv: [process.execPath, absPath], resolvedRuntime: 'node', absPath }

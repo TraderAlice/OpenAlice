@@ -17,6 +17,11 @@ import { cp, mkdir, readFile, readdir } from 'node:fs/promises'
 import { dirname, delimiter, join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { buildScriptEnv } from '../../market-data/datafeed/script-runner.js'
+import {
+  ensureManagedBunBinary,
+  isManagedBunDisabled,
+  type EnsureManagedBunOptions,
+} from './managed-bun-toolchain.js'
 
 export interface PluginDependencyStatus {
   requiresInstall: boolean
@@ -165,10 +170,20 @@ function runInstallCommand(cmd: string, args: string[], cwd: string, env: NodeJS
   })
 }
 
-export async function installPluginDependencies(opts: {
+export interface InstallPluginDependenciesOptions {
   sourceDir: string
   targetDir: string
-}): Promise<PluginDependencyStatus> {
+  /** Optional environment overrides (e.g. scoped PATH in tests). */
+  extraEnv?: Record<string, string>
+  /** Optional runtime executable override when running inside a compiled standalone Bun CLI. */
+  execPath?: string
+  /** Optional overrides forwarded to the lazy managed Bun bootstrapper when no package manager is on PATH. */
+  managedBunOpts?: EnsureManagedBunOptions
+}
+
+export async function installPluginDependencies(
+  opts: InstallPluginDependenciesOptions,
+): Promise<PluginDependencyStatus> {
   const { sourceDir, targetDir } = opts
   if (resolve(sourceDir) !== resolve(targetDir)) {
     await syncBuiltinPluginToStage(sourceDir, targetDir)
@@ -176,14 +191,21 @@ export async function installPluginDependencies(opts: {
     await mkdir(dirname(targetDir), { recursive: true })
   }
 
-  const env = buildScriptEnv(targetDir)
+  const env = buildScriptEnv(targetDir, opts.extraEnv)
   const npmDeps = await readDeclaredNpmDeps(targetDir)
 
   if (npmDeps.length > 0) {
+    const isBunStandalone = Boolean(
+      (globalThis as { __OPENALICE_BUN_STANDALONE__?: boolean }).__OPENALICE_BUN_STANDALONE__,
+    )
+    if (isBunStandalone) {
+      env['BUN_BE_BUN'] = '1'
+    }
+    const runtimeExecPath = opts.execPath ?? process.execPath
+    const bunBin = (isBunStandalone || process.versions['bun'])
+      ? runtimeExecPath
+      : findBin('bun', env['PATH'])
     const npmBin = findBin('npm', env['PATH'])
-    const bunBin = (globalThis as { __OPENALICE_BUN_STANDALONE__?: boolean }).__OPENALICE_BUN_STANDALONE__
-      ? null
-      : (process.versions['bun'] ? process.execPath : findBin('bun', env['PATH']))
     const pnpmBin = findBin('pnpm', env['PATH'])
 
     if (bunBin) {
@@ -192,10 +214,13 @@ export async function installPluginDependencies(opts: {
       await runInstallCommand(npmBin, ['install', '--omit=dev', '--no-audit', '--no-fund'], targetDir, env)
     } else if (pnpmBin) {
       await runInstallCommand(pnpmBin, ['install', '--prod'], targetDir, env)
-    } else {
+    } else if (isManagedBunDisabled(env)) {
       throw new Error(
         `Cannot install dependencies (${npmDeps.join(', ')}): neither bun, npm, nor pnpm was found on PATH.`,
       )
+    } else {
+      const managedBunBin = await ensureManagedBunBinary(opts.managedBunOpts)
+      await runInstallCommand(managedBunBin, ['install', '--production'], targetDir, env)
     }
   } else if (existsSync(join(targetDir, 'pyproject.toml'))) {
     const uvBin = findBin('uv', env['PATH'])

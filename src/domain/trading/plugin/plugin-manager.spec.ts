@@ -248,4 +248,182 @@ rl.on('line', (line) => {
     const restored = await manager.restoreBuiltin('alpaca')
     expect(restored.origin).toBe('builtin')
   })
+
+  it('deduplicates concurrent installPlugin(pluginId) calls via inFlightInstalls', async () => {
+    const synthBuiltins = join(tempRoot, 'synth-builtins')
+    const venueDir = join(synthBuiltins, 'dedupe-venue')
+    await mkdir(venueDir, { recursive: true })
+    await writeFile(
+      join(venueDir, 'package.json'),
+      JSON.stringify({ name: 'dedupe-venue', private: true, dependencies: { 'fake-dedupe-dep': '^1.0.0' } }),
+      'utf8',
+    )
+    await writeFile(
+      join(venueDir, 'plugin.json'),
+      JSON.stringify({
+        id: 'dedupe-venue',
+        displayName: 'Dedupe Venue',
+        description: 'Synthetic SDK plugin',
+        capabilities: { supportedSecTypes: ['CRYPTO'], supportedOrderTypes: ['MKT'] },
+        presets: [
+          {
+            id: 'dedupe-spot',
+            label: 'Dedupe Spot',
+            description: 'Spot',
+            category: 'crypto',
+            defaultName: 'Dedupe',
+            badge: 'DD',
+            badgeColor: 'text-info',
+            guardCategory: 'crypto',
+            subtitleFields: [],
+            fingerprintFields: [],
+            schema: { type: 'object', properties: {} },
+          },
+        ],
+      }),
+      'utf8',
+    )
+    await writeFile(join(venueDir, 'index.mjs'), 'export {}\n', 'utf8')
+
+    let installerCalls = 0
+    let releaseBarrier!: () => void
+    const barrier = new Promise<void>((r) => {
+      releaseBarrier = r
+    })
+
+    const dedupeManager = createScriptBrokerManager({
+      filePath: join(tempRoot, 'dedupe-data', 'brokers.json'),
+      builtinDir: synthBuiltins,
+      stageRootDir: join(tempRoot, 'dedupe-data', 'uta-brokers'),
+      cacheRootDir: join(tempRoot, 'dedupe-data', 'cache', 'uta-brokers'),
+      resolveWorkspace: () => null,
+      installDependencies: async ({ targetDir }) => {
+        installerCalls += 1
+        await barrier
+        const depDir = join(targetDir, 'node_modules', 'fake-dedupe-dep')
+        await mkdir(depDir, { recursive: true })
+        await writeFile(join(depDir, 'package.json'), JSON.stringify({ name: 'fake-dedupe-dep', main: 'index.js' }))
+        await writeFile(join(depDir, 'index.js'), 'module.exports = {}\n')
+        return { requiresInstall: true, installed: true, missingPackages: [], stagedDir: targetDir }
+      },
+    })
+    await dedupeManager.reload()
+    expect(dedupeManager.getPluginStatus('dedupe-venue')?.status).toBe('needs-install')
+
+    const call1 = dedupeManager.installPlugin('dedupe-venue')
+    const call2 = dedupeManager.installPlugin('dedupe-venue')
+    const call3 = dedupeManager.installPlugin('dedupe-venue')
+    releaseBarrier()
+
+    const [res1, res2, res3] = await Promise.all([call1, call2, call3])
+    expect(installerCalls).toBe(1)
+    expect(res1.status).toBe('active')
+    expect(res2.status).toBe('active')
+    expect(res3.status).toBe('active')
+    await dedupeManager.closeAll()
+  })
+
+  it('ensurePluginsInstalledForPresets installs only active uninstalled plugins and captures failures without throwing', async () => {
+    const synthBuiltins = join(tempRoot, 'autoheal-builtins')
+    const makeManifest = (id: string, presetIds: string[]) => ({
+      id,
+      displayName: id,
+      description: id,
+      capabilities: { supportedSecTypes: ['CRYPTO'], supportedOrderTypes: ['MKT'] },
+      presets: presetIds.map((pid) => ({
+        id: pid,
+        label: pid,
+        description: pid,
+        category: 'crypto',
+        defaultName: pid,
+        badge: 'AH',
+        badgeColor: 'text-info',
+        guardCategory: 'crypto',
+        subtitleFields: [],
+        fingerprintFields: [],
+        schema: { type: 'object', properties: {} },
+      })),
+    })
+
+    // 1. Zero-dep plugin (should be skipped)
+    const zeroDepDir = join(synthBuiltins, 'zero-venue')
+    await mkdir(zeroDepDir, { recursive: true })
+    await writeFile(join(zeroDepDir, 'plugin.json'), JSON.stringify(makeManifest('zero-venue', ['zero-spot'])))
+    await writeFile(join(zeroDepDir, 'index.mjs'), 'export {}\n')
+
+    // 2. Needs-install SDK plugin with 2 presets (should install once)
+    const okSdkDir = join(synthBuiltins, 'ok-sdk')
+    await mkdir(okSdkDir, { recursive: true })
+    await writeFile(
+      join(okSdkDir, 'package.json'),
+      JSON.stringify({ name: 'ok-sdk', private: true, dependencies: { 'fake-ok-dep': '^1.0.0' } }),
+    )
+    await writeFile(join(okSdkDir, 'plugin.json'), JSON.stringify(makeManifest('ok-sdk', ['ok-preset-a', 'ok-preset-b'])))
+    await writeFile(join(okSdkDir, 'index.mjs'), 'export {}\n')
+
+    // 3. Disabled SDK plugin (should be skipped)
+    const disabledSdkDir = join(synthBuiltins, 'disabled-sdk')
+    await mkdir(disabledSdkDir, { recursive: true })
+    await writeFile(
+      join(disabledSdkDir, 'package.json'),
+      JSON.stringify({ name: 'disabled-sdk', private: true, dependencies: { 'fake-disabled-dep': '^1.0.0' } }),
+    )
+    await writeFile(join(disabledSdkDir, 'plugin.json'), JSON.stringify(makeManifest('disabled-sdk', ['disabled-preset'])))
+    await writeFile(join(disabledSdkDir, 'index.mjs'), 'export {}\n')
+
+    // 4. Failing SDK plugin (should be reported in `failed` without throwing)
+    const brokenSdkDir = join(synthBuiltins, 'broken-sdk')
+    await mkdir(brokenSdkDir, { recursive: true })
+    await writeFile(
+      join(brokenSdkDir, 'package.json'),
+      JSON.stringify({ name: 'broken-sdk', private: true, dependencies: { 'fake-broken-dep': '^1.0.0' } }),
+    )
+    await writeFile(join(brokenSdkDir, 'plugin.json'), JSON.stringify(makeManifest('broken-sdk', ['broken-preset'])))
+    await writeFile(join(brokenSdkDir, 'index.mjs'), 'export {}\n')
+
+    const installedTargets: string[] = []
+    const healManager = createScriptBrokerManager({
+      filePath: join(tempRoot, 'heal-data', 'brokers.json'),
+      builtinDir: synthBuiltins,
+      stageRootDir: join(tempRoot, 'heal-data', 'uta-brokers'),
+      cacheRootDir: join(tempRoot, 'heal-data', 'cache', 'uta-brokers'),
+      resolveWorkspace: () => null,
+      installDependencies: async ({ sourceDir, targetDir }) => {
+        installedTargets.push(sourceDir)
+        if (sourceDir.endsWith('broken-sdk')) {
+          throw new Error('registry offline (simulated)')
+        }
+        const depDir = join(targetDir, 'node_modules', 'fake-ok-dep')
+        await mkdir(depDir, { recursive: true })
+        await writeFile(join(depDir, 'package.json'), JSON.stringify({ name: 'fake-ok-dep', main: 'index.js' }))
+        await writeFile(join(depDir, 'index.js'), 'module.exports = {}\n')
+        return { requiresInstall: true, installed: true, missingPackages: [], stagedDir: targetDir }
+      },
+    })
+    await healManager.reload()
+    await healManager.setPluginEnabled('disabled-sdk', false)
+
+    const result = await healManager.ensurePluginsInstalledForPresets([
+      'mock',
+      'non-existent-preset',
+      'zero-spot',
+      'disabled-preset',
+      'ok-preset-a',
+      'ok-preset-b',
+      'broken-preset',
+    ])
+
+    expect(result).toEqual({
+      installed: ['ok-sdk'],
+      failed: [{ pluginId: 'broken-sdk', error: 'registry offline (simulated)' }],
+    })
+    expect(installedTargets).toHaveLength(2)
+    expect(healManager.getPluginStatus('ok-sdk')?.status).toBe('active')
+
+    // Second pass skips `ok-sdk` because it is now already installed
+    const secondPass = await healManager.ensurePluginsInstalledForPresets(['ok-preset-a'])
+    expect(secondPass).toEqual({ installed: [], failed: [] })
+
+    await healManager.closeAll()
+  })
 })

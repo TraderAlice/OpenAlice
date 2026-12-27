@@ -1,9 +1,18 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { runDatafeedScript, ScriptExecError } from './script-runner.js'
+import {
+  buildScriptEnv,
+  resolveScriptCommand,
+  runDatafeedScript,
+  ScriptExecError,
+} from './script-runner.js'
 import { verifyDatafeedScript } from './script-verifier.js'
+import { runBrokerPluginOneShot } from '../../trading/plugin/plugin-runner.js'
+
+const REPO_DATAFEEDS_DIR = resolve(process.cwd(), 'default', 'datafeeds')
+const REPO_IBKR_PLUGIN_DIR = resolve(process.cwd(), 'default', 'brokers', 'ibkr')
 
 const TS_SCRAPER = `
 import { readFileSync } from 'node:fs'
@@ -136,6 +145,130 @@ describe('script-runner & script-verifier (TS + Python)', () => {
       const se = err as ScriptExecError
       expect(se.diagnostic.timedOut).toBe(true)
       return true
+    })
+  })
+
+  it('sets ELECTRON_RUN_AS_NODE=1 and BUN_BE_BUN=1 in buildScriptEnv before applying extraEnv', () => {
+    const g = globalThis as { __OPENALICE_BUN_STANDALONE__?: boolean }
+    const origStandalone = g.__OPENALICE_BUN_STANDALONE__
+    const origElectronDesc = Object.getOwnPropertyDescriptor(process.versions, 'electron')
+
+    try {
+      Object.defineProperty(process.versions, 'electron', {
+        value: '39.8.10',
+        configurable: true,
+      })
+      g.__OPENALICE_BUN_STANDALONE__ = true
+
+      const env = buildScriptEnv(wsDir)
+      expect(env['ELECTRON_RUN_AS_NODE']).toBe('1')
+      expect(env['BUN_BE_BUN']).toBe('1')
+
+      const overridden = buildScriptEnv(wsDir, {
+        ELECTRON_RUN_AS_NODE: '0',
+        BUN_BE_BUN: '0',
+      })
+      expect(overridden['ELECTRON_RUN_AS_NODE']).toBe('0')
+      expect(overridden['BUN_BE_BUN']).toBe('0')
+    } finally {
+      if (origStandalone === undefined) {
+        delete g.__OPENALICE_BUN_STANDALONE__
+      } else {
+        g.__OPENALICE_BUN_STANDALONE__ = origStandalone
+      }
+      if (origElectronDesc) {
+        Object.defineProperty(process.versions, 'electron', origElectronDesc)
+      } else {
+        Reflect.deleteProperty(process.versions, 'electron')
+      }
+    }
+  })
+
+  it('resolves standalone Bun executables consistently across auto, bun, and node runtimes', async () => {
+    const tsFile = join(wsDir, 'standalone-check.ts')
+    const jsFile = join(wsDir, 'standalone-check.mjs')
+    await writeFile(tsFile, 'export {}\n', 'utf8')
+    await writeFile(jsFile, 'export {}\n', 'utf8')
+
+    const g = globalThis as { __OPENALICE_BUN_STANDALONE__?: boolean }
+    const origStandalone = g.__OPENALICE_BUN_STANDALONE__
+
+    try {
+      g.__OPENALICE_BUN_STANDALONE__ = true
+
+      const autoTs = resolveScriptCommand(wsDir, 'standalone-check.ts', 'auto', { PATH: '' })
+      expect(autoTs).toEqual({
+        argv: [process.execPath, 'run', tsFile],
+        resolvedRuntime: 'bun',
+        absPath: tsFile,
+      })
+
+      const autoJs = resolveScriptCommand(wsDir, 'standalone-check.mjs', 'auto', { PATH: '' })
+      expect(autoJs).toEqual({
+        argv: [process.execPath, 'run', jsFile],
+        resolvedRuntime: 'bun',
+        absPath: jsFile,
+      })
+
+      const explicitBun = resolveScriptCommand(wsDir, 'standalone-check.ts', 'bun', { PATH: '' })
+      expect(explicitBun).toEqual({
+        argv: [process.execPath, 'run', tsFile],
+        resolvedRuntime: 'bun',
+        absPath: tsFile,
+      })
+
+      const explicitNode = resolveScriptCommand(wsDir, 'standalone-check.mjs', 'node', { PATH: '' })
+      expect(explicitNode.argv).toEqual(['node', jsFile])
+      expect(explicitNode.resolvedRuntime).toBe('node')
+
+      // Workspace-local tsx still takes precedence in `auto` mode when present.
+      const binDir = join(wsDir, 'node_modules', '.bin')
+      await mkdir(binDir, { recursive: true })
+      const localTsx = join(binDir, process.platform === 'win32' ? 'tsx.cmd' : 'tsx')
+      await writeFile(localTsx, '#!/bin/sh\n', 'utf8')
+      if (process.platform !== 'win32') await chmod(localTsx, 0o755)
+
+      const autoWithLocalTsx = resolveScriptCommand(wsDir, 'standalone-check.ts', 'auto', { PATH: '' })
+      expect(autoWithLocalTsx).toEqual({
+        argv: [localTsx, tsFile],
+        resolvedRuntime: 'tsx',
+        absPath: tsFile,
+      })
+    } finally {
+      if (origStandalone === undefined) {
+        delete g.__OPENALICE_BUN_STANDALONE__
+      } else {
+        g.__OPENALICE_BUN_STANDALONE__ = origStandalone
+      }
+    }
+  })
+
+  it('executes built-in default/datafeeds/yfinance.ts and default/brokers/ibkr/index.ts natively with PATH=""', async () => {
+    const yfRes = await runDatafeedScript({
+      workspaceDir: REPO_DATAFEEDS_DIR,
+      entry: 'yfinance.ts',
+      method: 'resolveSymbol',
+      params: { symbol: 'AAPL', assetClass: 'equity' },
+      extraEnv: { PATH: '' },
+    })
+    expect(yfRes.command[0]).toBe(process.execPath)
+    expect(yfRes.data).toMatchObject({
+      name: 'AAPL',
+      timezone: 'America/New_York',
+    })
+
+    const cacheDir = join(wsDir, 'ibkr-cache')
+    await mkdir(cacheDir, { recursive: true })
+    const ibkrRes = await runBrokerPluginOneShot({
+      pluginDir: REPO_IBKR_PLUGIN_DIR,
+      entry: 'index.ts',
+      cacheDir,
+      method: 'describe',
+      extraEnv: { PATH: '' },
+    })
+    expect(ibkrRes.data).toMatchObject({
+      id: 'ibkr',
+      presets: [expect.objectContaining({ id: 'ibkr-tws' })],
     })
   })
 })
