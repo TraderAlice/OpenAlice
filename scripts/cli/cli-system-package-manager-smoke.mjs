@@ -142,10 +142,11 @@ function prepareBrewManager() {
   // (`macos-15-intel` Tier-3), so resolving `depends_on "git"` / `"bash"`
   // compiles `openssl@3`, `gettext`, `git`, and `bash` from C source for 40+
   // minutes even though git and bash are already installed on the runner.
-  // Keep full dependency resolution on arm64 macOS and Linuxbrew.
-  const brewInstallFlags = process.platform === 'darwin' && process.arch === 'x64'
-    ? ['--ignore-dependencies']
-    : []
+  // `brew install --ignore-dependencies` supports both fresh installs and
+  // in-place outdated-formula upgrades (`brew upgrade` has no `--ignore-dependencies`).
+  // Keep full `brew install` / `brew upgrade` dependency resolution on arm64
+  // macOS and Linuxbrew.
+  const skipBrewDependencies = process.platform === 'darwin' && process.arch === 'x64'
 
   return {
     executable: join(capture(options.brew, ['--prefix'], brewEnv).trim(), 'bin/openalice'),
@@ -153,14 +154,20 @@ function prepareBrewManager() {
     updateGuidance: 'brew upgrade traderalice/tap/openalice',
     uninstallGuidance: 'brew uninstall traderalice/tap/openalice',
     installPrevious() {
-      process.stdout.write(`[cli-system-package-smoke] brew install previous (${brewInstallFlags.join(' ') || 'full-deps'})\n`)
+      process.stdout.write(`[cli-system-package-smoke] brew install previous (${skipBrewDependencies ? '--ignore-dependencies' : 'full-deps'})\n`)
       setFormula(options.previousPackage, `previous-${Date.now()}`)
-      run(options.brew, ['install', ...brewInstallFlags, `${tap}/openalice`], brewEnv)
+      const args = skipBrewDependencies
+        ? ['install', '--ignore-dependencies', `${tap}/openalice`]
+        : ['install', `${tap}/openalice`]
+      run(options.brew, args, brewEnv)
     },
     upgradeCurrent() {
-      process.stdout.write(`[cli-system-package-smoke] brew upgrade current (${brewInstallFlags.join(' ') || 'full-deps'})\n`)
+      process.stdout.write(`[cli-system-package-smoke] brew upgrade current (${skipBrewDependencies ? 'install --ignore-dependencies' : 'full-deps'})\n`)
       setFormula(options.currentPackage, `current-${Date.now()}`)
-      run(options.brew, ['upgrade', ...brewInstallFlags, `${tap}/openalice`], brewEnv)
+      const args = skipBrewDependencies
+        ? ['install', '--ignore-dependencies', `${tap}/openalice`]
+        : ['upgrade', `${tap}/openalice`]
+      run(options.brew, args, brewEnv)
     },
     remove() {
       run(options.brew, ['uninstall', '--force', 'openalice'], brewEnv)
