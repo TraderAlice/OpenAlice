@@ -173,7 +173,8 @@ export interface BrokerConfigField {
   sensitive?: boolean
 }
 
-export type IBroker = Record<string, unknown>
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface IBroker<_TMeta = unknown> {}
 
 export const UNSET_DOUBLE = Number.MAX_VALUE
 export const UNSET_INTEGER = 2147483647
@@ -203,7 +204,7 @@ export class BrokerError extends Error {
 export class Contract {
   conId = 0
   symbol = ''
-  secType = ''
+  secType: SecType | '' = ''
   lastTradeDateOrContractMonth = ''
   lastTradeDate = ''
   strike = UNSET_DOUBLE

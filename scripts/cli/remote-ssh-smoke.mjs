@@ -15,6 +15,7 @@ import { parseRemoteSshSmokeOptions } from './remote-ssh-smoke-options.mjs'
 import { verifyRemoteUpgradeRecovery } from './remote-upgrade-recovery-smoke.mjs'
 import {
   requireBrokerAccountNeedsInstall,
+  requireBrokerAccountReady,
   requireDiscoveredAgentRuntime,
   requireMissingAgentRuntime,
 } from './remote-ssh-smoke-targets.mjs'
@@ -318,7 +319,7 @@ try {
   const sourceResearch = await (await import('node:fs/promises')).readFile(join(transferWorkspace, 'research.txt'), 'utf8')
   if (sourceResearch !== 'portable transfer research\n') throw new Error('Transfer changed the source Workspace')
   run('ssh', [remoteTarget,
-    '"$HOME/.openalice/bin/openalice" up --project migrated --wait 30 >/tmp/migrated-up.log',
+    'OPENALICE_DISABLE_AUTO_PLUGIN_INSTALL=1 "$HOME/.openalice/bin/openalice" up --project migrated --wait 30 >/tmp/migrated-up.log',
   ], { env: smokeEnv })
   const migratedStatus = remoteJson(remoteTarget, smokeEnv,
     '"$HOME/.openalice/bin/openalice" status --project migrated --json')
@@ -328,16 +329,21 @@ try {
   if (migratedRuntimeClass !== 'running') {
     throw new Error(`Transferred AliceProject did not start: ${JSON.stringify(migratedStatus)}`)
   }
-  console.log('[remote-ssh-smoke] checking migrated account readiness without loading a Broker Pack')
+  console.log('[remote-ssh-smoke] checking migrated account readiness across zero-dep and dependency-backed broker plugins')
   const migratedWebEndpoint = webEndpointFromStatus(migratedStatus)
   const brokerPackReadiness = remoteJson(remoteTarget, smokeEnv, [
     'curl --fail --silent --show-error',
     shellQuote(`${migratedWebEndpoint}/api/trading/config/broker-packs`),
   ].join(' '))
-  requireBrokerAccountNeedsInstall(brokerPackReadiness, {
+  requireBrokerAccountReady(brokerPackReadiness, {
     accountId: 'paper',
     presetId: 'alpaca',
     engine: 'alpaca',
+  })
+  requireBrokerAccountNeedsInstall(brokerPackReadiness, {
+    accountId: 'crypto-paper',
+    presetId: 'bybit',
+    engine: 'ccxt',
   })
   run('ssh', [remoteTarget,
     '"$HOME/.openalice/bin/openalice" down --project migrated --wait 15 >/tmp/migrated-down.log',
@@ -450,6 +456,15 @@ async function prepareTransferSource(home) {
         mode: 'paper',
         apiKey: 'synthetic-broker-transfer-key',
         apiSecret: 'synthetic-broker-transfer-secret',
+      },
+    },
+    {
+      id: 'crypto-paper',
+      presetId: 'bybit',
+      presetConfig: {
+        mode: 'testnet',
+        apiKey: 'synthetic-ccxt-transfer-key',
+        secret: 'synthetic-ccxt-transfer-secret',
       },
     },
   ])

@@ -18,7 +18,7 @@ import { describeTradingMode, type TradingModePolicy } from '../../services/trad
 export interface UTAEngineContext {
   utaManager: UTAManager
   fxService: FxService
-  snapshotService: SnapshotService
+  snapshotService?: SnapshotService
   scriptBrokerManager?: ScriptBrokerManager
   startedAt?: string
   getPolicy?: () => TradingModePolicy
