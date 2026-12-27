@@ -26,6 +26,11 @@ export function parseTarEntryList(rawOutput) {
   return String(rawOutput).replace(/\r\n/g, '\n').split('\n').filter(Boolean)
 }
 
+export function win32TarFileMode(filePath, rawMode) {
+  const mode = rawMode & 0o777
+  return /\.(?:exe|cmd|bat)$/i.test(filePath) ? (mode | 0o111) : mode
+}
+
 export function verifyCliReleaseArchive({ archivePath, version, platform, arch }) {
   const archiveName = basename(archivePath)
   if (!CLI_RELEASE_TARGETS.some(([p, a]) => p === platform && a === arch)) throw new Error('Unsupported CLI target')
@@ -73,7 +78,10 @@ export function verifyCliReleaseArchive({ archivePath, version, platform, arch }
           if (posix.isAbsolute(target) || target.includes('\\') || destination === '..' || destination.startsWith('../')) throw new Error(`Unsafe CLI symlink: ${path}`)
           files.push({ path, type: 'symlink', target, bytes: Buffer.byteLength(target), sha256: hash(target) })
         } else if (info.isFile() && info.nlink === 1) {
-          files.push({ path, type: 'file', bytes: info.size, mode: info.mode & 0o777, sha256: hash(readFileSync(absolute)) })
+          const mode = process.platform === 'win32' && platform === 'win32'
+            ? win32TarFileMode(path, info.mode)
+            : (info.mode & 0o777)
+          files.push({ path, type: 'file', bytes: info.size, mode, sha256: hash(readFileSync(absolute)) })
         } else throw new Error(`Unsupported CLI archive entry: ${path}`)
       }
     }
