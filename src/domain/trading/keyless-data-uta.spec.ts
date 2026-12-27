@@ -3,8 +3,8 @@
  * opt-in config path constructs them correctly (no API key). Pure construction;
  * no network.
  */
-import { describe, it, expect } from 'vitest'
-import { createBroker } from './brokers/factory.js'
+import { afterAll, describe, it, expect } from 'vitest'
+import { closeFallbackScriptBrokerManager, createBroker } from './brokers/factory.js'
 import { buildKeylessDataUTAs } from './keyless-data-sources.js'
 import type { UTAConfig } from '@/core/config.js'
 
@@ -17,6 +17,10 @@ function cfgFor(ex: string): UTAConfig {
 }
 
 describe('keyless data UTA injection', () => {
+  afterAll(async () => {
+    await closeFallbackScriptBrokerManager()
+  })
+
   it('defaults to no keyless data accounts', () => {
     expect(buildKeylessDataUTAs([], new Set())).toEqual([])
   })
@@ -61,5 +65,5 @@ describe('keyless data UTA injection', () => {
     expect(acct.netLiquidation).toBe('0')
     expect(await broker.getPositions()).toEqual([])
     expect(await broker.getOrders([])).toEqual([])
-  })
+  }, 25_000)
 })

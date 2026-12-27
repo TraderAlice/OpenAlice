@@ -367,7 +367,7 @@ export function registerOpenAliceIpc(opts: OpenAliceIpcOptions): void {
   })
 }
 
-export async function fetchAliceWebRequest(request: Request, child: ChildProcess | null, timeoutMs = 30_000): Promise<Response> {
+export async function fetchAliceWebRequest(request: Request, child: ChildProcess | null, timeoutMs = 120_000): Promise<Response> {
   if (!child || !child.connected) {
     return new Response('Alice IPC unavailable', { status: 503 })
   }

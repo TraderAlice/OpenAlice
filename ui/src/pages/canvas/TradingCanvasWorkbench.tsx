@@ -365,7 +365,7 @@ const CanvasNodesLayer = memo(function CanvasNodesLayer({
           ...(isSelected
             ? {
                 boxShadow:
-                  '0 0 0 2px var(--primary), 0 12px 28px -8px rgba(0, 0, 0, 0.38)',
+                  '0 0 0 2px var(--primary), 0 12px 28px -8px color-mix(in srgb, var(--shadow-color) 38%, transparent)',
               }
             : {}),
         }}
@@ -1855,7 +1855,7 @@ export function TradingCanvasWorkbench() {
             aria-label={t('canvas.toolAddScanner')}
             className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
-            <Radar className="h-3.5 w-3.5 text-emerald-500" />
+            <Radar className="h-3.5 w-3.5 text-success" />
           </button>
 
           <button
@@ -1869,7 +1869,7 @@ export function TradingCanvasWorkbench() {
             aria-label={t('canvas.toolAddHeatmap')}
             className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
-            <LayoutGrid className="h-3.5 w-3.5 text-blue-500" />
+            <LayoutGrid className="h-3.5 w-3.5 text-primary" />
           </button>
 
           <button
@@ -1883,7 +1883,7 @@ export function TradingCanvasWorkbench() {
             aria-label={t('canvas.toolAddSection')}
             className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
-            <Frame className="h-3.5 w-3.5 text-violet-500" />
+            <Frame className="h-3.5 w-3.5 text-ai-action" />
           </button>
 
           <button
@@ -1897,7 +1897,7 @@ export function TradingCanvasWorkbench() {
             aria-label={t('canvas.toolAddNote')}
             className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
-            <StickyNote className="h-3.5 w-3.5 text-amber-500" />
+            <StickyNote className="h-3.5 w-3.5 text-warning" />
           </button>
 
           <div className="mx-1 h-4 w-px shrink-0 bg-border" />

@@ -220,11 +220,11 @@ function LayerSceneNodeIcon({ node }: { node: SceneNode }) {
         <Box className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       )
     case 'STICKY':
-      return <StickyNote className="size-3.5 shrink-0 text-amber-500" aria-hidden />
+      return <StickyNote className="size-3.5 shrink-0 text-warning" aria-hidden />
     case 'TEXT':
-      return <Type className="size-3.5 shrink-0 text-violet-500" aria-hidden />
+      return <Type className="size-3.5 shrink-0 text-ai-action" aria-hidden />
     case 'CONNECTOR':
-      return <Spline className="size-3.5 shrink-0 text-emerald-500" aria-hidden />
+      return <Spline className="size-3.5 shrink-0 text-success" aria-hidden />
   }
 }
 
@@ -910,7 +910,7 @@ export const CanvasLeftPanel = memo(function CanvasLeftPanel({
                     className="group flex w-full items-center justify-between gap-2 rounded-lg border border-border/80 bg-background/60 px-2.5 py-1.5 text-left transition-colors hover:border-primary/35 hover:bg-muted/50 cursor-grab active:cursor-grabbing"
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <StickyNote className="size-3.5 shrink-0 text-amber-500" aria-hidden />
+                      <StickyNote className="size-3.5 shrink-0 text-warning" aria-hidden />
                       <span className="text-[11.5px] font-medium text-foreground">
                         {t('canvas.widgetNote')}
                       </span>
@@ -932,7 +932,7 @@ export const CanvasLeftPanel = memo(function CanvasLeftPanel({
                     className="group flex w-full items-center justify-between gap-2 rounded-lg border border-border/80 bg-background/60 px-2.5 py-1.5 text-left transition-colors hover:border-primary/35 hover:bg-muted/50 cursor-grab active:cursor-grabbing"
                   >
                     <span className="flex min-w-0 items-center gap-2">
-                      <Type className="size-3.5 shrink-0 text-violet-500" aria-hidden />
+                      <Type className="size-3.5 shrink-0 text-ai-action" aria-hidden />
                       <span className="text-[11.5px] font-medium text-foreground">
                         {t('canvas.widgetText')}
                       </span>
