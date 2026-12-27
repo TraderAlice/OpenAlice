@@ -18,16 +18,16 @@ import {
   Contract as ContractClass,
   Order as OrderClass,
   OrderState as OrderStateClass,
-} from './wire.ts'
-import {
-  BrokerError,
-  buildPosition,
-  type BrokerConnectionStateEvent,
   type Contract,
   type ContractDescription,
   type ContractDetails,
   type Order,
   type OrderState,
+} from './wire.ts'
+import {
+  BrokerError,
+  buildPosition,
+  type BrokerConnectionStateEvent,
 } from '../_shared.ts'
 import { classifyIbkrError } from './ibkr-contracts.ts'
 import type {

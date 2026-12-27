@@ -47,6 +47,35 @@ export function requireDiscoveredAgentRuntime({ readiness, catalog }, agent, exp
   return { readinessRow, detected }
 }
 
+export function requireBrokerAccountReady(payload, expected) {
+  const account = payload?.accounts?.find?.((candidate) => candidate?.accountId === expected.accountId)
+  if (!account || typeof account !== 'object') {
+    throw new Error(`Broker Pack readiness did not include account ${expected.accountId}: ${JSON.stringify(payload)}`)
+  }
+  if (
+    account.presetId !== expected.presetId
+    || account.engine !== expected.engine
+    || account.configuredEnabled !== true
+    || account.state !== 'ready'
+    || account.operational !== true
+  ) {
+    throw new Error(`Zero-dependency broker account ${expected.accountId} was not ready out of the box: ${JSON.stringify(account)}`)
+  }
+
+  const pack = payload?.packs?.find?.((candidate) => candidate?.engine === expected.engine)
+  if (
+    !pack
+    || typeof pack !== 'object'
+    || pack.installed !== true
+    || pack.source !== 'builtin'
+    || !Array.isArray(pack.requiredBy)
+    || !pack.requiredBy.includes(account.label)
+  ) {
+    throw new Error(`Built-in ${expected.engine} plugin did not name its dependent account: ${JSON.stringify(pack)}`)
+  }
+  return { account, pack }
+}
+
 export function requireBrokerAccountNeedsInstall(payload, expected) {
   const account = payload?.accounts?.find?.((candidate) => candidate?.accountId === expected.accountId)
   if (!account || typeof account !== 'object') {
