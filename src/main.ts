@@ -267,11 +267,74 @@ async function main() {
     onPostReject: (id) => { snapshotService.takeSnapshot(id, 'post-reject') },
   })
 
-  const syncConfiguredUTAs = async (): Promise<void> => {
+  let stopped = false
+
+  const readDesiredEnabledUTAs = async (): Promise<UTAConfig[]> => {
     const survivors = await purgeEphemeralUTAs(await readUTAsConfig())
     const userIds = new Set(survivors.map((u) => u.id))
     const dataUTAs: UTAConfig[] = buildKeylessDataUTAs(config.trading.keylessDataSources, userIds)
-    const desired = [...dataUTAs, ...survivors].filter((a) => a.enabled !== false)
+    return [...dataUTAs, ...survivors].filter((a) => a.enabled !== false)
+  }
+
+  const autoHealConfiguredBrokerPlugins = async (desiredSnapshot: UTAConfig[]): Promise<void> => {
+    try {
+      const { installed, failed } = await scriptBrokerManager.ensurePluginsInstalledForPresets(
+        desiredSnapshot.map((u) => u.presetId),
+      )
+      if (stopped) return
+
+      if (failed.length > 0) {
+        const summary = failed.map((f) => `${f.pluginId}: ${f.error}`).join('; ')
+        console.warn(`[broker] startup plugin auto-install failed (${summary})`)
+        await tradingEventLog.append('plugin.auto_heal_failed', { failed }).catch(() => {})
+      }
+
+      if (installed.length === 0 || currentTradingModePolicy().mode === 'lite') {
+        return
+      }
+
+      const installedSet = new Set(installed)
+      const currentEnabled = await readDesiredEnabledUTAs()
+      if (stopped) return
+
+      const refreshedAccountIds: string[] = []
+      for (const acc of currentEnabled) {
+        if (stopped) return
+        let pluginId: string
+        try {
+          pluginId = scriptBrokerManager.resolvePreset(acc.presetId).pluginId
+        } catch {
+          continue
+        }
+        if (!installedSet.has(pluginId)) continue
+        try {
+          await inProcessUtaManager.upsertUTAFromConfig(acc)
+          refreshedAccountIds.push(acc.id)
+        } catch (err) {
+          console.warn(
+            `[uta] failed to refresh "${acc.id}" after plugin auto-install: ${err instanceof Error ? err.message : String(err)}`,
+          )
+        }
+      }
+
+      inProcessUtaManager.registerCcxtToolsIfNeeded()
+      console.log(
+        `[broker] auto-installed plugin dependencies (${installed.join(', ')}); refreshed ${refreshedAccountIds.length} UTA account(s)`,
+      )
+      await tradingEventLog
+        .append('plugin.auto_heal', { installed, refreshedAccountIds })
+        .catch(() => {})
+    } catch (err) {
+      if (!stopped) {
+        console.warn(
+          `[broker] unexpected error during startup plugin auto-heal: ${err instanceof Error ? err.message : String(err)}`,
+        )
+      }
+    }
+  }
+
+  const syncConfiguredUTAs = async (): Promise<void> => {
+    const desired = await readDesiredEnabledUTAs()
     const desiredIds = new Set(desired.map((a) => a.id))
     for (const existing of inProcessUtaManager.listUTAs()) {
       if (!desiredIds.has(existing.id)) {
@@ -288,6 +351,15 @@ async function main() {
       }
     }
     inProcessUtaManager.registerCcxtToolsIfNeeded()
+
+    if (
+      currentTradingModePolicy().mode !== 'lite' &&
+      process.env['VITEST'] !== 'true' &&
+      process.env['OPENALICE_DISABLE_AUTO_PLUGIN_INSTALL'] !== '1' &&
+      desired.length > 0
+    ) {
+      void autoHealConfiguredBrokerPlugins(desired)
+    }
   }
   await syncConfiguredUTAs()
 
@@ -623,7 +695,6 @@ async function main() {
 
   // ==================== Shutdown ====================
 
-  let stopped = false
   const shutdown = async () => {
     stopped = true
     snapshotScheduler?.stop()

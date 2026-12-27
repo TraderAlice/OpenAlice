@@ -112,6 +112,8 @@ export interface ScriptBrokerManagerOptions {
   /** `$OPENALICE_HOME/data/cache/uta-brokers` */
   cacheRootDir: string
   resolveWorkspace: (workspaceId: string) => WorkspaceRef | null
+  /** Optional dependency installer override for deterministic testing. */
+  installDependencies?: typeof installPluginDependencies
 }
 
 interface ResolvedPluginRuntimeEntry {
@@ -190,6 +192,7 @@ export class ScriptBrokerManager {
   private entries = new Map<string, ResolvedPluginRuntimeEntry>()
   private presetMap = new Map<string, { pluginId: string; def: BrokerPresetDef; wire: BrokerPreset }>()
   private builtinLocations = new Map<string, { dir: string; entry: string; isDirectory: boolean }>()
+  private inFlightInstalls = new Map<string, Promise<BrokerPluginCatalogEntry>>()
 
   constructor(private readonly opts: ScriptBrokerManagerOptions) {
     this.store = new ScriptBrokerStore(opts.filePath)
@@ -578,6 +581,18 @@ export class ScriptBrokerManager {
     if (pluginId === 'mock') {
       return this.getPluginStatus('mock')!
     }
+    const existing = this.inFlightInstalls.get(pluginId)
+    if (existing) {
+      return existing
+    }
+    const task = this.runPluginInstall(pluginId).finally(() => {
+      this.inFlightInstalls.delete(pluginId)
+    })
+    this.inFlightInstalls.set(pluginId, task)
+    return task
+  }
+
+  private async runPluginInstall(pluginId: string): Promise<BrokerPluginCatalogEntry> {
     const entry = this.entries.get(pluginId)
     if (!entry) {
       throw new Error(`Unknown broker plugin "${pluginId}"`)
@@ -586,7 +601,8 @@ export class ScriptBrokerManager {
       ? (entry.stagedDir ?? resolve(this.opts.stageRootDir, pluginId))
       : dirname(resolveEntryAbsPath(entry.sourceDir, entry.entry))
 
-    entry.dependencyStatus = await installPluginDependencies({
+    const installer = this.opts.installDependencies ?? installPluginDependencies
+    entry.dependencyStatus = await installer({
       sourceDir: entry.sourceDir,
       targetDir,
     })
@@ -595,6 +611,59 @@ export class ScriptBrokerManager {
     const status = this.getPluginStatus(pluginId)
     if (!status) throw new Error(`Plugin "${pluginId}" disappeared after install`)
     return status
+  }
+
+  async ensurePluginsInstalledForPresets(
+    presetIds: Iterable<string>,
+  ): Promise<{ installed: string[]; failed: Array<{ pluginId: string; error: string }> }> {
+    const uniquePluginIds = new Set<string>()
+    for (const rawPresetId of presetIds) {
+      if (typeof rawPresetId !== 'string') continue
+      const presetId = rawPresetId.trim()
+      if (!presetId) continue
+      let pluginId: string
+      try {
+        pluginId = this.resolvePreset(presetId).pluginId
+      } catch {
+        continue
+      }
+      if (!pluginId || pluginId === 'mock') continue
+      uniquePluginIds.add(pluginId)
+    }
+
+    const installed: string[] = []
+    const failed: Array<{ pluginId: string; error: string }> = []
+
+    for (const pluginId of uniquePluginIds) {
+      const entry = this.entries.get(pluginId)
+      if (!entry || !entry.enabled) continue
+
+      const depCheckDir = entry.origin === 'builtin'
+        ? entry.sourceDir
+        : (entry.sourceDir ? dirname(resolveEntryAbsPath(entry.sourceDir, entry.entry)) : '')
+      if (!depCheckDir) continue
+
+      const depStatus = entry.origin === 'builtin' && !entry.stagedDir
+        ? entry.dependencyStatus
+        : await checkPluginDependencies(depCheckDir, entry.stagedDir)
+      entry.dependencyStatus = depStatus
+
+      if (!depStatus.requiresInstall || depStatus.installed) {
+        continue
+      }
+
+      try {
+        await this.installPlugin(pluginId)
+        installed.push(pluginId)
+      } catch (err) {
+        failed.push({
+          pluginId,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+
+    return { installed, failed }
   }
 
   async verifyPlugin(opts: {

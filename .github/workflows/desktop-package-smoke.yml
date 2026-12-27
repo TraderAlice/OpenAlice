@@ -26,15 +26,12 @@ on:
       - "scripts/desktop/desktop-upgrade-smoke.mjs"
       - "scripts/desktop/desktop-upgrade-smoke-lib.mjs"
       - "scripts/desktop/desktop-existing-owner-smoke.mjs"
-      - "scripts/build-broker-packs.ts"
-      - "scripts/broker-pack-upgrade-smoke.ts"
       - "scripts/guardian/**"
       - "scripts/pnpm-command.mjs"
       - "tests/integration/tooling/pnpm-command.spec.ts"
       - "scripts/desktop/prepare-desktop-release-assets.mjs"
       - "scripts/desktop/verify-desktop-update-assets.mjs"
       - "scripts/desktop/smoke-packaged-toolchain.mjs"
-      - "scripts/verify-broker-packs.ts"
       - "scripts/desktop/workspace-acceptance-ai-mock.mjs"
       - "scripts/desktop/workspace-acceptance-receipt.mjs"
       - "tests/integration/tooling/workspace-acceptance-receipt.spec.ts"
@@ -52,7 +49,6 @@ on:
       - "services/uta/**"
       - "services/connector/**"
       - "packages/connector-protocol/**"
-      - "packages/uta-broker-*/**"
 concurrency:
   group: desktop-package-smoke-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -105,50 +101,6 @@ jobs:
         run: npx tsc --noEmit
         timeout-minutes: 5
 
-  broker-packs-windows:
-    name: broker-packs windows-latest
-    needs: preflight
-    if: >-
-      needs.preflight.outputs.beta_release_prep != 'true' &&
-      (github.event_name != 'workflow_dispatch' || inputs.host == 'all' || inputs.host == 'windows-latest')
-    runs-on: windows-latest
-    timeout-minutes: 25
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0 # the N-1 Broker Pack smoke resolves the previous release tag
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: ".bun-version"
-
-      - name: Build optional Broker Packs on Windows
-        run: pnpm broker-packs:build
-        timeout-minutes: 20
-
-      - name: Verify Broker Packs in compiled runtime
-        run: pnpm exec tsx scripts/verify-broker-packs.ts --compiled
-        timeout-minutes: 10
-
-      - name: Prove previous-release Broker Pack upgrade on Windows
-        # The source verifier imports version authority through package exports.
-        # Build it explicitly in this standalone job, which has no server build.
-        run: |
-          pnpm --filter @traderalice/update-lifecycle... build
-          pnpm broker-packs:upgrade-smoke
-        timeout-minutes: 10
-
   package:
     name: package ${{ matrix.os }}
     needs: preflight
@@ -169,7 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # the N-1 Broker Pack smoke resolves the previous release tag
+          fetch-depth: 0 # the N-1 desktop upgrade smoke resolves the previous release tag
 
       - uses: pnpm/action-setup@v6
 

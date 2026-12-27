@@ -398,7 +398,7 @@ jobs:
         with:
           node-version: 22.19.0
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing' --filter='!./packages/uta-broker-*'
+      - run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing'
       - run: pnpm build:server
       - name: Record commit-bound platform-neutral inputs
         run: >-
@@ -452,7 +452,7 @@ jobs:
           bun-version-file: ".bun-version"
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing' --filter='!./packages/uta-broker-*'
+        run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing'
 
       - uses: actions/download-artifact@v4
         with:
@@ -848,72 +848,9 @@ jobs:
             --expected-content-identity "$CONTENT_IDENTITY" \
             --channel "${{ needs.release.outputs.channel }}"
 
-  # Broker Packs are release artifacts, not inputs to the desktop package. Build
-  # and validate them on their native platforms in parallel with desktop and
-  # native CLI candidates instead of serializing them in desktop jobs.
-  build-broker-packs:
-    name: Build Broker Packs (${{ matrix.os }}, ${{ matrix.arch }})
-    needs: release
-    if: needs.release.outputs.created == 'true'
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            arch: arm64
-          - os: macos-15-intel
-            arch: x64
-          - os: windows-latest
-            arch: x64
-          - os: ubuntu-latest
-            arch: x64
-          - os: ubuntu-24.04-arm
-            arch: arm64
-    runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing'
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: ".bun-version"
-
-      - name: Build and verify optional Broker Packs in compiled runtime
-        run: pnpm broker-packs:build:compiled
-
-      - name: Prove previous-release Broker Pack upgrade
-        if: needs.release.outputs.channel == 'stable'
-        run: |
-          pnpm --filter @traderalice/update-lifecycle... build
-          pnpm broker-packs:upgrade-smoke -- --from "${{ needs.release.outputs.previous_tag }}"
-
-      - name: Preserve Broker Packs
-        uses: actions/upload-artifact@v4
-        with:
-          name: broker-packs-${{ runner.os }}-${{ matrix.arch }}
-          path: |
-            dist/broker-packs/*.json
-            dist/broker-packs/*.tgz
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
-
   publish-release:
     name: Publish accepted release
-    needs: [release, validate-stable-source, preflight-public-cli-authority, build-desktop, build-cli-installer, build-cli-release, build-cli-windows, build-cli-package-channels, accept-cli-homebrew, accept-cli-linuxbrew, accept-cli-aur, accept-cli-legacy-cutover, build-broker-packs, cli-installer-acceptance]
+    needs: [release, validate-stable-source, preflight-public-cli-authority, build-desktop, build-cli-installer, build-cli-release, build-cli-windows, build-cli-package-channels, accept-cli-homebrew, accept-cli-linuxbrew, accept-cli-aur, accept-cli-legacy-cutover, cli-installer-acceptance]
     if: >-
       always() &&
       needs.release.outputs.created == 'true' &&
@@ -921,7 +858,6 @@ jobs:
       needs.build-cli-installer.result == 'success' &&
       needs.build-cli-release.result == 'success' &&
       needs.build-cli-windows.result == 'success' &&
-      needs.build-broker-packs.result == 'success' &&
       needs.cli-installer-acceptance.result == 'success' &&
       (
         needs.release.outputs.channel == 'beta' ||
@@ -979,12 +915,6 @@ jobs:
           node scripts/desktop/desktop-candidate-receipt.mjs stage
           dist/desktop-candidates dist/desktop-receipts dist/release-assets
 
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: broker-packs-*
-          path: dist/release-broker-packs
-          merge-multiple: true
-
       - name: Select, verify and stage six CLI targets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1029,8 +959,6 @@ jobs:
             dist/release-assets/*.yml
             dist/release-assets/*.blockmap
             dist/release-assets/*.exe
-            dist/release-broker-packs/*.json
-            dist/release-broker-packs/*.tgz
             dist/release-cli/*.tar.gz
             dist/release-cli/*.tar.gz.sha256
             dist/release-cli-installer/OpenAlice-*-install
@@ -1055,8 +983,6 @@ jobs:
             dist/release-assets/*.yml
             dist/release-assets/*.blockmap
             dist/release-assets/*.exe
-            dist/release-broker-packs/*.json
-            dist/release-broker-packs/*.tgz
             dist/release-cli/*.tar.gz
             dist/release-cli/*.tar.gz.sha256
             dist/release-cli-installer/OpenAlice-*-install
@@ -1670,12 +1596,6 @@ jobs:
             expected_cli_assets=4
           fi
           test "$cli_asset_count" = "$expected_cli_assets"
-
-          for catalog in dist/r2-upload/OpenAlice-Broker-Packs-${VERSION}-*.json; do
-            curl -fsSI "${BASE_URL}/$(basename "$catalog")"
-            CATALOG="$catalog" node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync(process.env.CATALOG,'utf8'));for(const p of c.packs)console.log(p.file)" |
-              while IFS= read -r pack; do curl -fsSI "${BASE_URL}/${pack}"; done
-          done
 
           WINDOWS_FEED_EXE=$(
             WINDOWS_METADATA="$WINDOWS_METADATA" node -e "const fs=require('fs');const content=fs.readFileSync('dist/r2-upload/'+process.env.WINDOWS_METADATA,'utf8');const match=content.match(/(?:^|\\n)path:\\s*['\"]?([^'\"\\n]+)['\"]?/);process.stdout.write(match?.[1]?.trim()||'')"
