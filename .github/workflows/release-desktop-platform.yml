@@ -122,10 +122,21 @@ jobs:
         if: runner.os == 'macOS' && !inputs.rehearsal
         # Build on the matching native host so pnpm and electron-builder both
         # select the correct native dependencies for arm64 or Intel.
+        # Retry transient Apple notarytool S3 multipart upload timeouts.
         run: |
           ulimit -n 65536 || ulimit -n 32768 || ulimit -n 16384 || ulimit -n 10240
           echo "open files limit: $(ulimit -n)"
-          pnpm -F @traderalice/desktop exec electron-builder --projectDir ../.. --publish never --${{ inputs.arch }}
+          for attempt in 1 2 3; do
+            rm -rf dist/electron-app
+            if pnpm -F @traderalice/desktop exec electron-builder --projectDir ../.. --publish never --${{ inputs.arch }}; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::electron-builder / notarytool failed on attempt ${attempt}/3; retrying in 15s..."
+              sleep 15
+            fi
+          done
+          exit 1
         env:
           CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
