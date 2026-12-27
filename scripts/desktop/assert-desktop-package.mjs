@@ -17,6 +17,15 @@ export const RESOURCE_ROOT_RELATIVE_CANDIDATES = [
   'linux-unpacked/resources/runtime',
 ]
 
+export const DEFAULT_SCRIPT_REQUIRED_FILES = [
+  'default/datafeeds/yfinance.ts',
+  'default/newsfeeds/yfinance.ts',
+  'default/brokers/_sdk.ts',
+  'default/brokers/alpaca/index.ts',
+  'default/brokers/ibkr/index.ts',
+  'default/brokers/ccxt/index.ts',
+]
+
 export const BASE_REQUIRED_FILES = [
   'package.json',
   'ui/dist/index.html',
@@ -28,6 +37,7 @@ export const BASE_REQUIRED_FILES = [
   'ui/dist/companion/bubble-speech.png',
   'ui/dist/companion/click.wav',
   'ui/dist/companion/NOTICE.md',
+  ...DEFAULT_SCRIPT_REQUIRED_FILES,
   'src/workspaces/cli/bin/openalice-cli.cjs',
   'src/workspaces/cli/bin/alice',
   'src/workspaces/cli/bin/alice.cmd',

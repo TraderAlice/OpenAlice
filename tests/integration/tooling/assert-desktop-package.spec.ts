@@ -7,7 +7,12 @@ import { describe, expect, it } from 'vitest'
 
 import { createPackageWithOptions, uncache } from '@electron/asar'
 
-import { ASAR_REQUIRED_FILES, BASE_REQUIRED_FILES, assertDesktopPackage } from '../../../scripts/desktop/assert-desktop-package.mjs'
+import {
+  ASAR_REQUIRED_FILES,
+  BASE_REQUIRED_FILES,
+  DEFAULT_SCRIPT_REQUIRED_FILES,
+  assertDesktopPackage,
+} from '../../../scripts/desktop/assert-desktop-package.mjs'
 
 const PI_CLI = 'vendor/pi/node_modules/@earendil-works/pi-coding-agent/dist/cli.js'
 
@@ -95,7 +100,14 @@ describe('assertDesktopPackage', () => {
     for (const file of ['dist/main.js', 'dist/electron/main.js', 'services/connector/dist/connector.cjs']) {
       expect(selected(file), file).toBe(true)
     }
-    for (const file of ['default/alice-harness.json', 'ui/dist/index.html', 'vendor/pi/package.json', 'src/main.ts', 'docs/README.md']) {
+    for (const file of [
+      'default/alice-harness.json',
+      ...DEFAULT_SCRIPT_REQUIRED_FILES,
+      'ui/dist/index.html',
+      'vendor/pi/package.json',
+      'src/main.ts',
+      'docs/README.md',
+    ]) {
       expect(selected(file), file).toBe(false)
     }
     const dependencyFilter = getNodeModuleFileMatcher(root, destination, expand, config[platform], info).createFilter()
@@ -244,6 +256,34 @@ describe('assertDesktopPackage', () => {
 
       expect(result.ok).toBe(false)
       expect(result.errors.join('\n')).toContain('dugite\'s embedded Git payload is forbidden')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects packages missing scriptified default brokers, datafeeds, or newsfeeds in runtime/', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'openalice-package-missing-scripts-'))
+    try {
+      const appRoot = join(root, 'mac-arm64/OpenAlice.app/Contents/Resources/runtime')
+      await writeBasePackage(appRoot, { ...piManifest(), ...searchToolsManifest('darwin-arm64') })
+      writeSearchToolFiles(appRoot, 'darwin-arm64')
+      writePackageFile(join(dirname(appRoot), 'app.asar.unpacked'), 'node_modules/dugite/git/bin/git')
+
+      rmSync(join(appRoot, 'default/datafeeds/yfinance.ts'))
+      rmSync(join(appRoot, 'default/newsfeeds/yfinance.ts'))
+      rmSync(join(appRoot, 'default/brokers/_sdk.ts'))
+      rmSync(join(appRoot, 'default/brokers/alpaca/index.ts'))
+      rmSync(join(appRoot, 'default/brokers/ibkr/index.ts'))
+      rmSync(join(appRoot, 'default/brokers/ccxt/index.ts'))
+
+      const result = assertDesktopPackage({ packageRoot: root, repoRoot: root, arch: 'arm64' })
+
+      expect(result.ok).toBe(false)
+      const errors = result.errors.join('\n')
+      expect(errors).toContain('is missing required packaged files:')
+      for (const file of DEFAULT_SCRIPT_REQUIRED_FILES) {
+        expect(errors).toContain(`  - ${file}`)
+      }
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
