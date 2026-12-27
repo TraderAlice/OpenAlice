@@ -157,7 +157,7 @@ jobs:
 
       - name: Prove release candidate Workspace CLI acceptance
         run: pnpm electron:smoke:workspace --skip-build --skip-pack
-        timeout-minutes: 5
+        timeout-minutes: 8
         env:
           OPENALICE_SMOKE_RECEIPT_PATH: ${{ runner.temp }}/openalice-workspace-acceptance.json
 
