@@ -10,9 +10,9 @@ describe('ActivityBar navigation hierarchy', () => {
     const system = NAV_SECTIONS.find((section) => section.sectionLabel === 'System')
 
     expect(primary?.items.map((item) => item.page)).toEqual([
-      'market',
       'canvas',
       'chat',
+      'market',
       'commander',
       'inbox',
       'issue',
@@ -93,17 +93,12 @@ describe('ActivityBar navigation hierarchy', () => {
     expect(shownPrimary?.items.map((item) => item.page)).toContain('office')
     expect(shownPrimary?.items.map((item) => item.page)).toContain('prediction')
     expect(shownPrimary?.items.map((item) => item.page)).toContain('commander')
-    expect(shownPrimary?.items[0]?.page).toBe('market')
-    expect(shownPrimary?.items[1]?.page).toBe('canvas')
-    expect(shownPrimary?.items[2]?.page).toBe('chat')
-
-    const canvasDisabled = filterNavSections(NAV_SECTIONS, {
-      office: false,
-      autoPrediction: false,
-      commander: false,
-      canvas: false,
-    })
-    expect(canvasDisabled.find((section) => section.id === 'primary')?.items.map((i) => i.page)).not.toContain('canvas')
+    expect(shownPrimary?.items[0]?.page).toBe('canvas')
+    expect(shownPrimary?.items[1]?.page).toBe('chat')
+    expect(shownPrimary?.items[2]?.page).toBe('market')
+    // Graduated Canvas stays visible even when all Beta flags are false
+    expect(hiddenPrimary?.items[0]?.page).toBe('canvas')
+    expect(hiddenPrimary?.items[1]?.page).toBe('chat')
   })
 
   it('flattens saved Beta entries consistently in the rail and editor', () => {
@@ -119,13 +114,11 @@ describe('ActivityBar navigation hierarchy', () => {
     expect(rail.map(group => group.id)).toEqual(['primary'])
     expect(rail[0].items.map(item => item.page)).not.toContain('prediction')
     expect(rail[0].items.map(item => item.page)).not.toContain('office')
-    expect(rail[0].items.map(item => item.page)).toContain('canvas')
-
-    const railWithoutCanvas = joinNavLayout(NAV_SECTIONS, layout, { office: false, autoPrediction: false, canvas: false })
-    expect(railWithoutCanvas[0].items.map(item => item.page)).not.toContain('canvas')
+    expect(rail[0].items[0]?.page).toBe('canvas')
+    expect(rail[0].items[1]?.page).toBe('chat')
 
     const railWithPrediction = joinNavLayout(NAV_SECTIONS, layout, { office: false, autoPrediction: true })
-    expect(railWithPrediction[0].items.map(item => item.page).slice(-3)).toEqual(['market', 'canvas', 'prediction'])
+    expect(railWithPrediction[0].items.map(item => item.page).slice(-2)).toEqual(['market', 'prediction'])
     const editor = editorGroupsFromLayout(NAV_SECTIONS, layout)
     expect(editor.some(group => group.id === 'beta')).toBe(false)
     expect(editor[0].items.find(item => item.page === 'portfolio')?.hidden).toBe(true)

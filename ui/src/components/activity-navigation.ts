@@ -67,11 +67,10 @@ export interface EditorNavGroup {
 
 export function filterNavSections(
   sections: readonly NavSection[],
-  flags: { office: boolean; autoPrediction?: boolean; commander?: boolean; canvas?: boolean },
+  flags: { office: boolean; autoPrediction?: boolean; commander?: boolean },
 ): NavSection[] {
   return sections.flatMap((section) => {
     const items = section.items.filter((item) => {
-      if (item.page === 'canvas' && flags.canvas === false) return false
       if (item.page === 'office' && !flags.office) return false
       if (item.page === 'prediction' && !flags.autoPrediction) return false
       if (item.page === 'commander' && !flags.commander) return false
@@ -82,17 +81,18 @@ export function filterNavSections(
 }
 
 export const NAV_SECTIONS: NavSection[] = [
-  // Market is the trading workspace front door, with Quick Start right below
-  // for ad-hoc AI tasks. Workspaces is deliberately absent: it is the
-  // engineering container/debug surface beneath conversations.
+  // Canvas is the spatial trading front door, followed immediately by Quick Start
+  // for ad-hoc AI tasks and Market as the backing market & component library.
+  // Workspaces is deliberately absent: it is the engineering container/debug
+  // surface beneath conversations.
   {
     id: 'primary',
     sectionLabel: '',
     items: [
-      // News is a Market navigator leaf, not a rail item.
-      { page: 'market',     labelKey: 'nav.item.market',     icon: BarChart3, defaultTab: { kind: 'market-list', params: {} } },
       { page: 'canvas',     labelKey: 'nav.item.canvas',     icon: LayoutGrid, defaultTab: { kind: 'canvas', params: {} } },
       { page: 'chat',       labelKey: 'nav.quickStart',      icon: SquarePen, defaultTab: { kind: 'quick-start', params: {} } },
+      // News is a Market navigator leaf, not a rail item.
+      { page: 'market',     labelKey: 'nav.item.market',     icon: BarChart3, defaultTab: { kind: 'market-list', params: {} } },
       { page: 'commander',  labelKey: 'nav.item.commander',  icon: Compass, defaultTab: { kind: 'commander', params: {} } },
       { page: 'inbox',      labelKey: 'nav.item.inbox',      icon: Inbox, defaultTab: { kind: 'inbox', params: {} } },
       { page: 'issue',      labelKey: 'nav.item.issue',      icon: ListChecks, defaultTab: { kind: 'issue', params: {} } },
@@ -144,7 +144,7 @@ function pageAllowedForProduct(page: Page, product?: string | null): boolean {
 export function joinNavLayout(
   catalog: readonly NavSection[],
   layout: UiLayout,
-  flags: { product?: string | null; office: boolean; autoPrediction?: boolean; commander?: boolean; canvas?: boolean },
+  flags: { product?: string | null; office: boolean; autoPrediction?: boolean; commander?: boolean },
 ): NavSection[] {
   const catalogIndex = catalogByPage(catalog)
   const normalized = normalizeUiLayout(layout)
@@ -154,7 +154,6 @@ export function joinNavLayout(
     const items = group.items.flatMap((page) => {
       if (hidden.has(page)) return []
       if (!pageAllowedForProduct(page, flags.product)) return []
-      if (page === 'canvas' && flags.canvas === false) return []
       if (page === 'office' && !flags.office) return []
       if (page === 'prediction' && !flags.autoPrediction) return []
       if (page === 'commander' && !flags.commander) return []

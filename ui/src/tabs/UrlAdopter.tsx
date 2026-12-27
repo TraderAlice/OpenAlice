@@ -30,7 +30,7 @@ export function UrlAdopter() {
       <Routes>
         {/* Adopt the launch surface directly so a previously focused tab cannot
             race a redirect and replace the default entry during startup. */}
-        <Route path="/" element={<AdoptTraderStatic spec={{ kind: 'market-list', params: {} }} fallback="/quick-start" />} />
+        <Route path="/" element={<AdoptTraderStatic spec={{ kind: 'canvas', params: {} }} fallback="/quick-start" />} />
         <Route path="/quick-start" element={<AdoptStatic spec={{ kind: 'quick-start', params: {} }} />} />
         <Route path="/commander" element={<AdoptStatic spec={{ kind: 'commander', params: {} }} />} />
         <Route path="/design/:project" element={<AdoptDesignProject />} />

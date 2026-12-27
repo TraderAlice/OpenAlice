@@ -144,7 +144,6 @@ export function ActivityBar({
   const officeNav = useBetaFeatures((s) => s.office)
   const autoPredictionNav = useBetaFeatures((s) => s.autoPrediction)
   const commanderNav = useBetaFeatures((s) => s.commander)
-  const canvasNav = useBetaFeatures((s) => s.canvas)
   const { layout } = useUiLayout()
   const navSections = useMemo(
     () => joinNavLayout(NAV_SECTIONS, layout, {
@@ -152,11 +151,10 @@ export function ActivityBar({
       office: officeNav,
       autoPrediction: autoPredictionNav,
       commander: commanderNav,
-      canvas: canvasNav,
     })
       .map(section => ({ ...section, items: section.items.filter(item => item.page !== 'auto-quant' && item.page !== 'prediction') }))
       .filter(section => section.items.length > 0),
-    [layout, officeNav, autoPredictionNav, commanderNav, canvasNav, project?.product],
+    [layout, officeNav, autoPredictionNav, commanderNav, project?.product],
   )
   const selectedSidebar = useWorkspace((state) => state.selectedSidebar)
   const focusedKind = useWorkspace((state) => getFocusedTab(state)?.spec.kind)

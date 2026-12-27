@@ -53,11 +53,11 @@ function projectBetaSlice(state = useExperimentsStore.getState()): BetaFeaturesS
     office: selectDrawnExperimentValue(state, 'office'),
     autoPrediction: selectDrawnExperimentValue(state, 'autoPrediction'),
     commander: selectDrawnExperimentValue(state, 'commander'),
-    canvas: selectDrawnExperimentValue(state, 'canvas'),
+    canvas: true,
     setOffice: (office: boolean) => state.setSavedValue('office', office),
     setAutoPrediction: (autoPrediction: boolean) => state.setSavedValue('autoPrediction', autoPrediction),
     setCommander: (commander: boolean) => state.setSavedValue('commander', commander),
-    setCanvas: (canvas: boolean) => state.setSavedValue('canvas', canvas),
+    setCanvas: () => {},
   }
 }
 
