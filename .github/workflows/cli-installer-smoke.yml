@@ -143,7 +143,7 @@ jobs:
         with:
           bun-version-file: ".bun-version"
 
-      - run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing' --filter='!./packages/uta-broker-*'
+      - run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing'
 
       - run: pnpm build:server
 
@@ -245,7 +245,7 @@ jobs:
           node-version: 22.19.0
           cache: pnpm
 
-      - run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing' --filter='!./packages/uta-broker-*'
+      - run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing'
 
       - name: Build platform-neutral server inputs
         run: pnpm build:server
@@ -265,47 +265,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  build-dev-broker-packs:
-    if: github.event_name == 'push'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-15, platform: darwin, arch: arm64 }
-          - { os: macos-15-intel, platform: darwin, arch: x64 }
-          - { os: ubuntu-24.04, platform: linux, arch: x64 }
-          - { os: ubuntu-24.04-arm, platform: linux, arch: arm64 }
-          - { os: windows-latest, platform: win32, arch: x64 }
-          - { os: windows-11-arm, platform: win32, arch: arm64 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
-    env:
-      OPENALICE_DEV_COMMIT: ${{ github.sha }}
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22.19.0
-          architecture: ${{ matrix.arch }}
-          cache: pnpm
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
-      - run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing'
-      - run: pnpm broker-packs:build:compiled
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dev-broker-${{ matrix.platform }}-${{ matrix.arch }}
-          path: |
-            dist/broker-packs/*.json
-            dist/broker-packs/*.tgz
-          if-no-files-found: error
-          compression-level: 0
-
   build-dev-cli:
-    needs: [build-dev-cli-neutral, build-dev-broker-packs]
+    needs: build-dev-cli-neutral
     if: github.event_name == 'push'
     name: Build dev native CLI (${{ matrix.platform }}-${{ matrix.arch }})
     strategy:
@@ -341,7 +302,7 @@ jobs:
         with:
           bun-version-file: ".bun-version"
 
-      - run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing' --filter='!./packages/uta-broker-*'
+      - run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing'
 
       - name: Download platform-neutral inputs
         uses: actions/download-artifact@v4
@@ -357,13 +318,7 @@ jobs:
           --commit "$GITHUB_SHA"
           --install
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: dev-broker-${{ matrix.platform }}-${{ matrix.arch }}
-          path: dist/dev-broker-packs
       - name: Build native CLI
-        env:
-          OPENALICE_DEV_COMMIT: ${{ github.sha }}
         run: pnpm build:bun:release
 
       - name: Name the native acceptance report
@@ -385,14 +340,13 @@ jobs:
           retention-days: 7
 
   build-dev-cli-windows:
-    needs: [build-dev-cli-neutral, build-dev-broker-packs]
+    needs: build-dev-cli-neutral
     if: github.event_name == 'push'
     uses: ./.github/workflows/windows-cli-preview.yml
     with:
       channel_build: true
       artifact_prefix: dev-cli
       neutral_inputs: true
-      dev_broker_packs: true
       native_acceptance: false
 
   publish-dev-cli-candidate:
@@ -412,12 +366,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: dev-cli-*
-          path: dist/dev-cli-candidates
-          merge-multiple: true
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: dev-broker-*
           path: dist/dev-cli-candidates
           merge-multiple: true
 

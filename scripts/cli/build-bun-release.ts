@@ -63,6 +63,9 @@ for (const required of [
   'templates/chat/bootstrap.mjs',
   'templates/auto-quant-v2/bootstrap.mjs',
   'src/workspaces/cli/bin/pi-session-provider.ts',
+  'default/datafeeds/yfinance.ts',
+  'default/newsfeeds/yfinance.ts',
+  'default/brokers/ibkr/index.ts',
 ]) {
   await stat(join(repositoryRoot, required)).catch(() => {
     throw new Error(`required Bun release input is missing: ${required}`)
