@@ -3,9 +3,9 @@
  * built-in Skills, managed templates, and source-backed Harnesses across every
  * active Workspace. `autoUpdateAutoQuant` and `autoUpdateAutoPrediction` remain
  * mirrored on the wire for backwards compatibility with older clients. */
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
+import { atomicWriteFile } from './atomic-write.js'
 import { dataPath } from './paths.js'
 
 const inputSchema = z.object({
@@ -76,10 +76,7 @@ let pending: Promise<unknown> = Promise.resolve()
 export function saveUpdatePreferences(input: UpdatePreferencesInput, path = updatePreferencesPath()): Promise<UpdatePreferences> {
   const run = pending.catch(() => undefined).then(async () => {
     const value = normalizeUpdatePreferences({ ...input, schemaVersion: 2 })
-    await mkdir(dirname(path), { recursive: true })
-    const temp = `${path}.${process.pid}.tmp`
-    await writeFile(temp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 })
-    await rename(temp, path)
+    await atomicWriteFile(path, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 })
     return value
   })
   pending = run

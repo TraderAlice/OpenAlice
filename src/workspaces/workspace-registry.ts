@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
+import { atomicWriteFile } from '../core/atomic-write.js';
 import type { Logger } from './logger.js';
 
 export interface WorkspaceMeta {
@@ -120,14 +120,7 @@ export class WorkspaceRegistry {
         version: 1,
         workspaces: Array.from(this.byId.values()),
       };
-      const tmp = `${this.path}.${randomUUID()}.tmp`;
-      try {
-        await writeFile(tmp, JSON.stringify(payload, null, 2), 'utf8');
-        await rename(tmp, this.path);
-      } catch (error) {
-        await rm(tmp, { force: true }).catch(() => undefined);
-        throw error;
-      }
+      await atomicWriteFile(this.path, JSON.stringify(payload, null, 2));
     });
     this.flushQueue = pending.catch(() => undefined);
     return pending;

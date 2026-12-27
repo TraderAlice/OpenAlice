@@ -1,6 +1,7 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { atomicWriteFile } from '../core/atomic-write.js'
 import { userDataHome } from '../core/paths.js'
 import {
   readQuickChatPreferences, readAutoQuantPreferences, readAutoPredictionPreferences,
@@ -46,7 +47,7 @@ async function prepareUnlocked(
     if (!request.pending.includes(kind)) request.pending.push(kind)
   }
   await mkdir(home, { recursive: true })
-  await writeFile(path, JSON.stringify(request, null, 2) + '\n', { mode: 0o600 })
+  await atomicWriteFile(path, JSON.stringify(request, null, 2) + '\n', { mode: 0o600 })
   for (const kind of [...new Set(request.pending)]) {
     options.onProgress?.(kind)
     try {
@@ -78,9 +79,7 @@ async function prepareUnlocked(
       request.errors = { ...request.errors, [kind]: message }
       options.onProgress?.(kind, message)
     }
-    const temp = `${path}.tmp`
-    await writeFile(temp, JSON.stringify(request, null, 2) + '\n', { mode: 0o600 })
-    await rename(temp, path)
+    await atomicWriteFile(path, JSON.stringify(request, null, 2) + '\n', { mode: 0o600 })
   }
 }
 
