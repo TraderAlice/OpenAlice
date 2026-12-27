@@ -332,6 +332,11 @@ export function serveWrappedBrokerClass(opts: {
     return obj
   }
 
+  const isKeylessParams = (params: Record<string, unknown>): boolean => {
+    const ctx = (params['_context'] ?? params) as { keyless?: unknown; config?: Record<string, unknown> }
+    return ctx.keyless === true || ctx.config?.['keyless'] === true
+  }
+
   const ensureActive = async (params: Record<string, unknown>) => {
     if (active) return active
     const ctx = (params['_context'] ?? params) as {
@@ -421,6 +426,9 @@ export function serveWrappedBrokerClass(opts: {
     },
 
     getAccount: async (params) => {
+      if (isKeylessParams(params)) {
+        return { baseCurrency: 'USD', netLiquidation: '0', totalCashValue: '0', unrealizedPnL: '0' }
+      }
       const inst = await ensureActive(params)
       if (params['usdRates'] && typeof params['usdRates'] === 'object') {
         inst.setUsdRates?.(params['usdRates'] as Record<string, string>)
@@ -429,6 +437,7 @@ export function serveWrappedBrokerClass(opts: {
     },
 
     getPositions: async (params) => {
+      if (isKeylessParams(params)) return []
       const { broker } = await ensureActive(params)
       const positions = await broker.getPositions(params['subAccountId'] as string | undefined)
       for (const p of positions) stampContract(broker, p.contract)
@@ -436,6 +445,7 @@ export function serveWrappedBrokerClass(opts: {
     },
 
     getOrders: async (params) => {
+      if (isKeylessParams(params)) return []
       const { broker } = await ensureActive(params)
       const ids = Array.isArray(params['orderIds']) ? params['orderIds'].map(String) : []
       const orders = await broker.getOrders(ids)
@@ -444,6 +454,7 @@ export function serveWrappedBrokerClass(opts: {
     },
 
     getOrder: async (params) => {
+      if (isKeylessParams(params)) return null
       const { broker } = await ensureActive(params)
       const ord = await broker.getOrder(
         String(params['orderId'] ?? ''),
@@ -454,6 +465,7 @@ export function serveWrappedBrokerClass(opts: {
     },
 
     getOpenOrders: async (params) => {
+      if (isKeylessParams(params)) return []
       const { broker } = await ensureActive(params)
       if (!broker.getOpenOrders) return []
       const orders = await broker.getOpenOrders()

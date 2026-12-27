@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { bunReleaseContentIdentity } from '../../../scripts/cli/bun-release-content-identity.mjs'
 import { pinnedBunVersion } from '../../../scripts/cli/bun-toolchain.mjs'
 import { fixtureMachO } from '../../../scripts/fixtures/macho.mjs'
-import { parseTarEntryList, verifyCliReleaseArchive, verifyCliReleaseDirectory } from '../../../scripts/cli/verify-cli-release.mjs'
+import { parseTarEntryList, verifyCliReleaseArchive, verifyCliReleaseDirectory, win32TarFileMode } from '../../../scripts/cli/verify-cli-release.mjs'
 
 const roots = []
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -89,6 +89,11 @@ describe.skipIf(process.platform === 'win32')('final CLI archive gate', () => {
       'openalice-cli-0.95.0-win32-x64/bin/openalice.exe',
     ])
     expect(parseTarEntryList('openalice-cli-0.95.0-win32-x64/bad\rname.txt\r\n')[0]).toContain('\r')
+  })
+  it('synthesizes Windows bsdtar executable bits on .exe/.cmd/.bat entries to match POSIX extraction', () => {
+    expect(win32TarFileMode('bin/openalice.exe', 0o666)).toBe(0o777)
+    expect(win32TarFileMode('share/openalice/src/workspaces/cli/bin/alice.cmd', 0o666)).toBe(0o777)
+    expect(win32TarFileMode('share/openalice/package.json', 0o666)).toBe(0o666)
   })
 })
 

@@ -1,5 +1,5 @@
 import { isVersion } from '../../packages/update-lifecycle/src/release-policy.js'
-import { verifyCliReleaseArchive } from './verify-cli-release.mjs'
+import { verifyCliReleaseArchive, win32TarFileMode } from './verify-cli-release.mjs'
 import { requireBunVersion } from './bun-toolchain.mjs'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -141,8 +141,9 @@ async function files(directory: string): Promise<Array<{ path: string; type: 'fi
     if (entry.isDirectory()) result.push(...await files(path))
     else if (entry.isFile()) {
       const bytes = await readFile(path)
-      result.push({ path: relative(release, path).replaceAll('\\', '/'), type: 'file',
-        bytes: bytes.length, mode: (await stat(path)).mode & 0o777, sha256: sha256(bytes) })
+      const relPath = relative(release, path).replaceAll('\\', '/')
+      result.push({ path: relPath, type: 'file',
+        bytes: bytes.length, mode: win32TarFileMode(relPath, (await stat(path)).mode), sha256: sha256(bytes) })
     } else throw new Error(`Windows preview cannot contain special files: ${path}`)
   }
   return result
