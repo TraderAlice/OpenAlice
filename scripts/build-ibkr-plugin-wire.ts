@@ -35,6 +35,9 @@ try {
     sourcemap: false,
     clean: false,
     silent: true,
+    esbuildOptions(options) {
+      options.conditions = ['openalice-source', ...(options.conditions ?? [])]
+    },
   })
 } finally {
   await rm(entryFile, { force: true })
