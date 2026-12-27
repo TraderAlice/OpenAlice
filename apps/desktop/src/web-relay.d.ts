@@ -29,7 +29,7 @@ export declare function writeStartupTarget(target: { machine: string; project: s
 
 export declare class ClientUpdateService {
   readonly currentVersion: string
-  constructor(options?: { path?: string; kind?: 'cli' | 'desktop'; discover?: (currentVersion: string) => Promise<Omit<import('@traderalice/update-lifecycle').ClientReleaseObservation, 'currentVersion'>> })
+  constructor(options?: { path?: string; kind?: 'cli' | 'desktop'; discover?: (currentVersion: string, preferences: import('@traderalice/update-lifecycle').ClientUpdatePreferences) => Promise<Omit<import('@traderalice/update-lifecycle').ClientReleaseObservation, 'currentVersion'>> })
   snapshot(): Promise<import('@traderalice/update-lifecycle').ClientUpdateSnapshot>
   check(): Promise<import('@traderalice/update-lifecycle').ClientUpdateSnapshot>
   activate(): void

@@ -3,7 +3,7 @@ export * from './release-policy.js'
 
 export { DiscoveryStore, type DiscoverySnapshot } from './discovery.js'
 export { verifyReleaseEvidence, type ReleaseEvidence, type ReleaseVerification } from './verification.js'
-export type { ClientUpdatePreferences, ClientReleaseObservation, ClientUpdateSnapshot, NativeUpdaterStatus, UpdaterInstallStage } from './client.js'
+export type { ClientUpdateChannel, ClientUpdatePreferences, ClientReleaseObservation, ClientUpdateSnapshot, NativeUpdaterStatus, UpdaterInstallStage } from './client.js'
 export * from './runtime.js'
 
 export * from './coordinator.js'

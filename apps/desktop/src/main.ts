@@ -518,7 +518,7 @@ function configureDesktopUpdates(win: BrowserWindow, updateAttemptPath: string):
   const clientUpdates = new ClientUpdateService({
     kind: 'desktop',
     path: join(app.getPath('userData'), 'client-updates.json'),
-    discover: nativeUpdates.discover,
+    discover: (_currentVersion, prefs) => nativeUpdates.discover(prefs.channel),
   })
   ipcMain.handle('openalice:client-updates:status', () => clientUpdates.snapshot())
   ipcMain.handle('openalice:client-updates:check', () => clientUpdates.check())

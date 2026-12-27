@@ -1,4 +1,4 @@
-import { appendFileSync, copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createCandidateIdentity, verifyCandidateIdentity, createCandidateAcceptance, verifyCandidateAcceptance } from '../cli/release-candidate-identity.mjs'
@@ -51,6 +51,10 @@ export function stageDesktopCandidates({ inputDirectory, receiptsDirectory, outp
   const names = new Set()
   for (const [runner, platform, arch] of [['macOS', 'darwin', 'arm64'], ['macOS', 'darwin', 'x64'], ['Windows', 'win32', 'x64']]) {
     const directory = join(inputDirectory, `release-assets-${runner}-${arch}`)
+    // Beta releases skip the slow Intel macOS runner; stable requires all three targets.
+    if (channel === 'beta' && platform === 'darwin' && arch === 'x64' && !existsSync(directory)) {
+      continue
+    }
     // These manifests are downloaded from the selected workflow's build jobs,
     // not supplied by arbitrary external callers. Pin product identity again.
     const identity = readJson(join(directory, DESKTOP_CANDIDATE_MANIFEST))

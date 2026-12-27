@@ -1134,6 +1134,8 @@ export const zh: Resources = {
       checkNow: '立即检查', checking: '检查中…', statusTitle: '当前安装',
       appCheck: '自动检查后端更新', appCheckDescription: '提示当前 AliceProject 后端的可用更新。',
       clientCheck: '自动检查本机客户端更新', clientCheckDescription: '偏好保存在本机，切换项目不会改变此设置。',
+      releaseChannel: '客户端更新通道', releaseChannelDescription: '在正式稳定版（Stable）与抢先体验版（Beta）之间直接切换并原地升级，无需重新手动下载安装包。',
+      channelStable: 'Stable 正式版', channelBeta: 'Beta 预览版',
       autoQuant: '自动更新 Auto Quant', autoQuantDescription: '跟随上游最新稳定版本；合并受阻时等待审阅。',
       autoPrediction: '自动更新 Auto Prediction', autoPredictionDescription: '跟随上游最新稳定版本；合并受阻时等待审阅。',
       autoUpdateWorkspaces: '自动升级 Workspace', autoUpdateWorkspacesDescription: '自动为项目内所有活跃 Workspace 同步内置 Skills、托管模板和 Harness 仓库；运行中或有冲突时静默延后，绝不覆盖本地修改。',

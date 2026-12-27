@@ -282,22 +282,17 @@ jobs:
 
   # Each matrix entry owns its build -> upgrade dependency. A fast platform
   # never waits for another platform's build; final publication joins them all.
+  # Beta skips the slow legacy Intel macOS runner; stable builds all 3 targets.
   build-desktop:
     permissions:
       contents: read
       actions: read
-    needs: release
+    needs: [release, build-cli-neutral]
     if: needs.release.outputs.created == 'true'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-15
-            arch: arm64
-          - os: macos-15-intel
-            arch: x64
-          - os: windows-latest
-            arch: x64
+        include: ${{ fromJson(needs.release.outputs.channel == 'beta' && '[{"os":"macos-15","arch":"arm64"},{"os":"windows-latest","arch":"x64"}]' || '[{"os":"macos-15","arch":"arm64"},{"os":"macos-15-intel","arch":"x64"},{"os":"windows-latest","arch":"x64"}]') }}
     uses: ./.github/workflows/release-desktop-platform.yml
     with:
       os: ${{ matrix.os }}
@@ -307,6 +302,7 @@ jobs:
       candidate-run: ${{ inputs.candidate-run }}
       verifier-sha: ${{ needs.release.outputs.verifier_sha }}
       version: ${{ needs.release.outputs.version }}
+      neutral-artifact: release-neutral-inputs
     secrets:
       MACOS_CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
       MACOS_CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}

@@ -2,7 +2,11 @@ import type { ReleaseDecision } from './index.js'
 import type { DiscoverySnapshot } from './discovery.js'
 
 /** Local host policy. Never read from the selected backend's AliceProject. */
-export interface ClientUpdatePreferences { autoCheck: boolean }
+export type ClientUpdateChannel = 'stable' | 'beta'
+export interface ClientUpdatePreferences {
+  autoCheck: boolean
+  channel?: ClientUpdateChannel
+}
 export interface ClientReleaseObservation {
   status: ReleaseDecision['status'] | 'unsupported'
   reason?: ReleaseDecision['reason']

@@ -27,6 +27,9 @@ on:
       version:
         type: string
         default: ''
+      neutral-artifact:
+        type: string
+        default: ''
     secrets:
       MACOS_CSC_LINK:
         required: false
@@ -62,7 +65,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ inputs.os == 'macos-15-intel' && '' || 'pnpm' }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --filter='!@traderalice/landing'
@@ -74,7 +77,31 @@ jobs:
         run: |
           node -e "const{existsSync}=require('fs');const{dirname,join}=require('path');const g=join(dirname(require.resolve('dugite/package.json')),'git');if(!existsSync(g)){console.error('dugite embedded git MISSING at '+g);process.exit(1)}console.log('dugite embedded git OK '+g)"
 
+      - name: Download prebuilt platform-neutral UI and package dists
+        if: inputs.neutral-artifact != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.neutral-artifact }}
+          path: dist/release-neutral-inputs
+
+      - name: Verify and install platform-neutral inputs
+        if: inputs.neutral-artifact != ''
+        shell: bash
+        run: >-
+          node scripts/cli/prepare-cli-neutral-inputs.mjs verify
+          --repository-root . --input-dir dist/release-neutral-inputs
+          --commit "$CANDIDATE_SOURCE_SHA" --install
+
+      - name: Build Alice + UTA + desktop shell (reusing neutral inputs)
+        if: inputs.neutral-artifact != ''
+        run: |
+          pnpm prebuild:server
+          pnpm --filter @traderalice/connector-service --filter @traderalice/openalice-cli build
+          pnpm exec tsup src/main.ts --format esm
+          pnpm electron:tsc
+
       - name: Build Alice + UTA + desktop shell
+        if: inputs.neutral-artifact == ''
         run: pnpm electron:build
 
       - name: Vendor managed workspace runtime
@@ -246,7 +273,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ inputs.os == 'macos-15-intel' && '' || 'pnpm' }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --filter='!@traderalice/landing'
