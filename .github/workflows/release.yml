@@ -250,6 +250,8 @@ jobs:
     needs: release
     if: needs.release.outputs.created == 'true' && needs.release.outputs.channel == 'stable'
     uses: ./.github/workflows/ci.yml
+    with:
+      bounded_release_gate: true
     permissions:
       contents: read
 
