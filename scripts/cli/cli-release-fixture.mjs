@@ -1,4 +1,5 @@
 import { signCliMacOS } from './sign-cli-macos.mjs'
+import { rehashAdhocMachOSignature } from './macho-signature.mjs'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
@@ -95,7 +96,17 @@ export function rewriteExpandedCliRelease({ releaseRoot, fromVersion, toVersion 
     throw new Error(`native executable did not contain embedded version ${fromVersion}`)
   }
   writeFileSync(executablePath, executable)
-  if (isMachO(executable)) signCliMacOS(executablePath, release.arch)
+  if (isMachO(executable)) {
+    try {
+      signCliMacOS(executablePath, release.arch)
+    } catch (error) {
+      if (process.platform !== 'darwin' && error instanceof Error && error.message.includes('requires the macOS build runner')) {
+        writeFileSync(executablePath, rehashAdhocMachOSignature(readFileSync(executablePath), release.arch))
+      } else {
+        throw error
+      }
+    }
+  }
   const rewrittenExecutable = readFileSync(executablePath)
   const executableSha256 = sha256(rewrittenExecutable)
 
