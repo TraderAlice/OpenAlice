@@ -18,24 +18,24 @@ const SECTION_ACCENT_STYLES: Record<
     dot: 'bg-muted-foreground/60',
   },
   emerald: {
-    surface: 'border-emerald-500/30 bg-emerald-500/[0.04]',
-    badge: 'border-emerald-500/35 bg-card/92 text-foreground',
-    dot: 'bg-emerald-500',
+    surface: 'border-success/30 bg-success/[0.04]',
+    badge: 'border-success/35 bg-card/92 text-foreground',
+    dot: 'bg-success',
   },
   blue: {
-    surface: 'border-blue-500/30 bg-blue-500/[0.04]',
-    badge: 'border-blue-500/35 bg-card/92 text-foreground',
-    dot: 'bg-blue-500',
+    surface: 'border-primary/30 bg-primary/[0.04]',
+    badge: 'border-primary/35 bg-card/92 text-foreground',
+    dot: 'bg-primary',
   },
   violet: {
-    surface: 'border-violet-500/30 bg-violet-500/[0.04]',
-    badge: 'border-violet-500/35 bg-card/92 text-foreground',
-    dot: 'bg-violet-500',
+    surface: 'border-ai-action/30 bg-ai-action/[0.04]',
+    badge: 'border-ai-action/35 bg-card/92 text-foreground',
+    dot: 'bg-ai-action',
   },
   amber: {
-    surface: 'border-amber-500/30 bg-amber-500/[0.04]',
-    badge: 'border-amber-500/35 bg-card/92 text-foreground',
-    dot: 'bg-amber-500',
+    surface: 'border-warning/30 bg-warning/[0.04]',
+    badge: 'border-warning/35 bg-card/92 text-foreground',
+    dot: 'bg-warning',
   },
 }
 
@@ -49,22 +49,22 @@ const NOTE_TONE_STYLES: Record<
   }
 > = {
   amber: {
-    border: 'border-amber-500/35',
-    bar: 'bg-amber-500',
+    border: 'border-warning/35',
+    bar: 'bg-warning',
     bg: 'bg-card',
-    icon: 'text-amber-500',
+    icon: 'text-warning',
   },
   blue: {
-    border: 'border-blue-500/35',
-    bar: 'bg-blue-500',
+    border: 'border-primary/35',
+    bar: 'bg-primary',
     bg: 'bg-card',
-    icon: 'text-blue-500',
+    icon: 'text-primary',
   },
   emerald: {
-    border: 'border-emerald-500/35',
-    bar: 'bg-emerald-500',
+    border: 'border-success/35',
+    bar: 'bg-success',
     bg: 'bg-card',
-    icon: 'text-emerald-500',
+    icon: 'text-success',
   },
   slate: {
     border: 'border-border/85',

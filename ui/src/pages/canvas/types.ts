@@ -149,26 +149,26 @@ export const CANVAS_CHANNELS: ReadonlyArray<{
   {
     id: 'emerald',
     label: 'Emerald',
-    dotClass: 'bg-emerald-500',
-    ringClass: 'ring-emerald-500/45',
+    dotClass: 'bg-success',
+    ringClass: 'ring-success/45',
   },
   {
     id: 'blue',
     label: 'Blue',
-    dotClass: 'bg-blue-500',
-    ringClass: 'ring-blue-500/45',
+    dotClass: 'bg-primary',
+    ringClass: 'ring-primary/45',
   },
   {
     id: 'violet',
     label: 'Violet',
-    dotClass: 'bg-violet-500',
-    ringClass: 'ring-violet-500/45',
+    dotClass: 'bg-ai-action',
+    ringClass: 'ring-ai-action/45',
   },
   {
     id: 'amber',
     label: 'Amber',
-    dotClass: 'bg-amber-500',
-    ringClass: 'ring-amber-500/45',
+    dotClass: 'bg-warning',
+    ringClass: 'ring-warning/45',
   },
 ]
 

@@ -42,3 +42,10 @@ export async function createBroker(config: UTAConfig, services?: BrokerServices)
   const manager = services?.scriptBrokerManager ?? await getFallbackScriptBrokerManager()
   return manager.createBroker(config, { fxService: services?.fxService })
 }
+
+export async function closeFallbackScriptBrokerManager(): Promise<void> {
+  const mgr = fallbackManager ?? (fallbackInitPromise ? await fallbackInitPromise.catch(() => null) : null)
+  fallbackManager = null
+  fallbackInitPromise = null
+  if (mgr) await mgr.closeAll()
+}
