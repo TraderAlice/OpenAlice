@@ -16,10 +16,13 @@ import {
 } from './store'
 import {
   CANVAS_GRID_SIZE,
+  CANVAS_SEMANTIC_ZOOM_THRESHOLD,
   createStarterCanvasDocumentV2,
   cycleCanvasChannel,
   findSceneNodeInList,
   flattenPageScene,
+  inferCanvasAssetTag,
+  inferCanvasBarId,
   isKlineInstanceNode,
   migrateToCanvasDocumentV2,
   snapToGrid,
@@ -525,7 +528,20 @@ describe('useTradingCanvasStore v2 SceneGraph & Auto-Layout', () => {
     expect(useTradingCanvasStore.getState().undoStack).toHaveLength(40)
   })
 
-  it('computes accurate viewports for fitAll and fitNodes without connector (0,0) skew, and preserves cursor point on zoomAtPoint', () => {
+  it('routes all A-share ticker & secid formats to eastmoney and CN-A tag', () => {
+    expect(inferCanvasBarId('equity', '000858.SZ')).toBe('eastmoney|0.000858')
+    expect(inferCanvasBarId('equity', '600519.SH')).toBe('eastmoney|1.600519')
+    expect(inferCanvasBarId('equity', '600519.SS')).toBe('eastmoney|1.600519')
+    expect(inferCanvasBarId('equity', '430047.BJ')).toBe('eastmoney|0.430047')
+    expect(inferCanvasBarId('equity', '0.000858')).toBe('eastmoney|0.000858')
+    expect(inferCanvasBarId('equity', '1.600519')).toBe('eastmoney|1.600519')
+
+    for (const sym of ['000858.SZ', '600519.SH', '600519.SS', '430047.BJ', '0.000858', '1.600519']) {
+      expect(inferCanvasAssetTag('equity', sym)).toBe('CN-A')
+    }
+  })
+
+  it('computes accurate viewports for fitAll and fitNodes without connector (0,0) skew, keeps 1440×900 above Bird’s-Eye threshold, and preserves cursor point on zoomAtPoint', () => {
     const page = getActiveCanvasPage(useTradingCanvasStore.getState().doc)
     const allVp = computeFitAllViewport(page, { width: 1280, height: 800 })
     const singleNodeVp = computeFitNodesViewport(page, ['kline-main-2'], {
@@ -533,6 +549,20 @@ describe('useTradingCanvasStore v2 SceneGraph & Auto-Layout', () => {
       height: 800,
     })
     expect(singleNodeVp.zoom).toBeGreaterThan(allVp.zoom)
+
+    // Standard 1440×900 laptop center stage (with left 240px + right 300px panels + 48px activity rail -> ~836-852px stage width)
+    // stays >= 55% semantic zoom threshold so Fit All shows live K-line charts rather than Bird's-Eye heat tiles
+    const laptop1440StageVp = computeFitAllViewport(page, { width: 836, height: 856 })
+    expect(laptop1440StageVp.zoom).toBeGreaterThanOrEqual(CANVAS_SEMANTIC_ZOOM_THRESHOLD)
+
+    // Compact 1280×800 laptop center stage (~676-692px wide) avoids dropping down to 42%, and fitting core section stays >= 60%
+    const laptop1280StageVp = computeFitAllViewport(page, { width: 676, height: 756 })
+    expect(laptop1280StageVp.zoom).toBeGreaterThan(0.47)
+    const coreSectionVp = computeFitNodesViewport(page, ['section-core-focus'], {
+      width: 676,
+      height: 756,
+    })
+    expect(coreSectionVp.zoom).toBeGreaterThanOrEqual(0.6)
 
     useTradingCanvasStore.getState().setViewport({ x: 100, y: 60, zoom: 0.8 })
     const stageRect = { left: 256, top: 0 }

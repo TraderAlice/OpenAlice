@@ -87,7 +87,7 @@ export function AssetTagBadge({
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center rounded border px-1 py-px font-mono text-[9px] leading-[13px] font-semibold uppercase tracking-wide ${tone} ${className}`}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded border px-1 py-px font-mono text-[9px] leading-[13px] font-semibold uppercase tracking-tight ${tone} ${className}`}
     >
       {tag}
     </span>
@@ -111,14 +111,14 @@ export function PctChangePill({
       : 'border-destructive/25 bg-destructive/14 text-destructive'
 
   const sizing = size === 'xs'
-    ? 'min-w-[56px] px-1.5 py-0.5 text-[11px] leading-[14px]'
+    ? 'min-w-[54px] px-1.5 py-0.5 text-[10.5px] leading-[14px]'
     : size === 'md'
       ? 'min-w-[74px] px-2.5 py-1 text-[12px] leading-[16px]'
       : 'min-w-[66px] px-2 py-0.5 text-[11.5px] leading-[16px]'
 
   return (
     <span
-      className={`inline-flex items-center justify-end rounded-md border font-mono font-semibold tabular-nums ${sizing} ${tone} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-end whitespace-nowrap rounded-md border font-mono font-semibold tabular-nums ${sizing} ${tone} ${className}`}
     >
       {formatBoardPct(pct)}
     </span>

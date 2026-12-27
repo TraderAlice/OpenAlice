@@ -15,6 +15,7 @@ import { SidebarSectionHeader } from './SidebarSectionHeader'
 import { Spinner } from './StateViews'
 import { Button } from './ui/button'
 import { inputClass, isImeComposing } from './form'
+import { parseCnAshareSymbol } from '../pages/market/overview/useMarketBoardsData'
 import { NewsMarketNavigation } from './market/NewsMarketNavigation.js'
 
 const ASSET_CLASS_COLORS: Record<string, string> = {
@@ -53,6 +54,7 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
   // Shared with the main search box — one search logic, no drift.
   const { results, loading } = useAssetSearch(query)
   const { sources: datafeedSources, bindings } = useDatafeedCatalog()
+  const eastmoneyEnabled = datafeedSources.some((s) => s.id === 'eastmoney' && s.enabled)
   const { sources: newsfeedSources, rssFeeds: newsRssFeeds } = useNewsfeedCatalog()
   const activeFeedCount = datafeedSources.filter((s) => s.active).length
   const brokenFeedCount = datafeedSources.filter((s) => s.enabled && s.health.status === 'broken').length
@@ -252,6 +254,12 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
                 ) : (
                   watchlist.map((entry) => {
                     const binding = bindingByKey.get(`${entry.assetClass}:${entry.symbol.toLowerCase()}`)
+                    const cnAshare = !binding && entry.assetClass === 'equity' ? parseCnAshareSymbol(entry.symbol) : null
+                    const inferredSource =
+                      binding?.barId
+                      ?? (cnAshare && (eastmoneyEnabled || /^[01]\.\d{6}$/.test(entry.symbol.trim()))
+                        ? `eastmoney|${cnAshare.secid}`
+                        : undefined)
                     const dotColor = binding
                       ? binding.health.status === 'healthy'
                         ? 'bg-success'
@@ -277,15 +285,15 @@ export function MarketSidebar({ onNavigate }: { onNavigate?: () => void }) {
                           )
                         }
                         active={
-                          binding
-                            ? isFocusedDetail(entry.assetClass, entry.symbol, binding.barId) || isFocusedDetail(entry.assetClass, entry.symbol)
+                          inferredSource
+                            ? isFocusedDetail(entry.assetClass, entry.symbol, inferredSource) || isFocusedDetail(entry.assetClass, entry.symbol)
                             : isFocusedDetail(entry.assetClass, entry.symbol)
                         }
                         onClick={() =>
                           openOrFocus({
                             kind: 'market-detail',
-                            params: binding
-                              ? { assetClass: entry.assetClass, symbol: entry.symbol, source: binding.barId }
+                            params: inferredSource
+                              ? { assetClass: entry.assetClass, symbol: entry.symbol, source: inferredSource }
                               : { assetClass: entry.assetClass, symbol: entry.symbol },
                           })
                         }

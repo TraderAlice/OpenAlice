@@ -70,6 +70,19 @@ type PendingDrag = {
   session: DragSession
 }
 
+function formatPinnedItemCopy(
+  rawPinnedCopy: string,
+  settingsLabel: string,
+  itemLabel: string,
+  isSettingsItem: boolean,
+): string {
+  if (isSettingsItem) return rawPinnedCopy
+  if (settingsLabel && rawPinnedCopy.startsWith(settingsLabel)) {
+    return `${itemLabel}${rawPinnedCopy.slice(settingsLabel.length)}`
+  }
+  return `${itemLabel} stays visible.`
+}
+
 function orderKey(layout: UiLayout): string {
   return layout.groups.map((group) => `${group.id}:${group.items.join(',')}`).join('|')
 }
@@ -455,7 +468,14 @@ export function ActivityBarSettingsPage() {
                       <Icon size={14} strokeWidth={1.75} className="text-muted-foreground" aria-hidden />
                       <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">{label}</span>
                       {item.pinned ? (
-                        <span className="text-[11px] text-muted-foreground">{t('settings.activityBar.pinned')}</span>
+                        <span className="text-[11px] text-muted-foreground">
+                          {formatPinnedItemCopy(
+                            t('settings.activityBar.pinned'),
+                            t('nav.item.settings'),
+                            label,
+                            (item.page as string) === 'settings',
+                          )}
+                        </span>
                       ) : (
                         <Toggle
                           size="sm"

@@ -70,6 +70,13 @@ describe('ActivityBarSettingsPage', () => {
     expect(mocks.save.mock.calls[0]?.[0].hidden).toContain('inbox')
   })
 
+  it('renders item-specific pinned copy for Quick Start instead of claiming Settings stays visible', async () => {
+    render(<ActivityBarSettingsPage />)
+
+    expect(screen.getByText('Quick Start stays visible.')).toBeTruthy()
+    expect(screen.queryByText('Settings stays visible.')).toBeNull()
+  })
+
   it('creates a custom group and can reset to the default document', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<ActivityBarSettingsPage />)

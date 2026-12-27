@@ -152,7 +152,7 @@ function KlineChartCanvasBody({
   onEnterEdit: () => void
   onExitEdit: () => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const effectiveTheme = useEffectiveTheme()
   const effectivePalette = useEffectivePalette()
   const props = node.componentProperties
@@ -178,6 +178,9 @@ function KlineChartCanvasBody({
 
     try {
       chart = createChart(el, {
+        localization: {
+          locale: i18n.language,
+        },
         layout: {
           background: { color: 'transparent' },
           textColor: colors.text,
@@ -250,6 +253,15 @@ function KlineChartCanvasBody({
       maRef.current = null
     }
   }, [effectiveTheme, effectivePalette, props.interval])
+
+  // Sync chart date-axis locale whenever UI language changes without recreating canvas
+  useEffect(() => {
+    chartRef.current?.applyOptions({
+      localization: {
+        locale: i18n.language,
+      },
+    })
+  }, [i18n.language])
 
   // Update candle, volume, and MA20 series data
   useEffect(() => {
@@ -557,9 +569,9 @@ export const CanvasKlineFrame = memo(function CanvasKlineFrame({
           {/* Frame Header Bar (Drag-Handle Friendly) */}
           <div
             data-canvas-drag-handle="true"
-            className="flex h-9 shrink-0 items-center justify-between gap-1.5 border-b border-border/75 bg-secondary/40 px-2.5"
+            className="flex h-9 shrink-0 items-center justify-between gap-1.5 border-b border-border/75 bg-secondary/40 px-2"
           >
-            <div className="flex min-w-0 items-center gap-1.5">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
               {/* Color Channel Cycling Dot */}
               <button
                 type="button"
@@ -579,12 +591,12 @@ export const CanvasKlineFrame = memo(function CanvasKlineFrame({
                 <span className={`size-2.5 rounded-full ${channelMeta.dotClass}`} />
               </button>
 
-              <span className="font-mono text-[12.5px] font-bold tracking-tight text-foreground">
+              <span className="shrink-0 whitespace-nowrap font-mono text-[12.5px] font-bold tracking-tight text-foreground">
                 {props.symbol}
               </span>
 
               {props.name && props.name !== props.symbol && node.width >= 390 && (
-                <span className="max-w-[104px] truncate text-[11px] text-muted-foreground">
+                <span className="min-w-0 truncate text-[11px] text-muted-foreground">
                   {props.name}
                 </span>
               )}
@@ -592,9 +604,9 @@ export const CanvasKlineFrame = memo(function CanvasKlineFrame({
               <AssetTagBadge tag={props.tag} />
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
               {summary && (
-                <div className="flex items-baseline gap-1 font-mono tabular-nums">
+                <div className="flex shrink-0 items-baseline gap-1 whitespace-nowrap font-mono tabular-nums">
                   <span className="text-[12px] font-semibold text-foreground">
                     {formatTerminalPrice(summary.last)}
                   </span>
@@ -613,7 +625,7 @@ export const CanvasKlineFrame = memo(function CanvasKlineFrame({
               {!compactControls && node.width >= 360 && (
                 <div
                   onPointerDown={(e) => e.stopPropagation()}
-                  className="flex items-center gap-0.5 rounded-md border border-border/65 bg-background/65 p-0.5"
+                  className="flex shrink-0 items-center gap-0.5 rounded-md border border-border/65 bg-background/65 p-0.5"
                 >
                   {OVERVIEW_INTERVALS.map((iv) => (
                     <button
@@ -624,7 +636,7 @@ export const CanvasKlineFrame = memo(function CanvasKlineFrame({
                         e.stopPropagation()
                         updateInstanceProps(node.id, { interval: iv.value })
                       }}
-                      className={`rounded px-1 py-0.5 font-mono text-[9.5px] leading-none font-medium transition-colors ${
+                      className={`shrink-0 whitespace-nowrap rounded px-1 py-0.5 font-mono text-[9.5px] leading-none font-medium transition-colors ${
                         props.interval === iv.value
                           ? 'bg-primary/15 text-primary font-semibold'
                           : 'text-muted-foreground hover:text-foreground'
@@ -636,7 +648,7 @@ export const CanvasKlineFrame = memo(function CanvasKlineFrame({
                 </div>
               )}
 
-              {node.width >= 420 && (
+              {node.width >= 460 && (
                 <button
                   type="button"
                   aria-pressed={props.showMa20}
@@ -645,7 +657,7 @@ export const CanvasKlineFrame = memo(function CanvasKlineFrame({
                     e.stopPropagation()
                     updateInstanceProps(node.id, { showMa20: !props.showMa20 })
                   }}
-                  className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] leading-none font-semibold transition-colors ${
+                  className={`shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[9.5px] leading-none font-semibold transition-colors ${
                     props.showMa20
                       ? 'border-primary/35 bg-primary/12 text-primary'
                       : 'border-border/60 bg-background/50 text-muted-foreground hover:text-foreground'
@@ -661,7 +673,7 @@ export const CanvasKlineFrame = memo(function CanvasKlineFrame({
                 onClick={handleOpenDetail}
                 title={t('canvas.openMarketDetail')}
                 aria-label={t('canvas.openMarketDetail')}
-                className="inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none"
+                className="inline-flex size-5.5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none"
               >
                 <ArrowUpRight className="size-3.5" aria-hidden />
               </button>

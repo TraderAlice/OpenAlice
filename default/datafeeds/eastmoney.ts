@@ -11,9 +11,9 @@
 
 import { readFileSync } from 'node:fs'
 
-const KLINE_URL = 'https://push2his.eastmoney.com/api/qt/stock/kline/get'
-const ULIST_URL = 'https://push2.eastmoney.com/api/qt/ulist.np/get'
-const CLIST_URL = 'https://push2.eastmoney.com/api/qt/clist/get'
+const KLINE_URL = process.env['OPENALICE_EASTMONEY_KLINE_URL'] || 'https://push2his.eastmoney.com/api/qt/stock/kline/get'
+const ULIST_URL = process.env['OPENALICE_EASTMONEY_ULIST_URL'] || 'https://push2.eastmoney.com/api/qt/ulist.np/get'
+const CLIST_URL = process.env['OPENALICE_EASTMONEY_CLIST_URL'] || 'https://push2.eastmoney.com/api/qt/clist/get'
 const QUOTE_FIELDS = 'f2,f3,f4,f5,f6,f8,f10,f12,f13,f14,f15,f16,f17,f18,f20'
 const ASHARE_FS = 'm:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23'
 const SUGGEST_URL = 'https://searchapi.eastmoney.com/api/suggest/get'
@@ -60,18 +60,18 @@ const RES_TO_KLT: Record<string, string> = {
   '1W': '102',
 }
 
-/** Normalize `1.600519`, `600519.SH`, `000858.SZ`, or bare `600519` → Eastmoney secid. */
+/** Normalize `1.600519`, `600519.SH`, `600519.SS`, `000858.SZ`, `430047.BJ`, or bare `600519` → Eastmoney secid. */
 function toSecid(symbol: string): string {
-  const trimmed = symbol.trim().toUpperCase()
+  const trimmed = symbol.trim().replace(/^eastmoney\|/i, '').toUpperCase()
   if (/^\d+\.\d+$/.test(trimmed)) return trimmed
-  const sh = trimmed.match(/^(\d{6})\.(SH|SS)$/)
+  const sh = trimmed.match(/^(\d{6})\.(SH|SS)$/) ?? trimmed.match(/^(?:SH|SS)\.?(\d{6})$/)
   if (sh) return `1.${sh[1]}`
-  const sz = trimmed.match(/^(\d{6})\.SZ$/)
+  const sz = trimmed.match(/^(\d{6})\.SZ$/) ?? trimmed.match(/^SZ\.?(\d{6})$/)
   if (sz) return `0.${sz[1]}`
-  const bj = trimmed.match(/^(\d{6})\.BJ$/)
+  const bj = trimmed.match(/^(\d{6})\.BJ$/) ?? trimmed.match(/^BJ\.?(\d{6})$/)
   if (bj) return `0.${bj[1]}`
   if (/^\d{6}$/.test(trimmed)) {
-    return /^[569]/.test(trimmed) ? `1.${trimmed}` : `0.${trimmed}`
+    return /^(?:[56]|900)/.test(trimmed) ? `1.${trimmed}` : `0.${trimmed}`
   }
   return trimmed
 }
@@ -100,7 +100,10 @@ async function handleSearch(params: Record<string, unknown>) {
   }
   const rows = raw.QuotationCodeTable?.Data ?? []
   return rows
-    .filter((d) => Number(d.SecurityType) === 1 || Number(d.SecurityType) === 2)
+    .filter((d) => {
+      const st = Number(d.SecurityType)
+      return st === 1 || st === 2 || st === 27
+    })
     .filter((d) => d.Code && d.MktNum !== undefined)
     .map((d) => ({
       symbol: `${d.MktNum}.${d.Code}`,
@@ -209,17 +212,24 @@ function emStr(v: unknown): string | null {
   return trimmed.replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '$1')
 }
 
+function isBeijingAshareCode(code: string): boolean {
+  return /^(?:43|83|87|92)\d{4}$/.test(code)
+}
+
 function formatAshareSymbol(code: string, mkt: number): string {
-  return `${code}.${mkt === 1 ? 'SH' : 'SZ'}`
+  if (mkt === 1) return `${code}.SH`
+  return `${code}.${isBeijingAshareCode(code) ? 'BJ' : 'SZ'}`
 }
 
 async function handleGetQuotes(params: Record<string, unknown>) {
   const rawSymbols = Array.isArray(params['symbols']) ? params['symbols'] : []
-  const entries: Array<{ inputSym: string; secid: string }> = []
+  const entries: Array<{ inputSym: string; secid: string; codeHint: string | null }> = []
   for (const raw of rawSymbols) {
     const inputSym = String(raw ?? '').trim()
     if (!inputSym) continue
-    entries.push({ inputSym, secid: toSecid(inputSym) })
+    const secid = toSecid(inputSym)
+    const codeMatch = secid.match(/^\d+\.(\d{6})$/)
+    entries.push({ inputSym, secid, codeHint: codeMatch ? codeMatch[1]! : null })
   }
   if (entries.length === 0) return []
 
@@ -238,15 +248,19 @@ async function handleGetQuotes(params: Record<string, unknown>) {
       : []
 
   const bySecid = new Map<string, Record<string, unknown>>()
+  const byCode = new Map<string, Record<string, unknown>>()
   for (const row of diffRows) {
     const code = String(row['f12'] ?? '').trim()
     const mkt = Number(row['f13'])
-    if (!code || !Number.isFinite(mkt)) continue
-    bySecid.set(`${mkt}.${code}`, row)
+    if (!code) continue
+    byCode.set(code, row)
+    if (Number.isFinite(mkt)) {
+      bySecid.set(`${mkt}.${code}`, row)
+    }
   }
 
-  return entries.map(({ inputSym, secid }) => {
-    const row = bySecid.get(secid)
+  return entries.map(({ inputSym, secid, codeHint }) => {
+    const row = bySecid.get(secid) ?? (codeHint ? byCode.get(codeHint) : undefined)
     if (!row) {
       return {
         s: 'error' as const,
@@ -276,7 +290,7 @@ async function handleGetQuotes(params: Record<string, unknown>) {
         market_cap: emNum(row['f20']),
         short_name: shortName,
         description: name ?? shortName,
-        exchange: mkt === 1 ? 'SSE' : 'SZSE',
+        exchange: mkt === 1 ? 'SSE' : isBeijingAshareCode(code) ? 'BSE' : 'SZSE',
         asset_class: 'equity',
       },
     }

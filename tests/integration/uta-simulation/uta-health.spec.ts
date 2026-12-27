@@ -10,6 +10,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { UnifiedTradingAccount } from '../../../src/domain/trading/UnifiedTradingAccount.js'
 import { MockBroker } from '../../../src/domain/trading/brokers/mock/index.js'
+import { classifyErrorCode } from '../../../default/brokers/_sdk.ts'
+import { BrokerError as SharedPluginBrokerError } from '../../../default/brokers/_shared.ts'
+import {
+  isCcxtAuthError,
+  wrapCcxtBrokerForAuth,
+} from '../../../default/brokers/ccxt/index.ts'
 import '../../../src/domain/trading/contract-ext.js'
 
 /** Let _connect() (fire-and-forget from constructor) complete via microtask flush. */
@@ -254,5 +260,97 @@ describe('UTA health — close() cleanup', () => {
     expect(uta.getHealthInfo().recovering).toBe(true)
     await uta.close()
     expect(uta.getHealthInfo().recovering).toBe(false)
+  })
+})
+
+describe('CCXT plugin AUTH classification & lazyConnect UTA end-to-end health transition', () => {
+  it('classifies CCXT AuthenticationError subclasses and exchange credential error codes/messages as code: AUTH', async () => {
+    class AuthenticationError extends Error {
+      constructor(msg: string) {
+        super(msg)
+        this.name = 'AuthenticationError'
+      }
+    }
+    class PermissionDenied extends AuthenticationError {
+      constructor(msg: string) {
+        super(msg)
+        this.name = 'PermissionDenied'
+      }
+    }
+    class AccountNotEnabled extends AuthenticationError {
+      constructor(msg: string) {
+        super(msg)
+        this.name = 'AccountNotEnabled'
+      }
+    }
+    class AccountSuspended extends AuthenticationError {
+      constructor(msg: string) {
+        super(msg)
+        this.name = 'AccountSuspended'
+      }
+    }
+
+    const cases: Error[] = [
+      // Exact Bybit expired API key symptom from production, wrapped by CcxtBroker's BrokerError.from()
+      SharedPluginBrokerError.from(
+        new AuthenticationError('bybit {"retCode":33004,"retMsg":"Your api key has expired."}'),
+      ),
+      new Error('bybit {"retCode":10003,"retMsg":"API key is invalid."}'),
+      new Error('bybit {"retCode":10004,"retMsg":"Error sign!"}'),
+      new Error('binance {"code":-2015,"msg":"Invalid API-key, IP, or permissions for action."}'),
+      new PermissionDenied('okx permission denied for private endpoint'),
+      new AccountNotEnabled('exchange account is not enabled'),
+      new AccountSuspended('exchange account suspended'),
+      new Error('AuthenticationError: credentials rejected'),
+    ]
+
+    for (const err of cases) {
+      expect(isCcxtAuthError(err)).toBe(true)
+      const fakeBroker = wrapCcxtBrokerForAuth({
+        async getPositions() {
+          throw err
+        },
+      })
+      try {
+        await fakeBroker.getPositions()
+        expect.unreachable('expected getPositions to throw')
+      } catch (caught) {
+        expect(classifyErrorCode(caught).code).toBe('AUTH')
+      }
+    }
+
+    // Non-auth errors keep their original classification
+    const nonAuth = SharedPluginBrokerError.from(new Error('Insufficient margin for order'))
+    expect(isCcxtAuthError(nonAuth)).toBe(false)
+  })
+
+  it('surfaces AUTH when multi-wallet fetchBalance fails with auth errors and gatherWalletBalances throws no wallet balance readable', async () => {
+    const exchange = {
+      async fetchBalance() {
+        const err = new Error('binance {"code":-2015,"msg":"Invalid API-key"}')
+        err.name = 'AuthenticationError'
+        throw err
+      },
+    }
+    const wrapped = wrapCcxtBrokerForAuth({
+      exchange,
+      async getAccount() {
+        try {
+          await exchange.fetchBalance()
+        } catch {
+          // Simulates CcxtBroker.gatherWalletBalances skipping individual wallets
+        }
+        throw new SharedPluginBrokerError('NETWORK', 'CcxtBroker[binance-main]: no wallet balance readable')
+      },
+    })
+
+    try {
+      await wrapped.getAccount()
+      expect.unreachable('expected getAccount to throw')
+    } catch (caught) {
+      const classified = classifyErrorCode(caught)
+      expect(classified.code).toBe('AUTH')
+      expect(classified.message).toContain('Invalid API-key')
+    }
   })
 })

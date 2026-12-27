@@ -49,9 +49,9 @@ export function BetaSettingsPage() {
             return (
               <ConfigSection key={exp.id} title={title} description={desc}>
                 <div className="space-y-3 py-1">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-2.5">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[13px] font-medium text-foreground">
                           {activeLabel}
                         </span>
@@ -69,6 +69,7 @@ export function BetaSettingsPage() {
                       ariaLabel={title}
                       value={saved}
                       onChange={(next) => setSavedValue(id, next as never)}
+                      className="flex-wrap overflow-x-visible"
                       options={exp.variants.map((v) => ({
                         value: v.id,
                         label: v.shortLabelKey ? t(v.shortLabelKey) : v.shortLabel,
