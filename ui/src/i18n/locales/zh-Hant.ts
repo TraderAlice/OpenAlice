@@ -1138,6 +1138,8 @@ export const zhHant: Resources = {
       checkNow: '立即檢查', checking: '檢查中…', statusTitle: '目前安裝',
       appCheck: '自動檢查後端更新', appCheckDescription: '提示目前 AliceProject 後端的可用更新。',
       clientCheck: '自動檢查本機客戶端更新', clientCheckDescription: '偏好儲存在本機，切換專案不會改變此設定。',
+      releaseChannel: '客戶端更新通道', releaseChannelDescription: '在正式穩定版（Stable）與搶先體驗版（Beta）之間直接切換並原地升級，無需重新手動下載安裝包。',
+      channelStable: 'Stable 正式版', channelBeta: 'Beta 預覽版',
       autoQuant: '自動更新 Auto Quant', autoQuantDescription: '跟隨上游最新穩定版本；合併受阻時等待審閱。',
       autoPrediction: '自動更新 Auto Prediction', autoPredictionDescription: '跟隨上游最新穩定版本；合併受阻時等待審閱。',
       autoUpdateWorkspaces: '自動升級 Workspace', autoUpdateWorkspacesDescription: '自動為專案內所有活躍 Workspace 同步內建 Skills、託管範本與 Harness 倉庫；執行中或有衝突時靜默延後，絕不覆蓋本地修改。',

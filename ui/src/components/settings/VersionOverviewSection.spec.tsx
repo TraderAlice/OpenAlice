@@ -181,6 +181,13 @@ it('opens the Update preferences dialog cleanly even with partial update mocks',
 
   const dialog = screen.getByRole('dialog')
   expect(within(dialog).getByText('Update preferences')).toBeTruthy()
+  const stableBtn = within(dialog).getByRole('button', { name: 'Stable' })
+  const betaBtn = within(dialog).getByRole('button', { name: 'Beta' })
+  expect(stableBtn.getAttribute('aria-pressed')).toBe('true')
+  expect(betaBtn.getAttribute('aria-pressed')).toBe('false')
+  fireEvent.click(betaBtn)
+  await waitFor(() => expect(saveClientPreferences).toHaveBeenCalledWith({ autoCheck: true, channel: 'beta' }))
+
   const appToggle = within(dialog).getByRole('switch', { name: 'Check this app for updates automatically' })
   expect(appToggle.getAttribute('aria-checked')).toBe('true')
   fireEvent.click(appToggle)
