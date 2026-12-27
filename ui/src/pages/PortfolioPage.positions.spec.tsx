@@ -3,6 +3,8 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { signFromDelta } from '../components/Metric'
+import { fmt, fmtPctSigned, fmtPnl } from '../lib/format'
 import type { PositionWithAccount } from './PortfolioPage'
 import { PositionsTable } from './PortfolioPage'
 
@@ -116,5 +118,41 @@ describe('Portfolio positions responsive presentation', () => {
     expect(within(desktop).getByRole('columnheader', { name: 'Mkt Value' })).toBeTruthy()
     expect(within(desktop).getByRole('columnheader', { name: 'PnL %' })).toBeTruthy()
     expect(within(desktop).getAllByRole('row')).toHaveLength(3)
+  })
+
+  it('normalizes negative zero and sub-cent dust unrealized PnL to $0.00 instead of -$0.00', () => {
+    expect(fmtPnl(-0, 'USD')).toBe('$0.00')
+    expect(fmtPnl(-0.0012, 'USD')).toBe('$0.00')
+    expect(fmt(-0.0004, 'USD')).toBe('$0.00')
+    expect(fmtPctSigned(-0.0004)).toBe('0.00%')
+    expect(signFromDelta(-0.0012)).toBe('flat')
+
+    const dustPositions: PositionWithAccount[] = [
+      {
+        contract: {
+          aliceId: 'ccxt|BTC/USDT',
+          symbol: 'BTC/USDT',
+          secType: 'CRYPTO',
+          currency: 'USD',
+        },
+        currency: 'USD',
+        side: 'long',
+        quantity: '0.00001',
+        avgCost: '98000',
+        marketPrice: '97999.9',
+        marketValue: '0.98',
+        unrealizedPnL: '-0.0012',
+        realizedPnL: '0',
+        accountLabel: 'binance-main',
+        accountProvider: 'ccxt',
+      },
+    ]
+
+    render(<PositionsTable positions={dustPositions} fxRates={[]} />)
+
+    const desktop = screen.getByTestId('portfolio-positions-desktop')
+    expect(desktop.textContent).toContain('$0.00')
+    expect(desktop.textContent).not.toContain('-$0.00')
+    expect(desktop.textContent).not.toContain('-0.00%')
   })
 })

@@ -79,7 +79,7 @@ function buildBrokerCustomizePrompt(plugin: BrokerPluginCatalogEntry, entryOverr
 function PluginStatusBadge({ plugin }: { plugin: BrokerPluginCatalogEntry }) {
   if (plugin.status === 'disabled') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
         <span className="size-1.5 rounded-full bg-muted-foreground/50" aria-hidden />
         Disabled
       </span>
@@ -87,7 +87,7 @@ function PluginStatusBadge({ plugin }: { plugin: BrokerPluginCatalogEntry }) {
   }
   if (plugin.status === 'broken') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive">
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-destructive/12 px-2 py-0.5 text-[11px] font-medium text-destructive">
         <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
         Broken
       </span>
@@ -95,14 +95,14 @@ function PluginStatusBadge({ plugin }: { plugin: BrokerPluginCatalogEntry }) {
   }
   if (plugin.status === 'needs-install') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning">
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning">
         <span className="size-1.5 rounded-full bg-warning" aria-hidden />
         Needs dependencies
       </span>
     )
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-success/12 px-2 py-0.5 text-[11px] font-medium text-success">
+    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-success/12 px-2 py-0.5 text-[11px] font-medium text-success">
       <span className="size-1.5 rounded-full bg-success" aria-hidden />
       Ready
     </span>
@@ -116,7 +116,7 @@ function OriginBadge({ origin }: { origin: BrokerPluginCatalogEntry['origin'] })
       ? 'border-border bg-muted/60 text-muted-foreground'
       : 'border-primary/30 bg-primary/10 text-primary'
   return (
-    <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-medium ${tone}`}>
+    <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium ${tone}`}>
       {label}
     </span>
   )
@@ -461,12 +461,14 @@ export function BrokerPluginsSection({
               >
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-[13px] font-semibold text-foreground">{plugin.displayName}</h3>
-                      <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                        {plugin.id}
-                      </code>
-                      <OriginBadge origin={plugin.origin} />
+                    <div className="flex items-start gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                        <h3 className="min-w-0 text-[13px] leading-5 font-semibold text-foreground">{plugin.displayName}</h3>
+                        <code className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                          {plugin.id}
+                        </code>
+                        <OriginBadge origin={plugin.origin} />
+                      </div>
                       <PluginStatusBadge plugin={plugin} />
                     </div>
 

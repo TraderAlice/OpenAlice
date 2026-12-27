@@ -88,10 +88,12 @@ const SLOT_OVERRIDES_STORAGE_KEY = 'openalice.market-overview.slot-overrides.v1'
 function inferCnAsharesEastmoneyBarId(symbol: string, assetClass: AssetClass): { barId?: string; tag?: string } {
   if (assetClass !== 'equity') return {}
   const upper = symbol.trim().toUpperCase()
-  const sz = /^(\d{6})\.SZ$/.exec(upper)
+  const sz = /^(\d{6})\.(SZ|BJ)$/.exec(upper)
   if (sz) return { barId: `eastmoney|0.${sz[1]}`, tag: 'CN-A' }
   const sh = /^(\d{6})\.(SH|SS)$/.exec(upper)
   if (sh) return { barId: `eastmoney|1.${sh[1]}`, tag: 'CN-A' }
+  const secid = /^([01])\.(\d{6})$/.exec(upper)
+  if (secid) return { barId: `eastmoney|${secid[1]}.${secid[2]}`, tag: 'CN-A' }
   return {}
 }
 

@@ -14,6 +14,7 @@ import {
   formatBoardPct,
   formatBoardPrice,
   formatCompactDollarVol,
+  parseCnAshareSymbol,
   useMarketBoardsData,
   type UnifiedBoardRow,
 } from './useMarketBoardsData'
@@ -169,12 +170,9 @@ export default function VariantColumns() {
       openRowDetail(existing)
       return
     }
-    if (/^\d{6}\.SZ$/.test(upper) && eastmoneyEnabled) {
-      openRowDetail({ assetClass: 'equity', symbol: upper, barId: `eastmoney|0.${upper.slice(0, 6)}` })
-      return
-    }
-    if (/^\d{6}\.(SH|SS)$/.test(upper) && eastmoneyEnabled) {
-      openRowDetail({ assetClass: 'equity', symbol: upper, barId: `eastmoney|1.${upper.slice(0, 6)}` })
+    const cn = parseCnAshareSymbol(upper)
+    if (cn && eastmoneyEnabled) {
+      openRowDetail({ assetClass: 'equity', symbol: upper, barId: `eastmoney|${cn.secid}` })
       return
     }
     openRowDetail({ assetClass: 'equity', symbol: upper })

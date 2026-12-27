@@ -174,6 +174,30 @@ describe('NewsPage inline stream', () => {
     expect(screen.getByRole('heading', { name: 'Newest update' })).toBeTruthy()
   })
 
+  it('capitalizes Today day group header and omits duplicate summary body when identical to title', async () => {
+    const nowIso = new Date().toISOString()
+    mocks.list.mockResolvedValueOnce({
+      items: [
+        {
+          time: nowIso,
+          title: 'Single sentence Jin10 flash headline',
+          content: '  Single sentence Jin10 flash headline  ',
+          source: 'jin10',
+          link: null,
+          categories: 'markets',
+        },
+      ],
+      count: 1,
+      lookback: '24h',
+    })
+    render(<RoutedNewsPage />)
+    await screen.findByRole('heading', { name: 'Single sentence Jin10 flash headline' })
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy()
+    expect(screen.getAllByText('Single sentence Jin10 flash headline')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: i18n.t('news.showMore') })).toBeNull()
+    expect(screen.getByLabelText('Start date').getAttribute('lang')).toBe('en-US')
+  })
+
   it('keeps a broken thumbnail from obscuring a story and rejects executable links', async () => {
     mocks.list.mockResolvedValue({ ...newsResponse('Unsafe link story'), items: [{ ...newsResponse('Unsafe link story').items[0], link: 'javascript:alert(1)', image: 'https://example.com/story.jpg' }] })
     render(<RoutedNewsPage />)

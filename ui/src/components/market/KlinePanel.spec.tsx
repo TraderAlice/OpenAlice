@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   candleSetData: vi.fn(),
   volumeSetData: vi.fn(),
   fitContent: vi.fn(),
+  createChartOpts: [] as Array<Record<string, unknown>>,
+  chartApplyOptions: vi.fn(),
 }))
 
 vi.mock('../../api/market', async (importOriginal) => {
@@ -39,7 +41,8 @@ vi.mock('../../theme/semanticColors', () => ({
 vi.mock('lightweight-charts', () => ({
   CandlestickSeries: 'CandlestickSeries',
   HistogramSeries: 'HistogramSeries',
-  createChart: () => {
+  createChart: (_el: unknown, opts: Record<string, unknown>) => {
+    mocks.createChartOpts.push(opts)
     const timeScale = {
       applyOptions: vi.fn(),
       fitContent: mocks.fitContent,
@@ -49,6 +52,7 @@ vi.mock('lightweight-charts', () => ({
         priceScale: () => ({ applyOptions: vi.fn() }),
         setData: series === 'CandlestickSeries' ? mocks.candleSetData : mocks.volumeSetData,
       }),
+      applyOptions: mocks.chartApplyOptions,
       remove: vi.fn(),
       timeScale: () => timeScale,
     }
@@ -74,6 +78,7 @@ function response(symbol: string, barId: string): BarsResponse {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.createChartOpts.length = 0
   mocks.searchSources.mockResolvedValue({ candidates: [], count: 0 })
 })
 
@@ -258,6 +263,17 @@ it('explains a newer rejected candle without substituting it into the chart', as
   render(<MemoryRouter><KlinePanel selection={{ symbol: 'AAPL', assetClass: 'equity' }} source="yfinance|AAPL" /></MemoryRouter>)
   expect((await screen.findByRole('status')).textContent).toContain('2026-07-18 (close missing or invalid)')
   expect(screen.getByText('Latest record: 2026-07-17')).toBeTruthy()
+})
+
+it('passes explicit localization.locale into lightweight-charts so date ticks follow UI language', async () => {
+  mocks.bars.mockResolvedValue(response('AAPL', 'yfinance|AAPL'))
+  render(<MemoryRouter><KlinePanel selection={{ symbol: 'AAPL', assetClass: 'equity' }} source="yfinance|AAPL" /></MemoryRouter>)
+  expect(mocks.createChartOpts[0]).toMatchObject({
+    localization: { locale: expect.any(String) },
+  })
+  expect(mocks.chartApplyOptions).toHaveBeenCalledWith({
+    localization: { locale: expect.any(String) },
+  })
 })
 
 it('embedded market references stay in chat and request 300 exact-source bars', async () => {

@@ -5,6 +5,7 @@ import { MARKET_INTERVALS, MARKET_REFERENCE_COUNT, type MarketInterval } from '@
 import { BarFreshness } from './BarFreshness'
 import { WatchlistButton } from './WatchlistButton'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   createChart,
@@ -139,6 +140,8 @@ function buildRepairScraperPrompt(opts: {
 }
 
 export function KlinePanel({ selection, source, onSnapshot, displayTitle, embeddedInterval, onEmbeddedIntervalChange }: Props) {
+  const { i18n } = useTranslation()
+  const chartLocale = i18n.language || 'en'
   const effectiveTheme = useEffectiveTheme()
   const effectivePalette = useEffectivePalette()
   const openOrFocus = useWorkspace((s) => s.openOrFocus)
@@ -327,6 +330,7 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
       },
       rightPriceScale: { borderColor: colors.grid },
       timeScale: { borderColor: colors.grid, timeVisible: false, secondsVisible: false },
+      localization: { locale: chartLocale },
       autoSize: true,
     })
 
@@ -361,6 +365,11 @@ export function KlinePanel({ selection, source, onSnapshot, displayTitle, embedd
   useEffect(() => {
     chartRef.current?.timeScale().applyOptions({ timeVisible: INTRADAY.has(interval) })
   }, [interval, effectiveTheme, effectivePalette])
+
+  // Sync date-axis localization whenever UI language changes without rebuilding series.
+  useEffect(() => {
+    chartRef.current?.applyOptions?.({ localization: { locale: chartLocale } })
+  }, [chartLocale, effectiveTheme, effectivePalette])
 
   // Discover the available bar sources for this symbol (populates the picker).
   // Seed the picked source from the focused tab; otherwise null → vendor default.

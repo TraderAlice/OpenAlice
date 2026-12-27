@@ -26,7 +26,7 @@ import { Toggle } from '../components/Toggle'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { Metric, signFromDelta } from '../components/Metric'
 import { Sparkline } from '../components/Sparkline'
-import { fmt, fmtPnl, fmtNum, fmtPctSigned } from '../lib/format'
+import { fmt, fmtPnl, fmtNum, fmtPctSigned, normalizeCurrencyZero } from '../lib/format'
 import { contractPrimary } from '../lib/contract-display'
 import { displayProviderForUTA } from '../lib/uta-account-filter'
 import { TradingModeGate } from '../components/TradingModeGate'
@@ -270,7 +270,8 @@ export function PortfolioPage() {
   // Merge equity per-account data with provider info + per-account unrealizedPnL from positions
   const accountSources = (data.equity?.accounts ?? []).map(eq => {
     const acct = data.accounts.find(a => a.id === eq.id)
-    const unrealizedPnL = acct?.positions.reduce((sum, p) => sum + Number(p.unrealizedPnL), 0) ?? 0
+    const rawUnrealized = acct?.positions.reduce((sum, p) => sum + Number(p.unrealizedPnL), 0) ?? 0
+    const unrealizedPnL = normalizeCurrencyZero(rawUnrealized)
     const hInfo = healthMap[eq.id]
     return { ...eq, provider: acct?.provider ?? '', unrealizedPnL, error: acct?.error, health: eq.health, disabled: hInfo?.disabled ?? false, connecting: hInfo?.connecting ?? false }
   })
@@ -737,9 +738,10 @@ export function PositionsTable({ positions, fxRates }: { positions: PositionWith
     const display = contractDisplay(position)
     const currency = position.currency ?? 'USD'
     const fxRate = currency === 'USD' ? 1 : (rateMap[currency] ?? 1)
-    const unrealizedPnl = Number(position.unrealizedPnL)
+    const unrealizedPnl = normalizeCurrencyZero(Number(position.unrealizedPnL))
     const cost = Number(position.avgCost) * Number(position.quantity)
-    const pnlPercent = cost > 0 ? (unrealizedPnl / cost) * 100 : 0
+    const rawPnlPct = cost > 0 ? (unrealizedPnl / cost) * 100 : 0
+    const pnlPercent = normalizeCurrencyZero(rawPnlPct)
 
     return {
       key: `${position.accountProvider}:${position.accountLabel}:${position.contract.aliceId ?? display.name}:${index}`,
@@ -763,7 +765,12 @@ export function PositionsTable({ positions, fxRates }: { positions: PositionWith
         className="overflow-hidden rounded-lg border border-border md:hidden"
       >
         {rows.map(({ key, position, display, currency, usdValue, unrealizedPnl, pnlPercent, isShort }) => {
-          const pnlTone = unrealizedPnl >= 0 ? 'text-success' : 'text-destructive'
+          const pnlTone =
+            unrealizedPnl > 0
+              ? 'text-success'
+              : unrealizedPnl < 0
+                ? 'text-destructive'
+                : 'text-muted-foreground'
           return (
             <details key={key} className="group border-t border-border first:border-t-0">
               <summary
@@ -863,10 +870,10 @@ export function PositionsTable({ positions, fxRates }: { positions: PositionWith
                       {ccy === 'USD' ? '—' : fmt(usdValue)}
                     </td>
                   )}
-                  <td className={`px-3 py-2 text-right font-medium ${unrealizedPnl >= 0 ? 'text-success' : 'text-destructive'}`}>
+                  <td className={`px-3 py-2 text-right font-medium ${unrealizedPnl > 0 ? 'text-success' : unrealizedPnl < 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
                     {fmtPnl(unrealizedPnl, p.currency)}
                   </td>
-                  <td className={`px-3 py-2 text-right ${unrealizedPnl >= 0 ? 'text-success' : 'text-destructive'}`}>
+                  <td className={`px-3 py-2 text-right ${unrealizedPnl > 0 ? 'text-success' : unrealizedPnl < 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
                     {fmtPctSigned(pnlPercent)}
                   </td>
                 </tr>

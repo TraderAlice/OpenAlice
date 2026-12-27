@@ -54,6 +54,14 @@ describe('BetaSettingsPage', () => {
     expect(useBetaFeatures.getState().autoPrediction).toBe(true)
   })
 
+  it('renders the 5-option Market Overview Terminal variant control with flex-wrap so Classic never clips', () => {
+    render(<BetaSettingsPage />)
+
+    const group = screen.getByRole('group', { name: 'Market Overview Terminal' })
+    expect(group.className).toContain('flex-wrap')
+    expect(screen.getByRole('button', { name: 'Classic' })).toBeTruthy()
+  })
+
   it('keeps Commander off until the switch is turned on', () => {
     render(<BetaSettingsPage />)
 

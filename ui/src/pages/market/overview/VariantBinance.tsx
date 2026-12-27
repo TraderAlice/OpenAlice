@@ -19,6 +19,7 @@ import {
   formatBoardPct,
   formatBoardPrice,
   formatCompactDollarVol,
+  parseCnAshareSymbol,
   useMarketBoardsData,
   type MarketBoardTabId,
   type UnifiedBoardRow,
@@ -151,12 +152,9 @@ export default function VariantBinance() {
       openRowDetail(existing)
       return
     }
-    if (/^\d{6}\.SZ$/.test(upper) && eastmoneyEnabled) {
-      openRowDetail({ assetClass: 'equity', symbol: upper, barId: `eastmoney|0.${upper.slice(0, 6)}` })
-      return
-    }
-    if (/^\d{6}\.(SH|SS)$/.test(upper) && eastmoneyEnabled) {
-      openRowDetail({ assetClass: 'equity', symbol: upper, barId: `eastmoney|1.${upper.slice(0, 6)}` })
+    const cn = parseCnAshareSymbol(upper)
+    if (cn && eastmoneyEnabled) {
+      openRowDetail({ assetClass: 'equity', symbol: upper, barId: `eastmoney|${cn.secid}` })
       return
     }
     const isCrypto = upper.endsWith('-USD') || upper === 'BTC' || upper === 'ETH' || upper === 'SOL'
@@ -235,13 +233,13 @@ export default function VariantBinance() {
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-background px-3 py-3 [overscroll-behavior:contain] [scrollbar-gutter:stable] md:px-5"
+      className="@container flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-background px-3 py-3 [overscroll-behavior:contain] [scrollbar-gutter:stable] md:px-5"
       data-testid="market-variant-binance"
     >
       {/* Top 4 High-Density Binance-Style Highlight Cards */}
       <section
         aria-label={t('market.overviewBoards.highlightsAria')}
-        className="grid shrink-0 grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid shrink-0 grid-cols-1 gap-2.5 sm:grid-cols-2 @[66rem]:grid-cols-4"
       >
         <HighlightCard
           title={t('market.overviewBoards.cardActiveTitle')}
@@ -584,24 +582,26 @@ function HighlightCard({
               key={`${row.key}-${row.barId ?? ''}`}
               type="button"
               onClick={() => onSelectRow(row)}
-              className="group flex min-w-0 items-center justify-between gap-2 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              className="group flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
-              <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                <span className="shrink-0 font-mono text-[12px] font-semibold text-foreground group-hover:text-primary">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+                <span className="shrink-0 whitespace-nowrap font-mono text-[12px] font-semibold text-foreground group-hover:text-primary">
                   {row.symbol}
                 </span>
                 {showTag && <AssetTagBadge tag={row.tag} />}
-                <span className="min-w-0 truncate text-[11px] text-muted-foreground">
-                  {row.name !== row.symbol ? row.name : ''}
-                </span>
+                {row.name && row.name !== row.symbol ? (
+                  <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+                    {row.name}
+                  </span>
+                ) : null}
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-2">
                 {showVolume && row.dollarVolume != null ? (
-                  <span className="hidden font-mono text-[10.5px] tabular-nums text-muted-foreground sm:inline">
+                  <span className="hidden shrink-0 whitespace-nowrap font-mono text-[10.5px] tabular-nums text-muted-foreground sm:inline">
                     {formatCompactDollarVol(row.dollarVolume)}
                   </span>
                 ) : null}
-                <span className="font-mono text-[11.5px] font-medium tabular-nums text-foreground">
+                <span className="shrink-0 whitespace-nowrap font-mono text-[11.5px] font-medium tabular-nums text-foreground">
                   {formatBoardPrice(row.price)}
                 </span>
                 <PctChangePill pct={row.changePct} size="xs" />
