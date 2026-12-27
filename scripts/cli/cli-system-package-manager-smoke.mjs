@@ -138,18 +138,29 @@ function prepareBrewManager() {
     if (!existsSync(tappedFormula)) fail('local Homebrew tap lost its formula')
   }
 
+  // Homebrew does not ship prebuilt bottles for macOS 15 Sequoia x86_64
+  // (`macos-15-intel` Tier-3), so resolving `depends_on "git"` / `"bash"`
+  // compiles `openssl@3`, `gettext`, `git`, and `bash` from C source for 40+
+  // minutes even though git and bash are already installed on the runner.
+  // Keep full dependency resolution on arm64 macOS and Linuxbrew.
+  const brewInstallFlags = process.platform === 'darwin' && process.arch === 'x64'
+    ? ['--ignore-dependencies']
+    : []
+
   return {
     executable: join(capture(options.brew, ['--prefix'], brewEnv).trim(), 'bin/openalice'),
     ownerLabel: 'Homebrew owns OpenAlice updates',
     updateGuidance: 'brew upgrade traderalice/tap/openalice',
     uninstallGuidance: 'brew uninstall traderalice/tap/openalice',
     installPrevious() {
+      process.stdout.write(`[cli-system-package-smoke] brew install previous (${brewInstallFlags.join(' ') || 'full-deps'})\n`)
       setFormula(options.previousPackage, `previous-${Date.now()}`)
-      run(options.brew, ['install', `${tap}/openalice`], brewEnv)
+      run(options.brew, ['install', ...brewInstallFlags, `${tap}/openalice`], brewEnv)
     },
     upgradeCurrent() {
+      process.stdout.write(`[cli-system-package-smoke] brew upgrade current (${brewInstallFlags.join(' ') || 'full-deps'})\n`)
       setFormula(options.currentPackage, `current-${Date.now()}`)
-      run(options.brew, ['upgrade', `${tap}/openalice`], brewEnv)
+      run(options.brew, ['upgrade', ...brewInstallFlags, `${tap}/openalice`], brewEnv)
     },
     remove() {
       run(options.brew, ['uninstall', '--force', 'openalice'], brewEnv)

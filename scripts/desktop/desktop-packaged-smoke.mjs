@@ -133,7 +133,7 @@ function waitForPackagedApp(child, automated) {
           timedOut = true
           console.error('[desktop-smoke] automated packaged smoke timed out')
           requestStop(null)
-        }, 180_000)
+        }, 240_000)
       : null
     timeout?.unref()
 

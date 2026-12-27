@@ -5,6 +5,12 @@ on:
     branches: [master]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      bounded_release_gate:
+        description: Skip duplicate hermetic/macOS suite repetitions when release.yml already builds and verifies native macOS/Linux/Windows artifacts.
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -94,6 +100,7 @@ jobs:
     if: >-
       !cancelled() &&
       github.event_name == 'workflow_dispatch' &&
+      !inputs.bounded_release_gate &&
       needs.source-contracts.result == 'success'
     runs-on: ubuntu-latest
 
@@ -117,6 +124,7 @@ jobs:
     if: >-
       !cancelled() &&
       github.event_name == 'workflow_dispatch' &&
+      !inputs.bounded_release_gate &&
       needs.source-contracts.result == 'success'
     timeout-minutes: 30
     strategy:
