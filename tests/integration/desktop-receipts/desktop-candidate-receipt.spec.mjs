@@ -115,4 +115,14 @@ describe('desktop candidate acceptance integration', () => {
     rmSync(options.receiptsDirectory, { recursive: true })
     expect(stageDesktopCandidates(options)).toHaveLength(3)
   })
+  it('allows beta to omit macOS-x64 while still requiring macOS-x64 on stable', () => {
+    const beta = fixture('beta')
+    rmSync(beta.options.receiptsDirectory, { recursive: true })
+    rmSync(join(beta.options.inputDirectory, 'release-assets-macOS-x64'), { recursive: true, force: true })
+    expect(stageDesktopCandidates(beta.options)).toEqual(['darwin-arm64.zip', 'win32-x64.zip'])
+
+    const stable = fixture('stable')
+    rmSync(join(stable.options.inputDirectory, 'release-assets-macOS-x64'), { recursive: true, force: true })
+    expect(() => stageDesktopCandidates(stable.options)).toThrow()
+  })
 })

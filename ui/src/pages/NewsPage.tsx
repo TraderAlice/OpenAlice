@@ -13,6 +13,7 @@ import { inputClass } from '../components/form'
 import { Button } from '../components/ui/button'
 import { useNewsFeed } from '../hooks/useNewsFeed'
 import { useWatchlist } from '../tabs/watchlist-store'
+import { getIntlLocale } from '../lib/intl'
 import { cn } from '../lib/utils'
 import { NEWS_CATEGORIES } from '../components/market/news-categories.js'
 const LOOKBACK_OPTIONS = [
@@ -219,17 +220,53 @@ export function NewsPage({ spec }: { spec: Extract<ViewSpec, { kind: 'news' }> }
             </nav>
             <form aria-label={t('news.filtersLabel')} onSubmit={submit} className="flex flex-wrap items-center gap-2">
               <div className="flex min-w-0 basis-full items-center gap-1 sm:basis-auto">
-                <label className="min-w-0 flex-1 sm:flex-none">
-                  <span className="sr-only">{t('news.startDate')}</span>
-                  <input type="date" value={draft.startDate} onChange={(event) => setDraft({ ...draft, startDate: event.target.value })}
-                    className={`${inputClass} h-8 min-w-0 px-2 py-1 text-xs sm:w-[140px]`} />
-                </label>
+                <div className="relative min-w-0 flex-1 sm:flex-none">
+                  <input
+                    type="date"
+                    lang={getIntlLocale()}
+                    aria-label={t('news.startDate')}
+                    value={draft.startDate}
+                    onChange={(event) => setDraft({ ...draft, startDate: event.target.value })}
+                    className={cn(
+                      'peer h-8 min-w-0 px-2 py-1 text-xs sm:w-[140px]',
+                      inputClass,
+                      !draft.startDate &&
+                        'text-transparent focus:text-foreground [&::-webkit-datetime-edit]:opacity-0 focus:[&::-webkit-datetime-edit]:opacity-100',
+                    )}
+                  />
+                  {!draft.startDate && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-2 right-7 flex items-center truncate text-xs text-muted-foreground peer-focus:hidden"
+                    >
+                      {t('news.startDate')}
+                    </span>
+                  )}
+                </div>
                 <span aria-hidden="true" className="text-muted-foreground">–</span>
-                <label className="min-w-0 flex-1 sm:flex-none">
-                  <span className="sr-only">{t('news.endDate')}</span>
-                  <input type="date" value={draft.endDate} onChange={(event) => setDraft({ ...draft, endDate: event.target.value })}
-                    className={`${inputClass} h-8 min-w-0 px-2 py-1 text-xs sm:w-[140px]`} />
-                </label>
+                <div className="relative min-w-0 flex-1 sm:flex-none">
+                  <input
+                    type="date"
+                    lang={getIntlLocale()}
+                    aria-label={t('news.endDate')}
+                    value={draft.endDate}
+                    onChange={(event) => setDraft({ ...draft, endDate: event.target.value })}
+                    className={cn(
+                      'peer h-8 min-w-0 px-2 py-1 text-xs sm:w-[140px]',
+                      inputClass,
+                      !draft.endDate &&
+                        'text-transparent focus:text-foreground [&::-webkit-datetime-edit]:opacity-0 focus:[&::-webkit-datetime-edit]:opacity-100',
+                    )}
+                  />
+                  {!draft.endDate && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-2 right-7 flex items-center truncate text-xs text-muted-foreground peer-focus:hidden"
+                    >
+                      {t('news.endDate')}
+                    </span>
+                  )}
+                </div>
               </div>
               <input aria-label={t('news.symbolFilter')} placeholder={t('news.symbolFilter')} value={draft.symbol}
                 onChange={(event) => setDraft({ ...draft, symbol: event.target.value })}
@@ -332,7 +369,8 @@ const NewsStreamRow = memo(function NewsStreamRow({
     const label = definition ? t(definition.labelKey) : tag
     if (!labels.has(label)) labels.set(label, { tag, flag: definition ? MARKET_FLAGS[definition.id] : undefined })
   }
-  const content = article.content.trim()
+  const rawContent = article.content.trim()
+  const content = rawContent === article.title.trim() ? '' : rawContent
   const hasImage = Boolean(image && failedImage !== image)
   const symbols = (article.symbols ?? []).slice(0, 5)
   const source = link ? (
@@ -454,7 +492,8 @@ function formatNewsDay(value: string, locale: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   if (date.toDateString() === new Date().toDateString()) {
-    return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(0, 'day')
+    const raw = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(0, 'day')
+    return raw ? raw.charAt(0).toLocaleUpperCase(locale) + raw.slice(1) : raw
   }
   return getDateFormatter(locale, 'date').format(date)
 }

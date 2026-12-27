@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   requireBrokerAccountNeedsInstall,
+  requireBrokerAccountReady,
   requireDiscoveredAgentRuntime,
   requireMissingAgentRuntime,
 } from '../../../scripts/cli/remote-ssh-smoke-targets.mjs'
@@ -51,6 +52,39 @@ describe('remote SSH smoke target assertions', () => {
       ...discovered,
       readiness: { agents: { pi: { ...discovered.readiness.agents.pi, status: 'not_installed' } } },
     }, 'pi', '/usr/local/bin/pi')).toThrow('cached missing state')
+  })
+
+  it('accepts zero-dependency built-in broker plugins as ready out of the box', () => {
+    const payload = {
+      packs: [{
+        engine: 'alpaca',
+        installed: true,
+        source: 'builtin',
+        requiredBy: ['Paper'],
+      }],
+      accounts: [{
+        accountId: 'paper',
+        label: 'Paper',
+        presetId: 'alpaca',
+        configuredEnabled: true,
+        engine: 'alpaca',
+        state: 'ready',
+        operational: true,
+      }],
+    }
+    expect(requireBrokerAccountReady(payload, {
+      accountId: 'paper',
+      presetId: 'alpaca',
+      engine: 'alpaca',
+    }).account.operational).toBe(true)
+    expect(() => requireBrokerAccountReady({
+      ...payload,
+      accounts: [{ ...payload.accounts[0], operational: false, state: 'needs-install' }],
+    }, {
+      accountId: 'paper',
+      presetId: 'alpaca',
+      engine: 'alpaca',
+    })).toThrow('not ready out of the box')
   })
 
   it('requires missing Broker Packs to block each configured account', () => {

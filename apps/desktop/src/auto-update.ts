@@ -1,4 +1,4 @@
-import { selectRelease, releaseChannelForVersion, type ReleaseDecision, type ClientReleaseObservation, type NativeUpdaterStatus as UpdaterStatus, type UpdaterInstallStage } from '@traderalice/update-lifecycle'
+import { selectRelease, releaseChannelForVersion, type ClientUpdateChannel, type ReleaseDecision, type ClientReleaseObservation, type NativeUpdaterStatus as UpdaterStatus, type UpdaterInstallStage } from '@traderalice/update-lifecycle'
 export type { UpdaterInstallStage } from '@traderalice/update-lifecycle'
 import { app, ipcMain, shell, type BrowserWindow } from 'electron'
 import electronUpdater from 'electron-updater'
@@ -20,7 +20,7 @@ export interface AutoUpdateHooks {
   onInstallFailure?: (error: Error) => Promise<void> | void
 }
 
-export function configureAutoUpdate(win: BrowserWindow, hooks: AutoUpdateHooks, currentVersion: string): { discover(): Promise<ClientReleaseObservation>; install(expectedVersion?: string, parentOperationId?: string): Promise<{ ok: boolean }>; downloaded(): string | null } {
+export function configureAutoUpdate(win: BrowserWindow, hooks: AutoUpdateHooks, currentVersion: string): { discover(preferredChannel?: ClientUpdateChannel): Promise<ClientReleaseObservation>; install(expectedVersion?: string, parentOperationId?: string): Promise<{ ok: boolean }>; downloaded(): string | null } {
   let downloadedVersion: string | null = null
   let availableVersion: string | null = null
   let checkedRelease: { version: string; decision: ReleaseDecision } | null = null
@@ -33,10 +33,34 @@ export function configureAutoUpdate(win: BrowserWindow, hooks: AutoUpdateHooks, 
     resourcesPath: process.resourcesPath,
   })
 
-  const channel = releaseChannelForVersion(currentVersion)
-  const select = (version: string): ReleaseDecision => channel
-    ? selectRelease({ channel, version: currentVersion }, { channel, version }, channel)
-    : { status: 'unknown', reason: 'invalid-identity' }
+  const installedChannel = releaseChannelForVersion(currentVersion)
+  let activeChannel: 'stable' | 'beta' | null = installedChannel
+  const select = (version: string): ReleaseDecision => {
+    if (!installedChannel || !activeChannel) return { status: 'unknown', reason: 'invalid-identity' }
+    const intent = activeChannel !== installedChannel ? 'switch-channel' : 'update'
+    return selectRelease(
+      { channel: installedChannel, version: currentVersion },
+      { channel: activeChannel, version },
+      activeChannel,
+      intent,
+    )
+  }
+  const applyTargetChannel = (preferredChannel?: ClientUpdateChannel): boolean => {
+    const nextChannel = preferredChannel ?? installedChannel
+    const changed = nextChannel !== activeChannel
+    if (changed) {
+      activeChannel = nextChannel
+      downloadedVersion = null
+      availableVersion = null
+      checkedRelease = null
+    }
+    if (capability.enabled && installedChannel && nextChannel) {
+      autoUpdater.allowPrerelease = nextChannel === 'beta'
+      autoUpdater.channel = feedChannelForReleaseChannel(nextChannel, process.platform, process.arch)
+      autoUpdater.allowDowngrade = nextChannel !== installedChannel
+    }
+    return changed
+  }
 
   const releaseUrlFor = (version: string): string =>
     `https://github.com/TraderAlice/OpenAlice/releases/tag/v${version}`
@@ -92,9 +116,14 @@ export function configureAutoUpdate(win: BrowserWindow, hooks: AutoUpdateHooks, 
   ipcMain.removeHandler('openalice:updater:get-status')
   ipcMain.handle('openalice:updater:get-status', () => latestStatus)
 
-  const controls = { install: (expectedVersion?: string, parentOperationId?: string) => install(expectedVersion, parentOperationId), downloaded: () => downloadedVersion, discover: async (): Promise<ClientReleaseObservation> => {
+  const controls = { install: (expectedVersion?: string, parentOperationId?: string) => install(expectedVersion, parentOperationId), downloaded: () => downloadedVersion, discover: async (preferredChannel?: ClientUpdateChannel): Promise<ClientReleaseObservation> => {
+    const channelChanged = applyTargetChannel(preferredChannel)
+    if (channelChanged && activeCheck) {
+      await activeCheck.catch(() => undefined)
+      applyTargetChannel(preferredChannel)
+    }
     const result = await checkForUpdates()
-    const base = { currentVersion, channel: !app.isPackaged ? 'dev' : channel ?? 'custom' }
+    const base = { currentVersion, channel: !app.isPackaged ? 'dev' : activeChannel ?? 'custom' }
     if (!result.supported) return { ...base, status: 'unsupported', message: result.reason }
     if (latestStatus?.phase === 'error') throw new Error(latestStatus.message)
     if (!checkedRelease) throw new Error('Native updater returned no release identity')
@@ -160,12 +189,10 @@ export function configureAutoUpdate(win: BrowserWindow, hooks: AutoUpdateHooks, 
     return controls
   }
 
-  if (!channel) throw new Error('Native updater requires a supported OpenAlice product release identity')
+  if (!installedChannel) throw new Error('Native updater requires a supported OpenAlice product release identity')
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = false
-  autoUpdater.allowPrerelease = channel === 'beta'
-  autoUpdater.channel = channelForVersion(currentVersion, process.platform, process.arch)
-  autoUpdater.allowDowngrade = false
+  applyTargetChannel()
 
   autoUpdater.on('error', (err) => {
     console.error(`[updater] ${installInProgress ? 'install handoff' : 'update check'} failed:`, err)
@@ -228,12 +255,20 @@ export function configureAutoUpdate(win: BrowserWindow, hooks: AutoUpdateHooks, 
   return controls
 }
 
-export function channelForVersion(version: string, platform: NodeJS.Platform, arch: string): string {
-  const releaseChannel = releaseChannelForVersion(version)
-  if (!releaseChannel) throw new Error('Unsupported OpenAlice release channel')
+export function feedChannelForReleaseChannel(
+  releaseChannel: 'stable' | 'beta',
+  platform: NodeJS.Platform,
+  arch: string,
+): string {
   const channel = releaseChannel === 'stable' ? 'latest' : releaseChannel
   // GenericProvider appends "-mac" to this channel. Intel therefore requests
   // latest-intel-mac.yml / beta-intel-mac.yml, which are compatibility aliases
   // of the public latest-mac-intel.yml / beta-mac-intel.yml feeds.
   return platform === 'darwin' && arch === 'x64' ? `${channel}-intel` : channel
+}
+
+export function channelForVersion(version: string, platform: NodeJS.Platform, arch: string): string {
+  const releaseChannel = releaseChannelForVersion(version)
+  if (!releaseChannel) throw new Error('Unsupported OpenAlice release channel')
+  return feedChannelForReleaseChannel(releaseChannel, platform, arch)
 }

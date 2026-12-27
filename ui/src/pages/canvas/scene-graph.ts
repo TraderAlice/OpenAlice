@@ -266,7 +266,10 @@ export function inferCanvasAssetTag(
   barId?: string,
 ): string {
   const upper = symbol.trim().toUpperCase()
-  if (barId?.startsWith('eastmoney|') || /^\d{6}\.(SZ|SH|SS)$/.test(upper)) {
+  if (
+    barId?.startsWith('eastmoney|') ||
+    /^(\d{6}\.(SZ|SH|SS|BJ)|[01]\.\d{6})$/.test(upper)
+  ) {
     return 'CN-A'
   }
   if (assetClass === 'crypto') return 'CRYPTO'
@@ -287,6 +290,10 @@ export function inferCanvasBarId(
     if (sz) return `eastmoney|0.${sz[1]}`
     const sh = /^(\d{6})\.(SH|SS)$/.exec(upper)
     if (sh) return `eastmoney|1.${sh[1]}`
+    const bj = /^(\d{6})\.BJ$/.exec(upper)
+    if (bj) return `eastmoney|0.${bj[1]}`
+    const secid = /^([01]\.\d{6})$/.exec(upper)
+    if (secid) return `eastmoney|${secid[1]}`
     if (upper.endsWith('=F')) return `yfinance|${upper}`
   }
   if (assetClass === 'currency') {
@@ -1291,18 +1298,18 @@ export function createStarterCanvasDocumentV2(
         id: 'section-core-focus',
         type: 'SECTION',
         name: 'Core Watchlist & Focus',
-        x: 40,
-        y: 40,
-        width: 1020,
-        height: 700,
+        x: 20,
+        y: 20,
+        width: 1004,
+        height: 676,
         accent: 'emerald',
         children: [
           {
             id: 'frame-core-grid',
             type: 'FRAME',
             name: 'Auto-Layout Focus Grid',
-            x: 20,
-            y: 50,
+            x: 12,
+            y: 44,
             width: 980,
             height: 620,
             layoutMode: 'HORIZONTAL',
@@ -1324,10 +1331,10 @@ export function createStarterCanvasDocumentV2(
         id: 'widget-scanner-main',
         type: 'INSTANCE',
         name: 'Live Movers Scanner',
-        x: 1100,
-        y: 40,
-        width: 360,
-        height: 430,
+        x: 1040,
+        y: 20,
+        width: 300,
+        height: 420,
         componentKey: 'market.scanner',
         componentProperties: {
           preset: 'gainers',
@@ -1338,10 +1345,10 @@ export function createStarterCanvasDocumentV2(
         id: 'note-desk-thesis',
         type: 'STICKY',
         name: 'Spatial Desk Playbook',
-        x: 1100,
-        y: 510,
-        width: 360,
-        height: 230,
+        x: 1040,
+        y: 456,
+        width: 300,
+        height: 240,
         text: {
           characters: [
             '- **Emerald Channel**: Click any ticker in Gainers Scanner to broadcast into linked K-lines.',
@@ -1388,18 +1395,18 @@ export function createStarterCanvasDocumentV2(
         id: 'section-macro-regime',
         type: 'SECTION',
         name: 'Macro & Cross-Asset Regime',
-        x: 40,
-        y: 40,
-        width: 1020,
-        height: 700,
+        x: 20,
+        y: 20,
+        width: 1004,
+        height: 676,
         accent: 'blue',
         children: [
           {
             id: 'frame-macro-grid',
             type: 'FRAME',
             name: 'Macro Auto-Layout Grid',
-            x: 20,
-            y: 50,
+            x: 12,
+            y: 44,
             width: 980,
             height: 620,
             layoutMode: 'HORIZONTAL',
@@ -1421,10 +1428,10 @@ export function createStarterCanvasDocumentV2(
         id: 'widget-heatmap-macro',
         type: 'INSTANCE',
         name: 'Sector & Asset Heatmap',
-        x: 1100,
-        y: 40,
-        width: 400,
-        height: 700,
+        x: 1040,
+        y: 20,
+        width: 320,
+        height: 676,
         componentKey: 'market.heatmap',
         componentProperties: {
           lens: 'sectors',

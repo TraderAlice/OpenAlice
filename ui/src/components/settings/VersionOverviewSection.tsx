@@ -39,6 +39,8 @@ export function VersionOverviewSection() {
   const target = machines?.status?.target
   const remote = Boolean(target && target.machine !== 'local')
   const appVersion = updates.client?.currentVersion
+  const activeClientChannel = updates.client?.preferences?.channel ?? (appVersion?.includes('-beta') ? 'beta' : 'stable')
+  const clientChannelLabel = t(activeClientChannel === 'beta' ? 'settings.updateLifecycle.channelBeta' : 'settings.updateLifecycle.channelStable')
   const appCandidate = updates.nativeReady?.version ?? updates.client?.discovery?.value?.latestVersion
   const appAvailable = !updates.clientError && !updates.nativeError && Boolean(updates.nativeReady || updates.client?.discovery?.value?.status === 'available')
   const backend = updates.versionInfo
@@ -230,6 +232,20 @@ export function VersionOverviewSection() {
               <span className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
                 {kpiVersion}
               </span>
+              {updates.client && (
+                <button
+                  type="button"
+                  onClick={() => open('preferences')}
+                  aria-label={`${t('settings.updateLifecycle.releaseChannel')}: ${clientChannelLabel}`}
+                  className={`inline-flex min-h-6 items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:[box-shadow:var(--oa-focus-shadow)] ${
+                    activeClientChannel === 'beta'
+                      ? 'border-primary/35 bg-primary/10 text-primary hover:bg-primary/15'
+                      : 'border-border/70 bg-secondary/45 text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {clientChannelLabel}
+                </button>
+              )}
               {hasUrgentBreakdown ? (
                 <span className="inline-flex items-center rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
                   {text('needsAttention')}

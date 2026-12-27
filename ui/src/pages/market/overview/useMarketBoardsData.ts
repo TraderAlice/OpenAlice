@@ -152,9 +152,102 @@ function finiteOrNull(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null
 }
 
+export interface CnAshareIdentity {
+  readonly code: string
+  readonly market: 0 | 1
+  readonly secid: string
+  readonly canonicalSymbol: string
+  readonly yahooSymbol: string
+}
+
+/**
+ * Parse China A-share symbols across ticker (`000858.SZ`, `600519.SH`, `600519.SS`,
+ * `430047.BJ`) and Eastmoney `secid` (`0.000858`, `1.600519`) formats.
+ */
+export function parseCnAshareSymbol(rawSymbol: string): CnAshareIdentity | null {
+  const trimmed = rawSymbol.trim().toUpperCase()
+  if (!trimmed) return null
+  const pipeIdx = trimmed.indexOf('|')
+  const sym = pipeIdx >= 0 ? trimmed.slice(pipeIdx + 1).trim() : trimmed
+
+  const sz = /^(\d{6})\.SZ$/.exec(sym)
+  if (sz) {
+    return {
+      code: sz[1],
+      market: 0,
+      secid: `0.${sz[1]}`,
+      canonicalSymbol: `${sz[1]}.SZ`,
+      yahooSymbol: `${sz[1]}.SZ`,
+    }
+  }
+
+  const sh = /^(\d{6})\.(SH|SS)$/.exec(sym)
+  if (sh) {
+    return {
+      code: sh[1],
+      market: 1,
+      secid: `1.${sh[1]}`,
+      canonicalSymbol: `${sh[1]}.SH`,
+      yahooSymbol: `${sh[1]}.SS`,
+    }
+  }
+
+  const bj = /^(\d{6})\.BJ$/.exec(sym)
+  if (bj) {
+    return {
+      code: bj[1],
+      market: 0,
+      secid: `0.${bj[1]}`,
+      canonicalSymbol: `${bj[1]}.BJ`,
+      yahooSymbol: `${bj[1]}.BJ`,
+    }
+  }
+
+  const secidMatch = /^([01])\.(\d{6})$/.exec(sym)
+  if (secidMatch) {
+    const market = secidMatch[1] === '1' ? 1 : 0
+    const code = secidMatch[2]
+    const suffix = market === 1 ? 'SH' : /^[489]/.test(code) ? 'BJ' : 'SZ'
+    const yahooSuffix = market === 1 ? 'SS' : suffix
+    return {
+      code,
+      market,
+      secid: `${market}.${code}`,
+      canonicalSymbol: `${code}.${suffix}`,
+      yahooSymbol: `${code}.${yahooSuffix}`,
+    }
+  }
+
+  return null
+}
+
+/**
+ * Expand a returned quote `n` (`eastmoney|000858.SZ`, `eastmoney|0.000858`,
+ * `yfinance|600519.SS`, etc.) into normalized lowercase lookup keys so watchlist
+ * entries match regardless of whether the feed echoed ticker or secid format.
+ */
+export function normalizeQuoteLookupKeys(quoteIdOrSymbol: string): string[] {
+  const lower = quoteIdOrSymbol.trim().toLowerCase()
+  if (!lower) return []
+  const keys = new Set<string>([lower])
+  const cn = parseCnAshareSymbol(lower)
+  if (cn) {
+    const pipeIdx = lower.indexOf('|')
+    const sourcePrefix = pipeIdx >= 0 ? lower.slice(0, pipeIdx) : 'eastmoney'
+    keys.add(`ashare:${cn.secid}`)
+    keys.add(`${sourcePrefix}|${cn.secid}`)
+    keys.add(`${sourcePrefix}|${cn.canonicalSymbol.toLowerCase()}`)
+    keys.add(`${sourcePrefix}|${cn.yahooSymbol.toLowerCase()}`)
+    keys.add(`eastmoney|${cn.secid}`)
+    keys.add(`eastmoney|${cn.canonicalSymbol.toLowerCase()}`)
+    keys.add(`eastmoney|${cn.yahooSymbol.toLowerCase()}`)
+  }
+  return [...keys]
+}
+
 function inferTag(assetClass: AssetClass, symbol: string, sourceId?: string): string {
   const upper = symbol.toUpperCase()
-  if (sourceId === 'eastmoney' || /^\d{6}\.(SZ|SH|SS)$/.test(upper)) return 'CN-A'
+  if (sourceId === 'eastmoney' || parseCnAshareSymbol(upper) !== null) return 'CN-A'
   if (assetClass === 'crypto') return 'CRYPTO'
   if (assetClass === 'currency' || upper.endsWith('=X')) return 'FX'
   if (assetClass === 'commodity' || upper.endsWith('=F')) return 'CMDTY'
@@ -205,7 +298,7 @@ function mapReferenceMoverRow(row: MoverRow): UnifiedBoardRow {
   }
 }
 
-function resolveWatchlistTarget(
+export function resolveWatchlistTarget(
   assetClass: AssetClass,
   symbol: string,
   bindingMap: Map<string, UnifiedDatafeedBindingSummary>,
@@ -217,8 +310,12 @@ function resolveWatchlistTarget(
   sourceId: string
   fallbackName: string
   tag: string
+  ashareLookupKey?: string
+  yahooFallbackQuoteId?: string
 } {
   const key = `${assetClass}:${symbol.toLowerCase()}`
+  const trimmed = symbol.trim()
+  const cn = parseCnAshareSymbol(trimmed)
   const bound = bindingMap.get(key)
   if (bound) {
     const barId = bound.barId || `${bound.sourceId}|${bound.nativeSymbol}`
@@ -229,54 +326,24 @@ function resolveWatchlistTarget(
       sourceId: bound.sourceId,
       fallbackName: bound.displayName || symbol,
       tag: inferTag(assetClass, symbol, bound.sourceId),
+      ...(cn ? { ashareLookupKey: `ashare:${cn.secid}`, yahooFallbackQuoteId: `yfinance|${cn.yahooSymbol}` } : {}),
     }
   }
 
-  const trimmed = symbol.trim()
   const upper = trimmed.toUpperCase()
 
-  if (assetClass === 'equity') {
-    const sz = /^(\d{6})\.SZ$/.exec(upper)
-    if (sz) {
-      if (eastmoneyEnabled) {
-        return {
-          key,
-          quoteId: `eastmoney|0.${sz[1]}`,
-          barId: `eastmoney|0.${sz[1]}`,
-          sourceId: 'eastmoney',
-          fallbackName: symbol,
-          tag: 'CN-A',
-        }
-      }
-      return {
-        key,
-        quoteId: `yfinance|${sz[1]}.SZ`,
-        barId: `yfinance|${sz[1]}.SZ`,
-        sourceId: 'yfinance',
-        fallbackName: symbol,
-        tag: 'CN-A',
-      }
-    }
-    const sh = /^(\d{6})\.(SH|SS)$/.exec(upper)
-    if (sh) {
-      if (eastmoneyEnabled) {
-        return {
-          key,
-          quoteId: `eastmoney|1.${sh[1]}`,
-          barId: `eastmoney|1.${sh[1]}`,
-          sourceId: 'eastmoney',
-          fallbackName: symbol,
-          tag: 'CN-A',
-        }
-      }
-      return {
-        key,
-        quoteId: `yfinance|${sh[1]}.SS`,
-        barId: `yfinance|${sh[1]}.SS`,
-        sourceId: 'yfinance',
-        fallbackName: symbol,
-        tag: 'CN-A',
-      }
+  if (cn) {
+    const emBarId = `eastmoney|${cn.secid}`
+    const yfBarId = `yfinance|${cn.yahooSymbol}`
+    return {
+      key,
+      quoteId: emBarId,
+      barId: eastmoneyEnabled ? emBarId : yfBarId,
+      sourceId: 'eastmoney',
+      fallbackName: symbol,
+      tag: 'CN-A',
+      ashareLookupKey: `ashare:${cn.secid}`,
+      yahooFallbackQuoteId: yfBarId,
     }
   }
 
@@ -380,7 +447,7 @@ export function useMarketBoardsData(): MarketBoardsSnapshot {
   }, [])
 
   const eastmoneyCatalogDisabled = useMemo(
-    () => catalogLoaded && !sources.some((s) => s.id === 'eastmoney' && s.enabled),
+    () => catalogLoaded && sources.some((s) => s.id === 'eastmoney' && !s.enabled),
     [catalogLoaded, sources],
   )
 
@@ -617,22 +684,51 @@ export function useMarketBoardsData(): MarketBoardsSnapshot {
 
     datafeedApi
       .quotes(uniqueQuoteIds)
-      .then((res) => {
+      .then(async (res) => {
         if (!alive || res?.s !== 'ok' || !Array.isArray(res.d)) return
         const next = new Map<string, DatafeedQuoteValues>()
         for (const item of res.d) {
           if (item.s === 'ok' && item.v) {
-            next.set(item.n.toLowerCase(), item.v)
+            for (const lookupKey of normalizeQuoteLookupKeys(item.n)) {
+              next.set(lookupKey, item.v)
+            }
           }
         }
-        setWatchlistQuotes(next)
+
+        // Fallback to Yahoo Finance only if Eastmoney is disabled/unregistered on the backend
+        const missingYahooFallbacks = [
+          ...new Set(
+            targets
+              .filter(
+                (t) =>
+                  t.yahooFallbackQuoteId
+                  && !next.has(t.quoteId.toLowerCase())
+                  && (!t.ashareLookupKey || !next.has(t.ashareLookupKey)),
+              )
+              .map((t) => t.yahooFallbackQuoteId!),
+          ),
+        ]
+        if (missingYahooFallbacks.length > 0 && eastmoneyCatalogDisabled) {
+          const fbRes = await datafeedApi.quotes(missingYahooFallbacks).catch(() => null)
+          if (alive && fbRes?.s === 'ok' && Array.isArray(fbRes.d)) {
+            for (const item of fbRes.d) {
+              if (item.s === 'ok' && item.v) {
+                for (const lookupKey of normalizeQuoteLookupKeys(item.n)) {
+                  next.set(lookupKey, item.v)
+                }
+              }
+            }
+          }
+        }
+
+        if (alive) setWatchlistQuotes(next)
       })
       .catch(() => undefined)
 
     return () => {
       alive = false
     }
-  }, [watchlistEntries, bindingMap, eastmoneyEnabled, refreshNonce])
+  }, [watchlistEntries, bindingMap, eastmoneyEnabled, eastmoneyCatalogDisabled, refreshNonce])
 
   const active = activeBoardsSeed ? (activeBoardsSeed.active ?? []) : core.active
   const gainers = activeBoardsSeed ? (activeBoardsSeed.gainers ?? []) : core.gainers
@@ -658,6 +754,7 @@ export function useMarketBoardsData(): MarketBoardsSnapshot {
   const boardLookup = useMemo(() => {
     const byKey = new Map<string, UnifiedBoardRow>()
     const bySymbol = new Map<string, UnifiedBoardRow>()
+    const byAshare = new Map<string, UnifiedBoardRow>()
     for (const list of [
       activeBoardsSeed?.watchlistRows ?? [],
       active,
@@ -673,9 +770,13 @@ export function useMarketBoardsData(): MarketBoardsSnapshot {
         if (!byKey.has(row.key)) byKey.set(row.key, row)
         const upper = row.symbol.toUpperCase()
         if (!bySymbol.has(upper)) bySymbol.set(upper, row)
+        const cn = parseCnAshareSymbol(upper)
+        if (cn && !byAshare.has(`ashare:${cn.secid}`)) {
+          byAshare.set(`ashare:${cn.secid}`, row)
+        }
       }
     }
-    return { byKey, bySymbol }
+    return { byKey, bySymbol, byAshare }
   }, [active, gainers, losers, growthTech, smallCaps, crypto, macroFx, cnAshares])
 
   const watchlistRows = useMemo<UnifiedBoardRow[]>(() => {
@@ -688,7 +789,11 @@ export function useMarketBoardsData(): MarketBoardsSnapshot {
         const k = `${entry.assetClass}:${entry.symbol.toLowerCase()}`
         if (seen.has(k)) continue
         seen.add(k)
-        const matched = boardLookup.byKey.get(k) ?? boardLookup.bySymbol.get(entry.symbol.toUpperCase())
+        const cn = parseCnAshareSymbol(entry.symbol)
+        const matched =
+          boardLookup.byKey.get(k)
+          ?? boardLookup.bySymbol.get(entry.symbol.toUpperCase())
+          ?? (cn ? boardLookup.byAshare.get(`ashare:${cn.secid}`) : undefined)
         if (matched) {
           out.push(matched)
         } else {
@@ -727,8 +832,14 @@ export function useMarketBoardsData(): MarketBoardsSnapshot {
       if (seen.has(resolved.key)) continue
       seen.add(resolved.key)
 
-      const q = watchlistQuotes.get(resolved.quoteId.toLowerCase())
-      const fallback = boardLookup.byKey.get(resolved.key) ?? boardLookup.bySymbol.get(item.symbol.toUpperCase())
+      const q =
+        watchlistQuotes.get(resolved.quoteId.toLowerCase())
+        ?? (resolved.ashareLookupKey ? watchlistQuotes.get(resolved.ashareLookupKey) : undefined)
+        ?? watchlistQuotes.get(`eastmoney|${item.symbol.trim().toLowerCase()}`)
+      const fallback =
+        boardLookup.byKey.get(resolved.key)
+        ?? boardLookup.bySymbol.get(item.symbol.toUpperCase())
+        ?? (resolved.ashareLookupKey ? boardLookup.byAshare.get(resolved.ashareLookupKey) : undefined)
 
       out.push({
         key: resolved.key,

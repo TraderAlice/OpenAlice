@@ -1131,6 +1131,8 @@ export const ja: Resources = {
       checkNow: '今すぐ確認', checking: '確認中…', statusTitle: 'このインストール',
       appCheck: 'バックエンドの更新を自動確認', appCheckDescription: '接続中の AliceProject バックエンドの更新を表示します。',
       clientCheck: 'このアプリの更新を自動確認', clientCheckDescription: 'この端末に保存されます。プロジェクトを切り替えても変更されません。',
+      releaseChannel: '更新チャンネル', releaseChannelDescription: 'インストーラーを手動で再ダウンロードせずに、安定版（Stable）と早期アクセス版（Beta）を切り替えます。',
+      channelStable: 'Stable', channelBeta: 'Beta',
       autoQuant: 'Auto Quant を自動更新', autoQuantDescription: '上流の最新安定版に追従し、マージが妨げられた場合は確認を待ちます。',
       autoPrediction: 'Auto Prediction を自動更新', autoPredictionDescription: '上流の最新安定版に追従し、マージが妨げられた場合は確認を待ちます。',
       autoUpdateWorkspaces: 'Workspace を自動更新', autoUpdateWorkspacesDescription: 'アクティブなすべての Workspace で内蔵 Skills・管理テンプレート・Harness リポジトリを自動同期します。実行中や競合時はローカル変更を守って静かに延期します。',

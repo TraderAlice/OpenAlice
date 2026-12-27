@@ -32,6 +32,7 @@ import {
   type UnifiedBoardRow,
 } from '../market/overview/useMarketBoardsData'
 import { GLOBAL_BENCHMARK_SLOTS } from '../market/overview/useMarketOverviewData'
+import { useCanvasEnrichedBoardRows } from './CanvasMarketWidgets'
 import { getActiveCanvasPage, useTradingCanvasStore } from './store'
 import {
   buildWorldRectMap,
@@ -283,7 +284,8 @@ export const CanvasLeftPanel = memo(function CanvasLeftPanel({
   const [searchHits, setSearchHits] = useState<BarSourceCandidate[]>([])
   const [searching, setSearching] = useState(false)
 
-  const { watchlistRows, gainers } = useMarketBoardsData()
+  const { watchlistRows: rawWatchlistRows, gainers } = useMarketBoardsData()
+  const watchlistRows = useCanvasEnrichedBoardRows(rawWatchlistRows)
 
   useEffect(() => {
     const q = searchQuery.trim()
@@ -871,9 +873,10 @@ export const CanvasLeftPanel = memo(function CanvasLeftPanel({
                   </div>
                 </button>
 
-                <div className="grid grid-cols-3 gap-1">
+                <div className="space-y-1">
                   <button
                     type="button"
+                    data-testid="canvas-asset-section"
                     draggable
                     onDragStart={(e) =>
                       setCanvasDragPayload(e, {
@@ -882,16 +885,20 @@ export const CanvasLeftPanel = memo(function CanvasLeftPanel({
                       })
                     }
                     onClick={() => addSection()}
-                    className="group flex items-center gap-1 rounded-lg border border-border/80 bg-background/60 px-1.5 py-1.5 text-left transition-colors hover:border-primary/35 hover:bg-muted/50 cursor-grab active:cursor-grabbing"
+                    className="group flex w-full items-center justify-between gap-2 rounded-lg border border-border/80 bg-background/60 px-2.5 py-1.5 text-left transition-colors hover:border-primary/35 hover:bg-muted/50 cursor-grab active:cursor-grabbing"
                   >
-                    <FolderKanban className="size-3 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden />
-                    <span className="truncate text-[11px] font-medium text-foreground">
-                      {t('canvas.widgetSection')}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <FolderKanban className="size-3.5 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden />
+                      <span className="text-[11.5px] font-medium text-foreground">
+                        {t('canvas.widgetSection')}
+                      </span>
                     </span>
+                    <Plus className="size-3 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden />
                   </button>
 
                   <button
                     type="button"
+                    data-testid="canvas-asset-note"
                     draggable
                     onDragStart={(e) =>
                       setCanvasDragPayload(e, {
@@ -900,12 +907,15 @@ export const CanvasLeftPanel = memo(function CanvasLeftPanel({
                       })
                     }
                     onClick={() => addNote()}
-                    className="group flex items-center gap-1 rounded-lg border border-border/80 bg-background/60 px-1.5 py-1.5 text-left transition-colors hover:border-primary/35 hover:bg-muted/50 cursor-grab active:cursor-grabbing"
+                    className="group flex w-full items-center justify-between gap-2 rounded-lg border border-border/80 bg-background/60 px-2.5 py-1.5 text-left transition-colors hover:border-primary/35 hover:bg-muted/50 cursor-grab active:cursor-grabbing"
                   >
-                    <StickyNote className="size-3 shrink-0 text-amber-500" aria-hidden />
-                    <span className="truncate text-[11px] font-medium text-foreground">
-                      {t('canvas.widgetNote')}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <StickyNote className="size-3.5 shrink-0 text-amber-500" aria-hidden />
+                      <span className="text-[11.5px] font-medium text-foreground">
+                        {t('canvas.widgetNote')}
+                      </span>
                     </span>
+                    <Plus className="size-3 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden />
                   </button>
 
                   <button
@@ -919,12 +929,15 @@ export const CanvasLeftPanel = memo(function CanvasLeftPanel({
                       })
                     }
                     onClick={() => addText()}
-                    className="group flex items-center gap-1 rounded-lg border border-border/80 bg-background/60 px-1.5 py-1.5 text-left transition-colors hover:border-primary/35 hover:bg-muted/50 cursor-grab active:cursor-grabbing"
+                    className="group flex w-full items-center justify-between gap-2 rounded-lg border border-border/80 bg-background/60 px-2.5 py-1.5 text-left transition-colors hover:border-primary/35 hover:bg-muted/50 cursor-grab active:cursor-grabbing"
                   >
-                    <Type className="size-3 shrink-0 text-violet-500" aria-hidden />
-                    <span className="truncate text-[11px] font-medium text-foreground">
-                      {t('canvas.widgetText')}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Type className="size-3.5 shrink-0 text-violet-500" aria-hidden />
+                      <span className="text-[11.5px] font-medium text-foreground">
+                        {t('canvas.widgetText')}
+                      </span>
                     </span>
+                    <Plus className="size-3 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden />
                   </button>
                 </div>
               </div>
@@ -976,7 +989,7 @@ export const CanvasLeftPanel = memo(function CanvasLeftPanel({
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1">
-                          <span className="truncate font-mono text-[11.5px] font-semibold text-foreground">
+                          <span className="shrink-0 whitespace-nowrap font-mono text-[11.5px] font-semibold text-foreground">
                             {row.symbol}
                           </span>
                           <AssetTagBadge tag={row.tag} />

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import type { ClientUpdateChannel } from '@traderalice/update-lifecycle'
 import { useUpdateLifecycle, type UpdatePreferences } from '../../hooks/useUpdateLifecycle'
 import { Button } from '../ui/button'
 import { ConfigSection } from '../form'
@@ -13,8 +14,21 @@ export function UpdatePreferencesPanel() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const preferences = updates.preferences ?? null
   const clientAutoCheck = updates.client?.preferences?.autoCheck ?? false
+  const installedIsBeta = Boolean(updates.client?.currentVersion?.includes('-beta'))
+  const activeChannel: ClientUpdateChannel = updates.client?.preferences?.channel ?? (installedIsBeta ? 'beta' : 'stable')
   const canSaveClient = Boolean(updates.client?.preferences && updates.saveClientPreferences)
   const canSavePreferences = Boolean(preferences && updates.savePreferences)
+  const channelLabelId = useId()
+  const channelDescId = useId()
+
+  const changeChannel = (channel: ClientUpdateChannel) => {
+    if (!updates.saveClientPreferences || channel === activeChannel) return
+    setSaving(true)
+    setSaveError(null)
+    void updates.saveClientPreferences({ autoCheck: clientAutoCheck, channel })
+      .catch((cause: unknown) => setSaveError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setSaving(false))
+  }
 
   const change = async (key: 'autoCheckApp' | 'autoUpdateWorkspaces', value: boolean) => {
     if (!preferences || !updates.savePreferences) return
@@ -49,6 +63,41 @@ export function UpdatePreferencesPanel() {
       </p>}
 
       <div className="mt-4 divide-y divide-border/65 border-y border-border/65">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-4 py-3">
+          <div className="min-w-0 flex-1">
+            <p id={channelLabelId} className="text-sm font-medium">{t('settings.updateLifecycle.releaseChannel')}</p>
+            <p id={channelDescId} className="mt-0.5 text-xs leading-5 text-muted-foreground">{t('settings.updateLifecycle.releaseChannelDescription')}</p>
+          </div>
+          <div
+            role="group"
+            aria-labelledby={channelLabelId}
+            aria-describedby={channelDescId}
+            className="inline-flex shrink-0 items-center rounded-lg border border-border/70 bg-secondary/50 p-0.5"
+          >
+            {(['stable', 'beta'] as const).map((channelOption) => {
+              const selected = activeChannel === channelOption
+              const label = t(channelOption === 'beta' ? 'settings.updateLifecycle.channelBeta' : 'settings.updateLifecycle.channelStable')
+              return (
+                <button
+                  key={channelOption}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={!canSaveClient || saving}
+                  onClick={() => changeChannel(channelOption)}
+                  className={`min-h-7 rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:[box-shadow:var(--oa-focus-shadow)] disabled:cursor-not-allowed disabled:opacity-50 ${
+                    selected
+                      ? channelOption === 'beta'
+                        ? 'bg-primary/15 text-primary shadow-xs'
+                        : 'bg-background text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
         <div className="flex min-w-0 items-center justify-between gap-4 py-3">
           <div className="min-w-0">
             <p className="text-sm font-medium">{t('settings.updateLifecycle.clientCheck')}</p>
@@ -58,7 +107,11 @@ export function UpdatePreferencesPanel() {
             disabled={!canSaveClient || saving} onChange={(autoCheck) => {
               if (!updates.saveClientPreferences) return
               setSaving(true); setSaveError(null)
-              void updates.saveClientPreferences({ autoCheck }).catch((cause: unknown) => setSaveError(cause instanceof Error ? cause.message : String(cause))).finally(() => setSaving(false))
+              const existingChannel = updates.client?.preferences?.channel
+              void updates.saveClientPreferences({
+                autoCheck,
+                ...(existingChannel ? { channel: existingChannel } : {}),
+              }).catch((cause: unknown) => setSaveError(cause instanceof Error ? cause.message : String(cause))).finally(() => setSaving(false))
             }} />
         </div>
         {([

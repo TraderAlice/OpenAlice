@@ -312,4 +312,49 @@ describe('MarketSidebar search keyboard controls', () => {
       params: { assetClass: 'equity', symbol: 'POLY-YES' },
     })
   })
+
+  it('routes unbound A-share watchlist items in MarketSidebar to eastmoney|<secid> when Eastmoney is enabled', () => {
+    useDatafeedCatalogStore.setState({
+      sources: [
+        {
+          id: 'eastmoney',
+          origin: 'builtin',
+          kind: 'vendor',
+          displayName: 'Eastmoney',
+          enabled: true,
+          active: true,
+          overridden: false,
+          supportedResolutions: ['1D'],
+          health: { status: 'healthy', consecutiveFailures: 0 },
+          boundAssets: [],
+        },
+      ],
+      bindings: [],
+      loading: false,
+      loaded: true,
+      error: null,
+      lastFetchedAt: Date.now(),
+    })
+    useWatchlist.setState({
+      entries: [
+        { assetClass: 'equity', symbol: '000858.SZ', addedAt: 2 },
+        { assetClass: 'equity', symbol: '600519.SH', addedAt: 1 },
+      ],
+      dismissedBoundKeys: [],
+    })
+
+    renderSidebar()
+
+    fireEvent.click(screen.getByRole('button', { name: /^000858\.SZ/ }))
+    expect(getFocusedTab(useWorkspace.getState())?.spec).toEqual({
+      kind: 'market-detail',
+      params: { assetClass: 'equity', symbol: '000858.SZ', source: 'eastmoney|0.000858' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /^600519\.SH/ }))
+    expect(getFocusedTab(useWorkspace.getState())?.spec).toEqual({
+      kind: 'market-detail',
+      params: { assetClass: 'equity', symbol: '600519.SH', source: 'eastmoney|1.600519' },
+    })
+  })
 })

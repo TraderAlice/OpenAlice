@@ -67,8 +67,8 @@ function DeltaIcon({ sign }: { sign: MetricSign }) {
   return <Icon aria-hidden className="size-3 shrink-0" />
 }
 
-/** Pick a sign from a numeric delta. `flat` for `0` (or NaN). */
-export function signFromDelta(n: number | null | undefined): MetricSign {
-  if (n == null || !Number.isFinite(n) || n === 0) return 'flat'
+/** Pick a sign from a numeric delta. `flat` for `0`, sub-cent dust (`|n| < 0.005`), or NaN. */
+export function signFromDelta(n: number | null | undefined, threshold = 0.005): MetricSign {
+  if (n == null || !Number.isFinite(n) || Math.abs(n) < threshold) return 'flat'
   return n > 0 ? 'up' : 'down'
 }

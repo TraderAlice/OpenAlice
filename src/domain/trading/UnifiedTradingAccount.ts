@@ -151,6 +151,7 @@ export class UnifiedTradingAccount {
   private _lazyInitialized = false
   private _lazyInitInFlight: Promise<void> | null = null
   private _lazySyncInFlight = false
+  private _lazyPrivateVerified = false
 
   constructor(broker: IBroker, options: UnifiedTradingAccountOptions = {}) {
     this.broker = broker
@@ -178,6 +179,7 @@ export class UnifiedTradingAccount {
           broker.getPositions(),
           broker.getOrders(pendingIds),
         ]),
+        { privateRead: true },
       )
       // Stamp aliceId on all contracts returned by broker
       for (const p of positions) this.stampAliceId(p.contract)
@@ -427,7 +429,11 @@ export class UnifiedTradingAccount {
       this._lazyInitInFlight = (async () => {
         await this.broker.init()
         this._lazyInitialized = true
-        this._currentReach = this.targetReach
+        if (this.targetReach === 'connected') {
+          this._currentReach = 'connected'
+        } else if (this._currentReach === 'down') {
+          this._currentReach = 'connected'
+        }
         try { await this._ensureSubAccounts() } catch { /* best-effort */ }
       })().finally(() => {
         this._lazyInitInFlight = null
@@ -449,28 +455,67 @@ export class UnifiedTradingAccount {
     }
   }
 
-  private async _callBroker<T>(fn: () => Promise<T>): Promise<T> {
+  private async _callBroker<T>(fn: () => Promise<T>, opts?: { privateRead?: boolean }): Promise<T> {
     if (this._disabled) {
       throw new BrokerError('CONFIG', `Account "${this.label}" is disabled due to configuration error: ${this._lastError}`)
     }
     if (this.lazyConnect) {
+      const prevHealth = this.health
+      const prevReach = this._currentReach
+      const prevDisabled = this._disabled
       try {
         await this._ensureLazyInit()
         const result = await fn()
-        this._currentReach = this.targetReach
-        this._onSuccess()
+        if (opts?.privateRead || this.targetReach === 'connected') {
+          this._lazyPrivateVerified = true
+          this._currentReach = this.targetReach
+        } else if (this._currentReach === 'down') {
+          this._currentReach = 'connected'
+        }
+        this._consecutiveFailures = 0
+        this._lastSuccessAt = new Date()
+        if (this._recoveryTimer) {
+          clearTimeout(this._recoveryTimer)
+          this._recoveryTimer = undefined
+        }
+        this._recovering = false
+        if (
+          this.health !== prevHealth ||
+          this._currentReach !== prevReach ||
+          this._disabled !== prevDisabled
+        ) {
+          this._emitHealthChange()
+        }
         return result
       } catch (err) {
         const brokerErr = BrokerError.from(err)
         this._notePermanent(brokerErr)
+        const transportDown =
+          !this._lazyInitialized ||
+          brokerErr.code === 'NETWORK' ||
+          brokerErr.code === 'CONNECTING'
         if (brokerErr.code === 'NETWORK' || brokerErr.code === 'CONNECTING') {
           this._lazyInitialized = false
         }
-        const prev = this.health
+        if (!this._lazyPrivateVerified || this._lastSuccessAt == null) {
+          if (transportDown || this.targetReach === 'connected') {
+            this._currentReach = 'down'
+          } else if (opts?.privateRead || this._disabled) {
+            this._currentReach = 'connected'
+          }
+        } else if (this._disabled && this.targetReach === 'readable') {
+          this._currentReach = transportDown ? 'down' : 'connected'
+        }
         this._consecutiveFailures++
         this._lastError = brokerErr.message
         this._lastFailureAt = new Date()
-        if (prev !== this.health) this._emitHealthChange()
+        if (
+          this.health !== prevHealth ||
+          this._currentReach !== prevReach ||
+          this._disabled !== prevDisabled
+        ) {
+          this._emitHealthChange()
+        }
         throw brokerErr
       }
     }
@@ -519,13 +564,15 @@ export class UnifiedTradingAccount {
 
   private _onFailure(err: unknown): void {
     const prev = this.health
+    const prevDisabled = this._disabled
+    this._notePermanent(err)
     this._consecutiveFailures++
     this._lastError = err instanceof Error ? err.message : String(err)
     this._lastFailureAt = new Date()
-    if (this.health === 'offline' && !this._recovering) {
+    if (!this._disabled && this.health === 'offline' && !this._recovering) {
       this._startRecovery()
     }
-    if (prev !== this.health) this._emitHealthChange()
+    if (prev !== this.health || prevDisabled !== this._disabled) this._emitHealthChange()
   }
 
   /** Nudge the recovery loop to retry immediately (e.g., when a data request finds this UTA offline). */
@@ -639,7 +686,7 @@ export class UnifiedTradingAccount {
     }
 
     const nativeKey = this.broker.getNativeKey(contract)
-    const positions = await this._callBroker(() => this.broker.getPositions())
+    const positions = await this._callBroker(() => this.broker.getPositions(), { privateRead: true })
     const position = positions.find(candidate =>
       this.broker.getNativeKey(candidate.contract) === nativeKey,
     )
@@ -916,7 +963,7 @@ export class UnifiedTradingAccount {
 
     let candidates = pendingOrders
     if (this.broker.getOpenOrders) {
-      const listing = await this._callBroker(() => this.broker.getOpenOrders!())
+      const listing = await this._callBroker(() => this.broker.getOpenOrders!(), { privateRead: true })
       const openIds = new Set(listing.map((o) => o.orderId).filter(Boolean))
       // Present in the listing → alive, skip. (A just-placed order missing
       // due to listing lag is also safe: its confirm returns Submitted.)
@@ -932,7 +979,7 @@ export class UnifiedTradingAccount {
     const updates: OrderStatusUpdate[] = []
 
     for (const { orderId, symbol, localSymbol } of candidates) {
-      const brokerOrder = await this._callBroker(() => this.broker.getOrder(orderId, localSymbol))
+      const brokerOrder = await this._callBroker(() => this.broker.getOrder(orderId, localSymbol), { privateRead: true })
       if (!brokerOrder) continue
 
       const status = brokerOrder.orderState.status
@@ -1027,7 +1074,7 @@ export class UnifiedTradingAccount {
    */
   async observeExternalOrders(): Promise<{ observed: number }> {
     if (!this.broker.getOpenOrders) return { observed: 0 }
-    const open = await this._callBroker(() => this.broker.getOpenOrders!())
+    const open = await this._callBroker(() => this.broker.getOpenOrders!(), { privateRead: true })
     if (open.length === 0) return { observed: 0 }
 
     const known = this.git.getKnownOrderIds()
@@ -1067,7 +1114,7 @@ export class UnifiedTradingAccount {
    * round-trip per account read (a 60s-poll path, not a hot path).
    */
   async getAccount(subAccountId?: string): Promise<AccountInfo> {
-    const account = await this._callBroker(() => this.broker.getAccount(subAccountId))
+    const account = await this._callBroker(() => this.broker.getAccount(subAccountId), { privateRead: true })
     const positions = await this.getPositions(subAccountId)
     // Currency guard: position PnLs can only be summed when they all share
     // the account's base currency. Mixed-currency books (IBKR holding HKD +
@@ -1089,7 +1136,7 @@ export class UnifiedTradingAccount {
 
   async getPositions(subAccountId?: string): Promise<Position[]> {
     await this._lazySyncIfPending()
-    const positions = await this._callBroker(() => this.broker.getPositions(subAccountId))
+    const positions = await this._callBroker(() => this.broker.getPositions(subAccountId), { privateRead: true })
     for (const p of positions) this.stampAliceId(p.contract)
     await this._reconcileWalletPositions(positions)
     return positions
@@ -1190,7 +1237,7 @@ export class UnifiedTradingAccount {
 
   async getOrders(orderIds: string[]): Promise<OpenOrder[]> {
     await this._lazySyncIfPending()
-    const orders = await this._callBroker(() => this.broker.getOrders(orderIds))
+    const orders = await this._callBroker(() => this.broker.getOrders(orderIds), { privateRead: true })
     for (const o of orders) this.stampAliceId(o.contract)
     return orders
   }

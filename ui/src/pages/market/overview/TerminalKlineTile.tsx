@@ -170,7 +170,8 @@ export function TerminalKlineTile({
   compact = false,
   className = '',
 }: TerminalKlineTileProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const chartLocale = i18n.language || 'en'
   const effectiveTheme = useEffectiveTheme()
   const effectivePalette = useEffectivePalette()
   const { bars, summary, loading, error } = useOverviewSlotBars(slot, interval, barCount)
@@ -252,6 +253,7 @@ export function TerminalKlineTile({
         secondsVisible: false,
         rightOffset: 2,
       },
+      localization: { locale: chartLocale },
       autoSize: true,
     })
 
@@ -314,6 +316,10 @@ export function TerminalKlineTile({
       maRef.current = null
     }
   }, [effectiveTheme, effectivePalette, interval])
+
+  useEffect(() => {
+    chartRef.current?.applyOptions?.({ localization: { locale: chartLocale } })
+  }, [chartLocale, effectiveTheme, effectivePalette, interval])
 
   useEffect(() => {
     if (!candleRef.current || !volumeRef.current || !maRef.current || !chartRef.current) return

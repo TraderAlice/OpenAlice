@@ -220,4 +220,74 @@ describe('configureAutoUpdate', () => {
     await expect(controls.install()).rejects.toThrow('ShipIt refused the update')
     expect(onInstallFailure).toHaveBeenCalledOnce()
   })
+
+  it('switches a stable installation onto the beta feed and back to stable cleanly', async () => {
+    mocks.app.isPackaged = true
+    mocks.capability = { enabled: true, configPath: '/Applications/OpenAlice.app/app-update.yml' }
+    const send = vi.fn()
+    const controls = configureAutoUpdate({
+      isDestroyed: () => false,
+      setProgressBar: vi.fn(),
+      webContents: { send },
+    } as never, { beforeInstall: vi.fn(async () => {}) }, '0.94.1')
+
+    expect((mocks.autoUpdater as Record<string, unknown>).channel).toBe('latest')
+    expect((mocks.autoUpdater as Record<string, unknown>).allowPrerelease).toBe(false)
+    expect((mocks.autoUpdater as Record<string, unknown>).allowDowngrade).toBe(false)
+
+    mocks.autoUpdater.checkForUpdates.mockImplementationOnce(async () => {
+      mocks.listeners.get('update-available')?.({ version: '0.95.0-beta.4' })
+      mocks.listeners.get('update-downloaded')?.({ version: '0.95.0-beta.4' })
+    })
+
+    await expect(controls.discover('beta')).resolves.toMatchObject({
+      status: 'available',
+      reason: 'channel-change',
+      channel: 'beta',
+      currentVersion: '0.94.1',
+      latestVersion: '0.95.0-beta.4',
+    })
+    expect((mocks.autoUpdater as Record<string, unknown>).allowPrerelease).toBe(true)
+    expect((mocks.autoUpdater as Record<string, unknown>).allowDowngrade).toBe(true)
+    expect(controls.downloaded()).toBe('0.95.0-beta.4')
+
+    // Switching back to stable invalidates the cached beta download and checks the stable feed without allowDowngrade.
+    mocks.autoUpdater.checkForUpdates.mockImplementationOnce(async () => {
+      mocks.listeners.get('update-not-available')?.({ version: '0.94.1' })
+    })
+    await expect(controls.discover('stable')).resolves.toMatchObject({
+      status: 'current',
+      reason: 'same-release',
+      channel: 'stable',
+      latestVersion: '0.94.1',
+    })
+    expect(controls.downloaded()).toBeNull()
+    expect((mocks.autoUpdater as Record<string, unknown>).allowPrerelease).toBe(false)
+    expect((mocks.autoUpdater as Record<string, unknown>).allowDowngrade).toBe(false)
+  })
+
+  it('allows a newer beta installation to switch back down to the active stable channel', async () => {
+    mocks.app.isPackaged = true
+    mocks.capability = { enabled: true, configPath: '/Applications/OpenAlice.app/app-update.yml' }
+    const controls = configureAutoUpdate({
+      isDestroyed: () => false,
+      setProgressBar: vi.fn(),
+      webContents: { send: vi.fn() },
+    } as never, { beforeInstall: vi.fn(async () => {}) }, '0.96.0-beta.1')
+
+    mocks.autoUpdater.checkForUpdates.mockImplementationOnce(async () => {
+      mocks.listeners.get('update-available')?.({ version: '0.95.0' })
+    })
+
+    await expect(controls.discover('stable')).resolves.toMatchObject({
+      status: 'available',
+      reason: 'channel-change',
+      channel: 'stable',
+      currentVersion: '0.96.0-beta.1',
+      latestVersion: '0.95.0',
+    })
+    expect((mocks.autoUpdater as Record<string, unknown>).allowPrerelease).toBe(false)
+    expect((mocks.autoUpdater as Record<string, unknown>).allowDowngrade).toBe(true)
+    expect(mocks.autoUpdater.downloadUpdate).toHaveBeenCalledOnce()
+  })
 })

@@ -62,7 +62,8 @@ function makeCcxtUta(): { uta: UnifiedTradingAccount; broker: CcxtBroker; mgr: U
   } as any)
   vi.spyOn(broker, 'getPositions').mockResolvedValue([])
   vi.spyOn(broker, 'getOrders').mockResolvedValue([])
-  const uta = new UnifiedTradingAccount(broker)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const uta = new UnifiedTradingAccount(broker as any)
   const mgr = new UTAManager()
   mgr.add(uta)
   return { uta, broker, mgr }

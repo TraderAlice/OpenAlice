@@ -1149,6 +1149,8 @@ export const en = {
       checkNow: 'Check now', checking: 'Checking…', statusTitle: 'This installation',
       appCheck: 'Check backend updates automatically', appCheckDescription: 'Show updates for the connected AliceProject backend.',
       clientCheck: 'Check this app for updates automatically', clientCheckDescription: 'Saved on this device. Switching projects does not change this preference.',
+      releaseChannel: 'Release channel', releaseChannelDescription: 'Switch between Stable releases and early-access Beta builds without reinstalling manually.',
+      channelStable: 'Stable', channelBeta: 'Beta',
       autoQuant: 'Auto-update Auto Quant', autoQuantDescription: 'Follow its newest stable upstream release. A blocked merge waits for review.',
       autoPrediction: 'Auto-update Auto Prediction', autoPredictionDescription: 'Follow its newest stable upstream release. A blocked merge waits for review.',
       autoUpdateWorkspaces: 'Auto-update Workspaces', autoUpdateWorkspacesDescription: 'Automatically keep built-in Skills, managed templates, and Harness repositories up to date across every active Workspace. Active sessions or conflicts pause cleanly without overwriting your edits.',

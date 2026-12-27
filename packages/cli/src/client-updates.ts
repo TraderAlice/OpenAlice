@@ -9,7 +9,10 @@ import { resolveSupervisorRootPath } from './launch-context.ts'
 import { CLI_VERSION } from './install-source.mjs'
 import { checkForUpdate } from './update.mjs'
 
-const policySchema = z.object({ autoCheck: z.boolean() }).strict()
+const policySchema = z.object({
+  autoCheck: z.boolean(),
+  channel: z.enum(['stable', 'beta']).optional(),
+}).strict()
 const INTERVAL = 60 * 60_000
 export function clientUpdatePreferencesPath(): string {
   return join(resolveSupervisorRootPath(), 'client-updates.json')
@@ -24,7 +27,7 @@ export async function readClientUpdatePreferences(path = clientUpdatePreferences
 export interface ClientUpdateServiceOptions {
   path?: string
   kind?: 'cli' | 'desktop'
-  discover?: (currentVersion: string) => Promise<Omit<ClientReleaseObservation, 'currentVersion'>>
+  discover?: (currentVersion: string, preferences: ClientUpdatePreferences) => Promise<Omit<ClientReleaseObservation, 'currentVersion'>>
 }
 export class ClientUpdateService {
   private readonly discovery = new DiscoveryStore<ClientReleaseObservation>({ successTtlMs: INTERVAL, errorTtlMs: 60_000 })
@@ -38,8 +41,11 @@ export class ClientUpdateService {
   constructor(options: ClientUpdateServiceOptions = {}) {
     this.path = options.path ?? clientUpdatePreferencesPath()
     this.kind = options.kind ?? 'cli'
-    const discover = options.discover ?? (async () => {
-      const result = await checkForUpdate({ currentVersion: this.currentVersion })
+    const discover = options.discover ?? (async (_currentVersion, preferences) => {
+      const result = await checkForUpdate({
+        currentVersion: this.currentVersion,
+        ...(preferences?.channel ? { channel: preferences.channel } : {}),
+      })
       // Project/UI consumers receive observations, never installer commands.
       return { status: result.status,
         reason: 'reason' in result ? result.reason : undefined,
@@ -47,7 +53,10 @@ export class ClientUpdateService {
         latestVersion: result.latestVersion, latestCommit: 'latestCommit' in result ? result.latestCommit : undefined,
         releaseNotesUrl: result.releaseNotesUrl, message: result.message }
     })
-    this.discover = async () => ({ ...await discover(this.currentVersion), currentVersion: this.currentVersion })
+    this.discover = async () => {
+      const preferences = await readClientUpdatePreferences(this.path)
+      return { ...await discover(this.currentVersion, preferences), currentVersion: this.currentVersion }
+    }
   }
   async snapshot(): Promise<ClientUpdateSnapshot> {
     return { kind: this.kind, currentVersion: this.currentVersion,
@@ -79,7 +88,10 @@ export class ClientUpdateService {
   }
   async savePreferences(input: unknown): Promise<ClientUpdateSnapshot> {
     const value = policySchema.parse(input)
+    let channelChanged = false
     const write = this.writes.catch(() => undefined).then(async () => {
+      const previous = await readClientUpdatePreferences(this.path).catch(() => ({ autoCheck: true } as ClientUpdatePreferences))
+      channelChanged = previous.channel !== value.channel
       await mkdir(dirname(this.path), { recursive: true })
       const temporary = `${this.path}.${randomUUID()}.tmp`
       try {
@@ -89,7 +101,11 @@ export class ClientUpdateService {
     })
     this.writes = write
     await write
-    if (this.timer) void this.applyCheckPolicy().catch(() => undefined)
+    if (channelChanged && !this.stopped) {
+      void this.discovery.check(this.discover, true).catch(() => undefined)
+    } else if (this.timer) {
+      void this.applyCheckPolicy().catch(() => undefined)
+    }
     return this.snapshot()
   }
 }

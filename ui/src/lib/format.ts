@@ -43,39 +43,56 @@ function toFiniteNumber(input: number | string | undefined | null): number | nul
   return Number.isFinite(n) ? n : null
 }
 
+/** Normalize `-0` and sub-cent dust (`|v| < 0.005`) to positive `0` for 2-decimal currency display. */
+export function normalizeCurrencyZero(value: number, threshold = 0.005): number {
+  if (!Number.isFinite(value)) return value
+  if (Math.abs(value) < threshold) return 0
+  return Object.is(value, -0) ? 0 : value
+}
+
 /** "$1,234.56" / "HK$1,234.56" / "—" for NaN. */
 export function fmt(input: number | string | undefined | null, currency?: string): string {
-  const n = toFiniteNumber(input)
-  if (n == null) return '—'
+  const raw = toFiniteNumber(input)
+  if (raw == null) return '—'
+  const n = normalizeCurrencyZero(raw)
   const sym = currencySymbol(currency)
+  if (n < 0) {
+    return `-${sym}${Math.abs(n).toLocaleString(getIntlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  }
   return `${sym}${n.toLocaleString(getIntlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
-/** "+$1,234.56" / "-$1,234.56". `0` renders as "+$0.00" (intentional —
- *  matches the rest of the stack; a "flat" badge is the caller's job). */
+/** "+$1,234.56" / "-$1,234.56" / "$0.00" for zero or sub-cent dust (`|n| < 0.005`). */
 export function fmtPnl(input: number | string | undefined | null, currency?: string): string {
-  const n = toFiniteNumber(input)
-  if (n == null) return '—'
+  const raw = toFiniteNumber(input)
+  if (raw == null) return '—'
+  const n = normalizeCurrencyZero(raw)
   const sym = currencySymbol(currency)
-  const sign = n >= 0 ? '+' : '-'
+  if (n === 0) {
+    return `${sym}${(0).toLocaleString(getIntlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  }
+  const sign = n > 0 ? '+' : '-'
   const abs = Math.abs(n)
   return `${sign}${sym}${abs.toLocaleString(getIntlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
 /** "1,234.56" or "0.0123" for sub-unit values; for share/contract counts. */
 export function fmtNum(input: number | string | undefined | null): string {
-  const n = toFiniteNumber(input)
-  if (n == null) return '—'
+  const raw = toFiniteNumber(input)
+  if (raw == null) return '—'
+  const n = Object.is(raw, -0) ? 0 : raw
   return Math.abs(n) >= 1
     ? n.toLocaleString(getIntlLocale(), { maximumFractionDigits: 4 })
     : n.toPrecision(4)
 }
 
-/** "+1.92%" / "-0.34%". `0` renders as "+0.00%". */
+/** "+1.92%" / "-0.34%" / "0.00%". Sub-precision dust never renders "-0.00%". */
 export function fmtPctSigned(pct: number | undefined | null, digits = 2): string {
   if (pct == null || !Number.isFinite(pct)) return '—'
-  const sign = pct >= 0 ? '+' : ''
-  return `${sign}${pct.toFixed(digits)}%`
+  const threshold = 0.5 * Math.pow(10, -digits)
+  const clean = Math.abs(pct) < threshold || Object.is(pct, -0) ? 0 : pct
+  const sign = clean > 0 ? '+' : ''
+  return `${sign}${clean.toFixed(digits)}%`
 }
 
 // Re-export the Market workbench's helpers from one place so callers only

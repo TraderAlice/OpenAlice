@@ -9,15 +9,27 @@
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import type * as IbkrTypes from '@traderalice/ibkr'
+import type DecimalType from 'decimal.js'
+
+type IbkrWireModule = typeof IbkrTypes & { Decimal: typeof DecimalType }
 
 const vendorPath = join(dirname(fileURLToPath(import.meta.url)), 'vendor', 'ibkr-wire.mjs')
 
-const mod = existsSync(vendorPath)
-  ? await import('./vendor/ibkr-wire.mjs')
+const mod: IbkrWireModule = existsSync(vendorPath)
+  ? ((await import('./vendor/ibkr-wire.mjs')) as unknown as IbkrWireModule)
   : {
       ...(await import('@traderalice/ibkr')),
       Decimal: (await import('decimal.js')).default,
     }
+
+export type Decimal = DecimalType
+export type EClient = IbkrTypes.EClient
+export type Contract = IbkrTypes.Contract
+export type ContractDescription = IbkrTypes.ContractDescription
+export type ContractDetails = IbkrTypes.ContractDetails
+export type Order = IbkrTypes.Order
+export type OrderState = IbkrTypes.OrderState
 
 export const Decimal = mod.Decimal
 export const EClient = mod.EClient

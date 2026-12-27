@@ -553,8 +553,9 @@ function PairComparisonCard({
     if (!analytics || analytics.normA.length < 2) return null
     const width = 264
     const height = 124
-    const padX = 8
-    const padY = 12
+    const padLeft = 40
+    const padRight = 8
+    const padY = 14
     const all = [0, ...analytics.normA, ...analytics.normB]
     let minVal = Math.min(...all)
     let maxVal = Math.max(...all)
@@ -565,7 +566,7 @@ function PairComparisonCard({
     const span = maxVal - minVal
 
     const toX = (idx: number, len: number) =>
-      padX + (idx / Math.max(1, len - 1)) * (width - padX * 2)
+      padLeft + (idx / Math.max(1, len - 1)) * (width - padLeft - padRight)
     const toY = (val: number) =>
       height - padY - ((val - minVal) / span) * (height - padY * 2)
 
@@ -580,6 +581,8 @@ function PairComparisonCard({
     return {
       width,
       height,
+      padLeft,
+      padY,
       zeroY: toY(0),
       maxVal,
       minVal,
@@ -608,16 +611,19 @@ function PairComparisonCard({
       </div>
 
       {/* Legend */}
-      <div className="grid grid-cols-2 gap-1.5">
-        <div className="flex items-center justify-between rounded-md border border-primary/25 bg-primary/8 px-2 py-1">
-          <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex flex-wrap gap-1.5">
+        <div
+          data-testid={`canvas-pair-pill-${propsA.symbol}`}
+          className="flex min-w-fit flex-1 items-center justify-between gap-2 rounded-md border border-primary/25 bg-primary/8 px-2 py-1"
+        >
+          <div className="flex items-center gap-1.5">
             <span className="size-2 shrink-0 rounded-full bg-primary" />
-            <span className="truncate font-mono text-[11px] font-semibold text-foreground">
+            <span className="whitespace-nowrap font-mono text-[11px] font-semibold text-foreground">
               {propsA.symbol}
             </span>
           </div>
           <span
-            className={`font-mono text-[11px] font-semibold tabular-nums ${
+            className={`shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold tabular-nums ${
               (analytics?.returnPctA ?? 0) >= 0 ? 'text-success' : 'text-destructive'
             }`}
           >
@@ -625,15 +631,18 @@ function PairComparisonCard({
           </span>
         </div>
 
-        <div className="flex items-center justify-between rounded-md border border-warning/30 bg-warning/10 px-2 py-1">
-          <div className="flex min-w-0 items-center gap-1.5">
+        <div
+          data-testid={`canvas-pair-pill-${propsB.symbol}`}
+          className="flex min-w-fit flex-1 items-center justify-between gap-2 rounded-md border border-warning/30 bg-warning/10 px-2 py-1"
+        >
+          <div className="flex items-center gap-1.5">
             <span className="size-2 shrink-0 rounded-full bg-warning" />
-            <span className="truncate font-mono text-[11px] font-semibold text-foreground">
+            <span className="whitespace-nowrap font-mono text-[11px] font-semibold text-foreground">
               {propsB.symbol}
             </span>
           </div>
           <span
-            className={`font-mono text-[11px] font-semibold tabular-nums ${
+            className={`shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold tabular-nums ${
               (analytics?.returnPctB ?? 0) >= 0 ? 'text-success' : 'text-destructive'
             }`}
           >
@@ -652,25 +661,25 @@ function PairComparisonCard({
             aria-label={`${propsA.symbol} vs ${propsB.symbol}`}
           >
             <line
-              x1={6}
+              x1={chartGeometry.padLeft}
               x2={chartGeometry.width - 6}
-              y1={12}
-              y2={12}
+              y1={chartGeometry.padY}
+              y2={chartGeometry.padY}
               stroke="var(--border)"
               strokeOpacity={0.45}
               strokeWidth={1}
             />
             <line
-              x1={6}
+              x1={chartGeometry.padLeft}
               x2={chartGeometry.width - 6}
-              y1={chartGeometry.height - 12}
-              y2={chartGeometry.height - 12}
+              y1={chartGeometry.height - chartGeometry.padY}
+              y2={chartGeometry.height - chartGeometry.padY}
               stroke="var(--border)"
               strokeOpacity={0.45}
               strokeWidth={1}
             />
             <line
-              x1={6}
+              x1={chartGeometry.padLeft}
               x2={chartGeometry.width - 6}
               y1={chartGeometry.zeroY}
               y2={chartGeometry.zeroY}
@@ -691,9 +700,10 @@ function PairComparisonCard({
               {formatSignedPct(chartGeometry.maxVal)}
             </text>
             <text
-              x={6}
-              y={Math.max(18, Math.min(chartGeometry.height - 4, chartGeometry.zeroY - 3))}
-              textAnchor="start"
+              data-testid="canvas-pair-zero-label"
+              x={chartGeometry.padLeft - 5}
+              y={Math.max(11, Math.min(chartGeometry.height - 5, chartGeometry.zeroY + 3))}
+              textAnchor="end"
               fill="var(--muted-foreground)"
               fontSize="9"
               fontFamily="var(--font-mono)"
@@ -754,7 +764,7 @@ function PairComparisonCard({
           <span className="truncate text-muted-foreground">
             {t('canvas.pairRatioLabel', { a: propsA.symbol, b: propsB.symbol })}
           </span>
-          <span className="font-mono font-semibold tabular-nums text-foreground">
+          <span className="shrink-0 font-mono font-semibold tabular-nums text-foreground">
             {analytics ? formatRatioValue(analytics.ratio) : '—'}
           </span>
         </div>
