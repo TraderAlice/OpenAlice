@@ -82,21 +82,21 @@ const SECTION_ACCENTS: ReadonlyArray<{
   id: CanvasSectionAccent
   swatch: string
 }> = [
-  { id: 'slate', swatch: 'bg-slate-500' },
-  { id: 'emerald', swatch: 'bg-emerald-500' },
-  { id: 'blue', swatch: 'bg-blue-500' },
-  { id: 'violet', swatch: 'bg-violet-500' },
-  { id: 'amber', swatch: 'bg-amber-500' },
+  { id: 'slate', swatch: 'bg-muted-foreground' },
+  { id: 'emerald', swatch: 'bg-success' },
+  { id: 'blue', swatch: 'bg-primary' },
+  { id: 'violet', swatch: 'bg-ai-action' },
+  { id: 'amber', swatch: 'bg-warning' },
 ]
 
 const NOTE_TONES: ReadonlyArray<{
   id: CanvasNoteTone
   swatch: string
 }> = [
-  { id: 'amber', swatch: 'bg-amber-500' },
-  { id: 'blue', swatch: 'bg-blue-500' },
-  { id: 'emerald', swatch: 'bg-emerald-500' },
-  { id: 'slate', swatch: 'bg-slate-500' },
+  { id: 'amber', swatch: 'bg-warning' },
+  { id: 'blue', swatch: 'bg-primary' },
+  { id: 'emerald', swatch: 'bg-success' },
+  { id: 'slate', swatch: 'bg-muted-foreground' },
 ]
 
 const TEXT_TONES: ReadonlyArray<{
@@ -105,10 +105,10 @@ const TEXT_TONES: ReadonlyArray<{
 }> = [
   { id: 'foreground', swatch: 'bg-foreground' },
   { id: 'muted', swatch: 'bg-muted-foreground' },
-  { id: 'emerald', swatch: 'bg-emerald-500' },
-  { id: 'blue', swatch: 'bg-blue-500' },
-  { id: 'amber', swatch: 'bg-amber-500' },
-  { id: 'violet', swatch: 'bg-violet-500' },
+  { id: 'emerald', swatch: 'bg-success' },
+  { id: 'blue', swatch: 'bg-primary' },
+  { id: 'amber', swatch: 'bg-warning' },
+  { id: 'violet', swatch: 'bg-ai-action' },
 ]
 
 const FRAME_GAP_PRESETS = [8, 16, 20, 28] as const
@@ -1730,7 +1730,7 @@ function ConnectorInspector({ node }: { node: CanvasConnectorSceneNode }) {
     <div className="p-3 space-y-3.5">
       <section className="rounded-lg border border-border bg-background/55 p-3 space-y-3">
         <div className="flex items-center gap-2">
-          <Spline className="size-4 text-emerald-500" aria-hidden />
+          <Spline className="size-4 text-success" aria-hidden />
           <span className="text-[12.5px] font-semibold text-foreground">
             {t('canvas.widgetConnector')}
           </span>
@@ -1815,7 +1815,7 @@ function TextInspector({ node }: { node: CanvasTextSceneNode }) {
     <div className="p-3 space-y-3.5">
       <section className="rounded-lg border border-border bg-background/55 p-3 space-y-3">
         <div className="flex items-center gap-2">
-          <Type className="size-4 text-violet-500" aria-hidden />
+          <Type className="size-4 text-ai-action" aria-hidden />
           <span className="text-[12.5px] font-semibold text-foreground">
             {t('canvas.widgetText')}
           </span>
@@ -2111,7 +2111,7 @@ function NodePropertiesInspector({
         {node.type === 'STICKY' && (
           <>
             <div className="flex items-center gap-2">
-              <StickyNote className="size-4 text-amber-500" aria-hidden />
+              <StickyNote className="size-4 text-warning" aria-hidden />
               <span className="text-[12.5px] font-semibold text-foreground">
                 {t('canvas.widgetNote')}
               </span>

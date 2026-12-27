@@ -38,29 +38,29 @@ import {
   type KlineInstanceNode,
 } from './types'
 
-function safeSemanticColor(token: string, fallback: string): string {
+function safeSemanticColor(token: string): string {
   try {
     return readSemanticColor(token)
   } catch {
-    return fallback
+    return 'transparent'
   }
 }
 
 function readCanvasChartPalette() {
   return {
-    text: safeSemanticColor('chart-axis', '#8a919e'),
-    grid: safeSemanticColor('chart-grid', 'rgba(138, 145, 158, 0.14)'),
-    primary: safeSemanticColor('primary', '#3b82f6'),
-    primaryMuted: safeSemanticColor('primary-muted', 'rgba(59, 130, 246, 0.35)'),
-    labelBg: safeSemanticColor('popover', '#181a20'),
-    positive: safeSemanticColor('chart-positive', '#10b981'),
-    negative: safeSemanticColor('chart-negative', '#ef4444'),
-    positiveMuted: safeSemanticColor('chart-positive-muted', 'rgba(16, 185, 129, 0.32)'),
-    negativeMuted: safeSemanticColor('chart-negative-muted', 'rgba(239, 68, 68, 0.32)'),
-    success: safeSemanticColor('success', '#10b981'),
-    warning: safeSemanticColor('warning', '#f59e0b'),
-    info: safeSemanticColor('info', '#38bdf8'),
-    destructive: safeSemanticColor('destructive', '#ef4444'),
+    text: safeSemanticColor('chart-axis'),
+    grid: safeSemanticColor('chart-grid'),
+    primary: safeSemanticColor('primary'),
+    primaryMuted: safeSemanticColor('primary-muted'),
+    labelBg: safeSemanticColor('popover'),
+    positive: safeSemanticColor('chart-positive'),
+    negative: safeSemanticColor('chart-negative'),
+    positiveMuted: safeSemanticColor('chart-positive-muted'),
+    negativeMuted: safeSemanticColor('chart-negative-muted'),
+    success: safeSemanticColor('success'),
+    warning: safeSemanticColor('warning'),
+    info: safeSemanticColor('info'),
+    destructive: safeSemanticColor('destructive'),
   }
 }
 
