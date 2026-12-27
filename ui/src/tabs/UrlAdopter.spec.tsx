@@ -48,10 +48,10 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
-it('adopts / as the Market default entry on trader projects', async () => {
+it('adopts / as the Trading Canvas default entry on trader projects', async () => {
   render(<MemoryRouter initialEntries={['/']}><UrlAdopter /></MemoryRouter>)
-  await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'market-list', params: {} }))
-  expect(mocks.setSidebar).toHaveBeenCalledWith('market')
+  await waitFor(() => expect(mocks.openOrFocus).toHaveBeenCalledWith({ kind: 'canvas', params: {} }))
+  expect(mocks.setSidebar).toHaveBeenCalledWith('canvas')
 })
 
 it('adopts /canvas as the standalone Trading Canvas workbench on trader projects', async () => {

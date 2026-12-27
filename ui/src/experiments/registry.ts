@@ -210,10 +210,10 @@ export const CANVAS_EXPERIMENT = defineBooleanExperiment({
   titleKey: 'settings.beta.canvas',
   description: 'Show Canvas in the Activity Bar. Infinite spatial trading desk with linked K-line frames, market widgets, pair comparisons, and quick trade tickets.',
   descriptionKey: 'settings.beta.canvasDescription',
-  stage: 'beta',
+  stage: 'graduated',
   defaultValue: true,
   baselineValue: false,
-  rolloutGeneration: 1,
+  rolloutGeneration: 2,
 })
 
 export const EXPERIMENT_DEFINITIONS: ReadonlyArray<ExperimentDefinition> = [
