@@ -78,12 +78,18 @@ export async function runRendererWorkspaceAcceptanceSmoke(
       const owner = snapshot?.workspaces?.find((row) => row.wsId === workspaceId)
       return Boolean(owner?.issues?.some((issue) => issue.id === issueId))
     }
+    const fetchIssueDetail = async (workspaceId, issueId) => {
+      const res = await fetch(
+        '/api/issues/' + encodeURIComponent(workspaceId) + '/' + encodeURIComponent(issueId),
+      )
+      // Atomic issue status rewrites can briefly return 404 between unlink/rename ticks.
+      if (res.status === 404) return null
+      return json(res)
+    }
     const waitForScheduledRun = async (workspaceId, issueId) => {
       const deadline = Date.now() + 120000
       while (Date.now() < deadline) {
-        const detail = await json(await fetch(
-          '/api/issues/' + encodeURIComponent(workspaceId) + '/' + encodeURIComponent(issueId),
-        ))
+        const detail = await fetchIssueDetail(workspaceId, issueId)
         const record = detail?.runs?.[0]
         if (record && record.status !== 'running') return { record, detail }
         await new Promise((resolve) => setTimeout(resolve, 100))
@@ -93,9 +99,7 @@ export async function runRendererWorkspaceAcceptanceSmoke(
     const waitForIssueStatus = async (workspaceId, issueId, status) => {
       const deadline = Date.now() + 10000
       while (Date.now() < deadline) {
-        const detail = await json(await fetch(
-          '/api/issues/' + encodeURIComponent(workspaceId) + '/' + encodeURIComponent(issueId),
-        ))
+        const detail = await fetchIssueDetail(workspaceId, issueId)
         if (detail?.issue?.status === status) return detail
         await new Promise((resolve) => setTimeout(resolve, 100))
       }
