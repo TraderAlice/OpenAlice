@@ -338,6 +338,14 @@ export class PluginBroker implements IBroker, BrokerResearch {
   // ==================== Queries ====================
 
   async getAccount(subAccountId?: string): Promise<AccountInfo> {
+    if (this.keyless) {
+      return {
+        baseCurrency: 'USD',
+        netLiquidation: '0',
+        totalCashValue: '0',
+        unrealizedPnL: '0',
+      }
+    }
     let usdRates: Record<string, string> | undefined
     if (this.fxService && this.brokerEngine === 'longbridge') {
       usdRates = { USD: '1' }
@@ -360,6 +368,7 @@ export class PluginBroker implements IBroker, BrokerResearch {
   }
 
   async getPositions(subAccountId?: string): Promise<Position[]> {
+    if (this.keyless) return []
     const raw = await this.invoke<unknown[]>('getPositions', {
       ...(subAccountId ? { subAccountId } : {}),
     })
@@ -372,6 +381,7 @@ export class PluginBroker implements IBroker, BrokerResearch {
   }
 
   async getOrders(orderIds: string[]): Promise<OpenOrder[]> {
+    if (this.keyless) return []
     const raw = await this.invoke<unknown[]>('getOrders', { orderIds })
     if (!Array.isArray(raw)) return []
     return raw.map((item) => {
@@ -382,6 +392,7 @@ export class PluginBroker implements IBroker, BrokerResearch {
   }
 
   async getOrder(orderId: string, symbolHint?: string): Promise<OpenOrder | null> {
+    if (this.keyless) return null
     const raw = await this.invoke<unknown>('getOrder', {
       orderId,
       ...(symbolHint ? { symbolHint } : {}),
@@ -393,6 +404,7 @@ export class PluginBroker implements IBroker, BrokerResearch {
   }
 
   async getOpenOrders(): Promise<OpenOrder[]> {
+    if (this.keyless) return []
     const raw = await this.invoke<unknown[]>('getOpenOrders')
     if (!Array.isArray(raw)) return []
     return raw.map((item) => {
