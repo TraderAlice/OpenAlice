@@ -109,3 +109,21 @@ export function inspectMachOSignature(bytes, arch) {
   }
   return { flags, codeSlots, codeLimit, identifier: directory.subarray(identifierOffset, identifierEnd).toString() }
 }
+
+/**
+ * Recompute SHA-256 CodeDirectory page hashes in-place after an equal-length
+ * synthetic version rewrite when deriving an N-1 test fixture on non-macOS
+ * hosts (e.g. Linuxbrew / AUR container smoke on Ubuntu runners) where
+ * `/usr/bin/codesign` is unavailable. Immediately verifies the resulting
+ * signature through `inspectMachOSignature`.
+ */
+export function rehashAdhocMachOSignature(bytes, arch) {
+  const { hashOffset, codeSlots, codeLimit, directory } = readSignature(bytes, arch)
+  requireCondition(directory[36] === 32 && directory[37] === 2 && directory[39] === 12, 'expected SHA-256 / 4096-byte pages')
+  for (let index = 0; index < codeSlots; index++) {
+    digest(bytes.subarray(index * 4096, Math.min((index + 1) * 4096, codeLimit)))
+      .copy(directory, hashOffset + index * 32)
+  }
+  inspectMachOSignature(bytes, arch)
+  return bytes
+}

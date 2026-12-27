@@ -601,8 +601,8 @@ jobs:
 
   accept-cli-homebrew:
     name: Accept Homebrew CLI (${{ matrix.arch }})
-    needs: [release, build-cli-release, build-cli-windows]
-    if: needs.release.outputs.created == 'true' && needs.release.outputs.channel == 'stable' && needs.build-cli-release.result == 'success'
+    needs: [release, build-cli-release, build-cli-windows, build-desktop]
+    if: needs.release.outputs.created == 'true' && needs.release.outputs.channel == 'stable' && needs.build-cli-release.result == 'success' && needs.build-desktop.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -612,7 +612,7 @@ jobs:
           - os: macos-15-intel
             arch: x64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 35
     permissions:
       contents: read
       actions: read
