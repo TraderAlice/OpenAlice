@@ -13,6 +13,7 @@ import {
   preparePreviousCliReleaseArchives,
   syntheticPreviousVersion,
 } from '../../../scripts/cli/cli-release-fixture.mjs'
+import { inspectMachOSignature, rehashAdhocMachOSignature } from '../../../scripts/cli/macho-signature.mjs'
 import { cliExecutableName } from '../../../packages/cli/src/release-targets.mjs'
 import { bunReleaseContentIdentity } from '../../../scripts/cli/bun-release-content-identity.mjs'
 
@@ -68,6 +69,16 @@ describe.skipIf(process.platform === 'win32')('CLI prior-release fixture', () =>
     expect(syntheticPreviousVersion('0.91.0-beta.1')).toBe('0.90.9-beta.1')
     expect(() => syntheticPreviousVersion('0.0.0')).toThrow('cannot derive')
     expect(() => syntheticPreviousVersion('0.91.0-rc.1')).toThrow('stable or beta version')
+  })
+
+  it('rehashes ad-hoc Mach-O code pages in pure Node without macOS codesign', () => {
+    const macho = fixtureMachO('arm64', '0.95.0')
+    const idx = macho.indexOf(Buffer.from('0.95.0'))
+    expect(idx).toBeGreaterThan(0)
+    Buffer.from('0.94.9').copy(macho, idx)
+    expect(() => inspectMachOSignature(macho, 'arm64')).toThrow('hash mismatch')
+    const rehashed = rehashAdhocMachOSignature(macho, 'arm64')
+    expect(inspectMachOSignature(rehashed, 'arm64').identifier).toBe('ai.openalice.cli')
   })
 })
 
