@@ -842,7 +842,9 @@ dialog::backdrop {
     justify-content: flex-end;
   }
   .oa-desktop-mac #activity-bar .oa-activity-brand h1 { display: none; }
-  .oa-desktop-mac #activity-bar[data-rail-layout="compact"] { width: 88px; }
+  /* The rail floats over its layout slot, so the slot must grow with it. */
+  .oa-desktop-mac :has(> #activity-bar[data-rail-layout="compact"]),
+  .oa-desktop-mac #activity-bar[data-rail-layout="compact"]:not([data-rail-peek]) { width: 88px; }
 }
 .oa-topbar {
   display: flex;
