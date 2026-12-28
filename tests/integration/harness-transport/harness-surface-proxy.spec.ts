@@ -1,8 +1,8 @@
 import { createServer } from 'node:http'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket, WebSocketServer } from 'ws'
 
-import { attachHarnessSurfaceWS, proxyHarnessSurface } from '../../../src/webui/harness-surface-proxy.js'
+import { attachHarnessSurfaceWS, closeWebSocket, proxyHarnessSurface } from '../../../src/webui/harness-surface-proxy.js'
 import type { HarnessSurfaceManager } from '../../../src/workspaces/harness-surface-manager.js'
 
 const servers: ReturnType<typeof createServer>[] = []
@@ -103,3 +103,46 @@ function listen(server: ReturnType<typeof createServer>): Promise<number> {
     })
   })
 }
+
+describe('closeWebSocket', () => {
+  function peer() {
+    return { readyState: WebSocket.OPEN, close: vi.fn(), terminate: vi.fn() } as unknown as WebSocket
+  }
+
+  it('accepts Bun strings, binary slices, and missing reasons', () => {
+    const bytes = Uint8Array.from(Buffer.from('_完成_'))
+    for (const reason of ['完成', Buffer.from('完成'), bytes.subarray(1, 7), new DataView(bytes.buffer, 1, 6), bytes.buffer.slice(1, 7)]) {
+      const socket = peer()
+      closeWebSocket(socket, 4000, reason)
+      expect(socket.close).toHaveBeenCalledWith(4000, '完成')
+    }
+    for (const reason of [undefined, null, {}]) {
+      const socket = peer()
+      closeWebSocket(socket, 1000, reason)
+      expect(socket.close).toHaveBeenCalledWith(1000, '')
+    }
+  })
+
+  it('keeps only complete UTF-8 characters within 123 bytes', () => {
+    const exact = 'a'.repeat(119) + '🌐'
+    const socket = peer()
+    closeWebSocket(socket, 1000, exact + 'b')
+    expect(socket.close).toHaveBeenCalledWith(1000, exact)
+    closeWebSocket(socket, 1001, Buffer.from('a'.repeat(120) + '🌐'))
+    expect(socket.close).toHaveBeenCalledWith(1001, 'a'.repeat(120))
+  })
+
+  it.each([999, 1004, 1005, 1006, 1015, 2999, 3000.5, 5000, NaN])('drops invalid status %s and its reason', (code) => {
+    const socket = peer()
+    closeWebSocket(socket, code, 'lost')
+    expect(socket.close).toHaveBeenCalledWith()
+  })
+
+  it.each([1000, 1006])('contains close and termination failures for %s', (code) => {
+    const socket = peer()
+    vi.mocked(socket.close).mockImplementation(() => { throw new Error('close failed') })
+    vi.mocked(socket.terminate).mockImplementation(() => { throw new Error('gone') })
+    closeWebSocket(socket, code, 'bye')
+    expect(socket.terminate).toHaveBeenCalledOnce()
+  })
+})
