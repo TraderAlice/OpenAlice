@@ -411,7 +411,8 @@ export function handleOpenAliceIpcMessage(raw: unknown): boolean {
     clearTimeout(pending.timer)
     const headers = Array.isArray(msg['headers']) ? msg['headers'] as [string, string][] : []
     const status = typeof msg['status'] === 'number' ? msg['status'] : 500
-    pending.resolve(new Response(coerceResponseBody(msg['body']), {
+    const body = NULL_BODY_STATUSES.has(status) ? null : coerceResponseBody(msg['body'])
+    pending.resolve(new Response(body, {
       status,
       statusText: typeof msg['statusText'] === 'string' ? msg['statusText'] : undefined,
       headers,
@@ -453,6 +454,9 @@ export function handleOpenAliceIpcMessage(raw: unknown): boolean {
   }
   return false
 }
+
+// Alice always sends a Buffer, but Response throws on any non-null body for these.
+const NULL_BODY_STATUSES = new Set([204, 205, 304])
 
 function coerceResponseBody(raw: unknown): BodyInit | null {
   if (raw === undefined || raw === null) return null
