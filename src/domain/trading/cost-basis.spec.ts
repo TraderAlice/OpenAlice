@@ -4,6 +4,7 @@ import { Contract, Order } from '@traderalice/ibkr'
 import { recomputeCostBasisFromCommits } from './cost-basis.js'
 import type { GitCommit, Operation, OperationResult } from './git/types.js'
 import './contract-ext.js'
+import { buildPosition } from './brokers/contract-builder.js'
 
 // ==================== Helpers ====================
 
@@ -326,7 +327,7 @@ describe('recomputeCostBasisFromCommits — sync fills', () => {
     expect(result.fillCount).toBe(1)
   })
 
-  it('ignores sync fills for other aliceIds and non-filled transitions', () => {
+  it('ignores sync fills for other aliceIds and cancellations without execution data', () => {
     const commits = [
       commit(pendingBuy('bybit|ETH_USDT', 1, 'ord-other')),       // different aliceId
       commit(pendingBuy(ALICE_ID, 1, 'ord-cancelled')),
@@ -336,6 +337,72 @@ describe('recomputeCostBasisFromCommits — sync fills', () => {
       ),
     ]
     expect(recomputeCostBasisFromCommits(commits, ALICE_ID)).toBeNull()
+  })
+
+  it('keeps the executed part of a partially filled order when the remainder is cancelled', () => {
+    const commits = [
+      commit(pendingBuy(ALICE_ID, 10, 'ord-partial-cancel')),
+      syncCommit({ orderId: 'ord-partial-cancel', status: 'cancelled', qty: 4, price: 95 }),
+    ]
+    const result = recomputeCostBasisFromCommits(commits, ALICE_ID)
+    expect(result).not.toBeNull()
+    expect(result!.avgCost.toString()).toBe('95')
+    expect(result!.qty.toString()).toBe('4')
+    expect(result!.fillCount).toBe(1)
+  })
+
+  it.each([
+    // Old logs folded the unrecognized fill into the wallet delta.
+    { observed: 4, delta: 4, expectedAvg: '95', fills: 1 },
+    { observed: 5, delta: 5, expectedAvg: '96', fills: 2 },
+    // A distinct deposit in a new log must still count, even if it has the same size.
+    { observed: 8, delta: 4, expectedAvg: '97.5', fills: 2 },
+  ])('replays wallet quantity $observed with recorded delta $delta after a cancelled fill', ({ observed, delta, expectedAvg, fills }) => {
+    const adjustment = commit(reconcile(ALICE_ID, delta, 100))
+    adjustment.stateAfter.positions = [buildPosition({
+      contract: makeContract(ALICE_ID), currency: 'USD', side: 'long',
+      quantity: new Decimal(observed), avgCost: '100', marketPrice: '100',
+      realizedPnL: '0', avgCostSource: 'wallet',
+    })]
+    const commits = [
+      commit(pendingBuy(ALICE_ID, 10, 'partial')),
+      syncCommit({ orderId: 'partial', status: 'cancelled', qty: 4, price: 95 }),
+      adjustment,
+    ]
+    const result = recomputeCostBasisFromCommits(commits, ALICE_ID)!
+    expect(result.qty.toNumber()).toBe(observed)
+    expect(result.avgCost.toString()).toBe(expectedAvg)
+    expect(result.fillCount).toBe(fills)
+  })
+
+  it('uses the old zero floor when a sale came before the first wallet reconciliation', () => {
+    const adjustment = commit(reconcile(ALICE_ID, 2, 100))
+    adjustment.stateAfter.positions = [buildPosition({
+      contract: makeContract(ALICE_ID), currency: 'USD', side: 'long',
+      quantity: new Decimal(2), avgCost: '100', marketPrice: '100',
+      realizedPnL: '0', avgCostSource: 'wallet',
+    })]
+    const result = recomputeCostBasisFromCommits([
+      commit(pendingBuy(ALICE_ID, 10, 'partial')),
+      syncCommit({ orderId: 'partial', status: 'cancelled', qty: 4, price: 95 }),
+      commit(sell(ALICE_ID, 2, 110)),
+      adjustment,
+    ], ALICE_ID)!
+    expect(result.qty.toString()).toBe('2')
+    expect(result.avgCost.toString()).toBe('95')
+  })
+
+  it('applies a partially executed sell only once and preserves the remaining cost', () => {
+    const pending = pendingBuy(ALICE_ID, 7, 'partial-sell')
+    if (pending.op.action !== 'placeOrder') throw new Error('expected a placeOrder')
+    pending.op.order.action = 'SELL'
+    const sync = syncCommit({ orderId: 'partial-sell', status: 'cancelled', qty: 4, price: 95 })
+    const result = recomputeCostBasisFromCommits([
+      commit(buy(ALICE_ID, 10, 90)), commit(pending), sync, sync,
+    ], ALICE_ID)!
+    expect(result.qty.toString()).toBe('6')
+    expect(result.avgCost.toString()).toBe('90')
+    expect(result.fillCount).toBe(2)
   })
 
   it('attributes a sync fill of an OBSERVED external order at execution price', () => {
