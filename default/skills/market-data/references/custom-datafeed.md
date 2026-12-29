@@ -136,6 +136,35 @@ if __name__ == "__main__":
 
 ---
 
+## Worked Python example: daily bars from a local snapshot
+
+To replay a US equity chart without giving a Workspace an API key, copy
+[sosovalue_daily.py](../scripts/sosovalue_daily.py) into `datafeeds/` in the
+owning Workspace. It uses the Python standard library and makes no network calls.
+
+1. In a separate, trusted API client, use [SoSoValue Develop](https://sosovalue.com/developer)
+   to get access and export the **response body only** from the
+   [v3 candles endpoint](https://sosovalue.com/developer/docs/reference/v3-candles).
+   For example, request recent split-adjusted daily bars with
+   `GET /openapi/v3/instruments/AAPL.US/candles?interval=1d&price_type=official_close&adjust=back&adjust_scope=split&order=desc&limit=500`.
+2. Save that JSON as `datafeeds/AAPL.US.1d.json`. Match the filename to the
+   requested instrument and interval. Keep exports out of version control.
+   This example reads one page of `data.candles` and skips provisional bars.
+   An empty window means no final bars **in this file**. Refresh the file
+   manually for later sessions or export a different date range.
+3. Verify the script from the Workspace using the native symbol. Choose a
+   window inside the snapshot if it does not cover recent sessions.
+
+```bash
+alice datafeed verify --entry datafeeds/sosovalue_daily.py --symbol AAPL.US --resolution 1D
+```
+
+To keep the snapshot separate from live feeds, use a distinct source ID
+such as `sosovalue-daily` when registering. Bind it only if you want this
+snapshot to become the asset's default chart.
+
+---
+
 ## Verification & Self-Healing Checklist
 
 1. **Verify before registering / after every repair**:
