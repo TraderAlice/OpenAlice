@@ -955,7 +955,7 @@ export class UnifiedTradingAccount {
   async sync(opts?: { delayMs?: number }): Promise<SyncResult> {
     const pendingOrders = this.git.getPendingOrderIds()
     if (pendingOrders.length === 0) {
-      return { hash: '', updatedCount: 0, updates: [] }
+      return { hash: '', updatedCount: 0, updates: [], pendingCount: 0 }
     }
 
     // Optional delay — gives exchange APIs time to settle before querying
@@ -970,10 +970,6 @@ export class UnifiedTradingAccount {
       candidates = pendingOrders.filter((p) => !openIds.has(p.orderId))
     } else {
       candidates = pendingOrders.filter((p) => this._pollBackoffDue(p.orderId))
-    }
-
-    if (candidates.length === 0) {
-      return { hash: '', updatedCount: 0, updates: [] }
     }
 
     const updates: OrderStatusUpdate[] = []
@@ -1018,7 +1014,9 @@ export class UnifiedTradingAccount {
     }
 
     if (updates.length === 0) {
-      return { hash: '', updatedCount: 0, updates: [] }
+      // Orders may have been placed or cancelled while awaiting the broker.
+      const pendingCount = this.git.getPendingOrderIds().length
+      return { hash: '', updatedCount: 0, updates: [], pendingCount }
     }
 
     const state = await this._getState()

@@ -411,3 +411,35 @@ describe('tradingPush — AI-trading gate (#95)', () => {
     expect(pushed()).toBe(0)
   })
 })
+
+describe('tradingSync', () => {
+  function sync(...results: Array<{ updatedCount: number; pendingCount?: number }>) {
+    const accounts = results.map((result, i) => ({
+      ...fakeAccount('paper-' + i, {}),
+      sync: async () => ({ hash: '', updates: [], ...result }),
+    }))
+    return run(createTradingTools(fakeManager(accounts)).tradingSync, {})
+  }
+
+  it('reports the source and pending count for an unchanged account', async () => {
+    expect(await sync({ updatedCount: 0, pendingCount: 1 }))
+      .toMatchObject({ source: 'paper-0', updatedCount: 0, pendingCount: 1 })
+  })
+
+  it('keeps an unchanged pending account alongside an updated account', async () => {
+    expect(await sync({ updatedCount: 0, pendingCount: 1 }, { updatedCount: 1 }))
+      .toMatchObject([{ source: 'paper-0', pendingCount: 1 }, { source: 'paper-1', updatedCount: 1 }])
+  })
+
+  it('reports no pending orders only when all accounts confirm zero', async () => {
+    const empty = { updatedCount: 0, pendingCount: 0 }
+    expect(await sync(empty, empty)).toEqual({ message: 'No pending orders to sync.', updatedCount: 0 })
+  })
+
+  it('does not infer an empty account from a legacy response or a missing source', async () => {
+    const neutral = { message: 'No order status changes.', updatedCount: 0 }
+    expect(await sync({ updatedCount: 0 })).toEqual(neutral)
+    expect(await sync({ updatedCount: 0, pendingCount: 0 }, { updatedCount: 0 })).toEqual(neutral)
+    expect(await sync()).toEqual(neutral)
+  })
+})

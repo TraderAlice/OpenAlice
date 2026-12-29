@@ -189,6 +189,8 @@ export interface SyncResult {
   hash: CommitHash
   updatedCount: number
   updates: OrderStatusUpdate[]
+  /** Orders still tracked locally on a zero-update sync. Older servers omit this. */
+  pendingCount?: number
 }
 
 // ==================== Simulate Price Change ====================
