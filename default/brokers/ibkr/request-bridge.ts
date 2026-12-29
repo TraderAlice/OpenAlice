@@ -14,6 +14,7 @@ import {
   Decimal,
   DefaultEWrapper,
   NO_VALID_ID,
+  UNSET_INTEGER,
   TickTypeEnum,
   Contract as ContractClass,
   Order as OrderClass,
@@ -63,6 +64,11 @@ export class RequestBridge extends DefaultEWrapper {
 
   // ---- Mode B: orderId-based pending requests ----
   private orderPending = new Map<number, PendingRequest<CollectedOpenOrder>>()
+
+  private bracketPending = new Map<number, {
+    status: (status: string, parentId: number, state?: OrderState) => void
+    reject: (error: Error) => void
+  }>()
 
   // ---- Mode C: single-slot collectors ----
   private openOrdersCollector: {
@@ -118,6 +124,7 @@ export class RequestBridge extends DefaultEWrapper {
 
   /** Allocate a unique reqId (starts at 10000 to avoid orderId range). */
   allocReqId(): number {
+    while (this.bracketPending.has(this.nextReqId_)) this.nextReqId_++
     return this.nextReqId_++
   }
 
@@ -244,6 +251,61 @@ export class RequestBridge extends DefaultEWrapper {
         reject(new BrokerError('NETWORK', `Order ${orderId} timed out after ${timeoutMs}ms`))
       }, timeoutMs)
       this.orderPending.set(orderId, { resolve, reject, timer })
+    })
+  }
+
+  /** A staged parent may not get a callback until the last child transmits.
+   * Keep all IDs registered until every leg is confirmed so errors after
+   * provisional acknowledgements still fail the entire submission. */
+  submitBracket(orders: Order[], send: (order: Order) => void, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<OrderState> {
+    return new Promise((resolve, reject) => {
+      const ids = orders.map(o => o.orderId)
+      // TWS reports errors for orders and data requests through the same numeric ID.
+      for (const id of ids) {
+        if (!Number.isInteger(id) || id <= 0 || id >= UNSET_INTEGER ||
+            this.pending.has(id) || this.orderPending.has(id) || this.bracketPending.has(id)) {
+          throw new Error(`IBKR bracket order ID ${id} is invalid or in use`)
+        }
+      }
+      const confirmed = new Map<number, OrderState>()
+      const cleanup = () => {
+        clearTimeout(timer)
+        for (const id of ids) this.bracketPending.delete(id)
+      }
+      const fail = (error: Error) => {
+        cleanup()
+        // A lost acknowledgement does not prove the entry failed. Never retry
+        // the entry or cancel protection automatically after an uncertain send.
+        reject(new Error(`IBKR bracket [${ids.join(', ')}] unconfirmed: ${error.message}. Check orders and fills in TWS before retrying.`))
+      }
+      const timer = setTimeout(() => fail(new Error('Timed out waiting for confirmation')), timeoutMs)
+      for (const order of orders) {
+        const id = order.orderId
+        this.bracketPending.set(id, {
+          reject: fail,
+          status: (status, parentId, state) => {
+            if (['Cancelled', 'ApiCancelled', 'PendingCancel', 'Inactive', 'Rejected'].includes(status)) {
+              return fail(new Error(`Order ${id} is ${status}`))
+            }
+            if (!['PreSubmitted', 'Submitted', 'Filled'].includes(status)) return
+            if (order.parentId && parentId !== order.parentId) return fail(new Error(`Wrong parent for order ${id}`))
+            confirmed.set(id, state ?? Object.assign(new OrderStateClass(), { status }))
+            if (confirmed.size === orders.length) {
+              cleanup()
+              resolve(confirmed.get(ids[0])!)
+            }
+          },
+        })
+      }
+      try {
+        for (const order of orders) {
+          // EClient can report encoding/send errors synchronously via wrapper.error.
+          if (!this.bracketPending.has(order.orderId)) break
+          send(order)
+        }
+      } catch (err) {
+        fail(err instanceof Error ? err : new Error(String(err)))
+      }
     })
   }
 
@@ -472,6 +534,7 @@ export class RequestBridge extends DefaultEWrapper {
   markDead(error = 'Connection to TWS/Gateway lost'): void {
     if (this.connectionDead_) return
     this.connectionDead_ = true
+    for (const entry of this.bracketPending.values()) entry.reject(new BrokerError('NETWORK', error))
     this.connectionStateListener?.({ state: 'dead', error })
   }
   markAlive(): void {
@@ -513,6 +576,8 @@ export class RequestBridge extends DefaultEWrapper {
 
     // Request-specific errors — reject the corresponding pending Promise
     const brokerError = classifyIbkrError(errorCode, errorString)
+
+    this.bracketPending.get(reqId)?.reject(brokerError)
 
     // Try reqId-based first, then orderId-based
     if (this.pending.has(reqId)) {
@@ -744,6 +809,8 @@ export class RequestBridge extends DefaultEWrapper {
   override openOrder(orderId: number, contract: Contract, order: Order, orderState: OrderState): void {
     const collected: CollectedOpenOrder = { contract, order, orderState }
 
+    this.bracketPending.get(orderId)?.status(orderState.status, order.parentId, orderState)
+
     // Route to pending order request (placeOrder/modifyOrder)
     if (this.orderPending.has(orderId)) {
       this.resolveOrderRequest(orderId, collected)
@@ -760,7 +827,7 @@ export class RequestBridge extends DefaultEWrapper {
     _remaining: Decimal,
     avgFillPrice: number,
     _permId: number,
-    _parentId: number,
+    parentId: number,
     _lastFillPrice: number,
     _clientId: number,
     _whyHeld: string,
@@ -770,6 +837,8 @@ export class RequestBridge extends DefaultEWrapper {
     if (filled.greaterThan(0) && avgFillPrice > 0) {
       this.fillData_.set(orderId, { filled, avgFillPrice })
     }
+
+    this.bracketPending.get(orderId)?.status(status, parentId)
 
     // For cancel requests, we wait for status 'Cancelled'
     if (this.orderPending.has(orderId) && status === 'Cancelled') {

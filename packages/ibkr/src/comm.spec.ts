@@ -3,9 +3,10 @@
  * Tests low-level message framing — encode/decode round-trips.
  */
 
+import { createRequire } from 'node:module'
 import { describe, it, expect } from 'vitest'
 import { makeInitialMsg, makeField, makeFieldHandleEmpty, makeMsg, makeMsgProto, readMsg, readFields } from './comm.js'
-import { UNSET_DOUBLE, UNSET_INTEGER, DOUBLE_INFINITY } from './const.js'
+import { UNSET_DECIMAL, UNSET_DOUBLE, UNSET_INTEGER, DOUBLE_INFINITY } from './const.js'
 
 describe('comm', () => {
 
@@ -75,6 +76,13 @@ describe('comm', () => {
   it('makeFieldHandleEmpty: UNSET values become empty', () => {
     expect(makeFieldHandleEmpty(UNSET_INTEGER)).toBe('\0')
     expect(makeFieldHandleEmpty(UNSET_DOUBLE)).toBe('\0')
+  })
+
+  it('encodes UTA decimals across the Broker Pack dependency boundary', () => {
+    // The CJS and ESM entry points have distinct constructors, like the two installations.
+    const OtherDecimal = createRequire(import.meta.url)('decimal.js')
+    expect(makeFieldHandleEmpty(new OtherDecimal(UNSET_DECIMAL.toString()))).toBe('\0')
+    expect(makeField(new OtherDecimal('1e-8'))).toBe('0.00000001\0')
   })
 
   it('makeFieldHandleEmpty: INFINITY becomes "Infinity"', () => {

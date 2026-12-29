@@ -14,6 +14,7 @@
 import {
   Decimal,
   EClient,
+  UNSET_DECIMAL,
   Contract,
   ComboLeg,
   DeltaNeutralContract,
@@ -53,6 +54,58 @@ interface OptionMarkOverlay {
   marketPrice: string
   marketValue: string
   unrealizedPnL: string
+}
+
+function attachedPrice(value: string, field: string): Decimal {
+  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(value)) throw new Error(`Invalid IBKR ${field}`)
+  const price = new Decimal(value)
+  if (!price.gt(0) || price.gte(UNSET_DECIMAL)) throw new Error(`Invalid IBKR ${field}`)
+  return price
+}
+
+/** Build and validate every leg before the first TWS write. Never mutate the staged entry. */
+function buildStopBracket(order: Order, { stopLoss, takeProfit }: TpSlParams, account: string | null): Order[] {
+  if (!stopLoss) throw new Error('IBKR attached takeProfit requires stopLoss')
+  if (!['BUY', 'SELL'].includes(order.action) || !['MKT', 'LMT', 'STP', 'STP LMT'].includes(order.orderType)) {
+    throw new Error('IBKR attached stops require a BUY or SELL MKT, LMT, STP or STP LMT entry')
+  }
+  if (order.parentId || order.ocaGroup || !order.transmit || order.whatIf) {
+    throw new Error('IBKR attached stops require an independent entry')
+  }
+  if (!order.cashQty.eq(UNSET_DECIMAL) || !order.totalQuantity.gt(0) || !order.totalQuantity.lt(UNSET_DECIMAL)) {
+    throw new Error('IBKR attached stops require a positive totalQuantity, not cashQty')
+  }
+  const tif = order.tif || 'DAY'
+  if (!['DAY', 'GTC', 'GTD'].includes(tif) || (tif === 'GTD' && !order.goodTillDate)) {
+    throw new Error('IBKR attached stops require DAY, GTC or GTD with goodTillDate')
+  }
+
+  const stop = attachedPrice(stopLoss.price, 'stopLoss.price')
+  const limit = stopLoss.limitPrice === undefined ? undefined : attachedPrice(stopLoss.limitPrice, 'stopLoss.limitPrice')
+  const target = takeProfit && attachedPrice(takeProfit.price, 'takeProfit.price')
+  const buy = order.action === 'BUY'
+  if (limit && (buy ? limit.gt(stop) : limit.lt(stop))) throw new Error('Invalid IBKR stopLoss.limitPrice direction')
+  if (target && (buy ? target.lte(stop) : target.gte(stop))) throw new Error('Invalid IBKR takeProfit direction')
+  const references = []
+  if (order.orderType.includes('LMT')) references.push(order.lmtPrice)
+  if (order.orderType.includes('STP')) references.push(order.auxPrice)
+  for (const price of references) {
+    if (!price.gt(0) || !price.lt(UNSET_DECIMAL)) throw new Error('Invalid IBKR entry price')
+    if (buy ? stop.gte(price) : stop.lte(price)) throw new Error('Invalid IBKR stopLoss direction for entry')
+    if (target && (buy ? target.lte(price) : target.gte(price))) throw new Error('Invalid IBKR takeProfit direction for entry')
+  }
+
+  const parent = Object.assign(new Order(), order, { transmit: false, tif, account: order.account || account || '' })
+  const child = {
+    action: buy ? 'SELL' : 'BUY', totalQuantity: parent.totalQuantity, account: parent.account,
+    tif, goodTillDate: parent.goodTillDate, outsideRth: parent.outsideRth,
+  }
+  const orders = [parent]
+  if (target) orders.push(Object.assign(new Order(), child, { orderType: 'LMT', lmtPrice: target, transmit: false }))
+  orders.push(Object.assign(new Order(), child, {
+    orderType: limit ? 'STP LMT' : 'STP', auxPrice: stop, lmtPrice: limit ?? UNSET_DECIMAL, transmit: true,
+  }))
+  return orders
 }
 
 /** IBKR models are mutable because the wire decoder fills them field by field.
@@ -464,20 +517,30 @@ export class IbkrBroker implements IBroker {
   // ==================== Trading operations ====================
 
   async placeOrder(contract: Contract, order: Order, tpsl?: TpSlParams): Promise<PlaceOrderResult> {
-    // Attached TP/SL: not implemented yet (native path = parent + child
-    // orders with parentId + transmit chain — see ANG-103 batch). Refuse
-    // loudly rather than silently placing an unprotected entry; the ledger
-    // would otherwise record protection the venue never received.
-    if (tpsl?.takeProfit || tpsl?.stopLoss) {
-      return {
-        success: false,
-        error: 'IBKR attached TP/SL (bracket) is not implemented yet — refusing to place a naked entry. Place the entry first, then a standalone STP/LMT protective order.',
-      }
-    }
     try {
+      const bracket = tpsl?.stopLoss || tpsl?.takeProfit ? buildStopBracket(order, tpsl, this.accountId) : undefined
       this._ensureAlive()
       const routedContract = await this.resolveRoutableContract(contract)
       await this._ensureWriteAlive()
+      if (bracket) {
+        // TWS uses parentId=0 for an unlinked order. Allocate the whole group without yielding.
+        const parent = bracket[0]
+        parent.orderId = this.bridge.getNextOrderId()
+        if (parent.orderId === 0) parent.orderId = this.bridge.getNextOrderId()
+        for (const child of bracket.slice(1)) {
+          child.orderId = this.bridge.getNextOrderId()
+          child.parentId = parent.orderId
+        }
+        const orderState = await this.bridge.submitBracket(bracket, leg => {
+          this.client.placeOrder(leg.orderId, routedContract, leg)
+        })
+        return {
+          success: true, orderId: String(parent.orderId), orderState,
+          legs: bracket.slice(1).map(leg => ({
+            orderId: String(leg.orderId), kind: leg.orderType === 'LMT' ? 'takeProfit' : 'stopLoss',
+          })),
+        }
+      }
       const orderId = this.bridge.getNextOrderId()
       const promise = this.bridge.requestOrder(orderId)
       this.client.placeOrder(orderId, routedContract, order)
