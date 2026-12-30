@@ -22,7 +22,7 @@ export function SMA(data: NumericInput, period: number): number {
   if (!(v.length >= period)) {
     throw new Error(`SMA requires at least ${period} data points, got ${v.length}`)
   }
-  return latest(sma(v, { timePeriod: period }).values)
+  return latest(sma(v.slice(-period), { timePeriod: period }).values)
 }
 
 /** Exponential Moving Average */
@@ -91,7 +91,7 @@ export function ROC(data: NumericInput, period: number): number {
   if (v.length < period + 1) {
     throw new Error(`ROC requires at least ${period + 1} data points, got ${v.length}`)
   }
-  return latest(roc(v, { timePeriod: period }).values)
+  return latest(roc(v.slice(-period - 1), { timePeriod: period }).values)
 }
 
 /** Z-score of the latest value vs the trailing window: (last − mean) / stdev.
@@ -102,8 +102,9 @@ export function ZSCORE(data: NumericInput, period?: number): number {
   const n = period ?? all.length
   if (n === 1) return 0
   if (all.length < n) throw new Error(`ZSCORE requires at least ${n} data points, got ${all.length}`)
-  const sd = latest(stddev(all, { timePeriod: n }).values)
-  return sd === 0 ? 0 : (latest(all) - latest(sma(all, { timePeriod: n }).values)) / sd
+  const window = all.slice(-n)
+  const sd = latest(stddev(window, { timePeriod: n }).values)
+  return sd === 0 ? 0 : (latest(all) - latest(sma(window, { timePeriod: n }).values)) / sd
 }
 
 /** Least-squares regression slope over the last `period` points (price change
@@ -111,7 +112,7 @@ export function ZSCORE(data: NumericInput, period?: number): number {
 export function SLOPE(data: NumericInput, period: number): number {
   const v = toValues(data)
   if (v.length < period) throw new Error(`SLOPE requires at least ${period} data points, got ${v.length}`)
-  return latest(linearregSlope(v, { timePeriod: period }).values)
+  return latest(linearregSlope(v.slice(-period), { timePeriod: period }).values)
 }
 
 /** Pearson correlation of two series, aligned from the most-recent end over the
@@ -129,7 +130,7 @@ export function HIGHEST(data: NumericInput, period: number): number {
   const v = toValues(data)
   if (v.length < period) throw new Error(`HIGHEST requires at least ${period} data points, got ${v.length}`)
   if (period === 1) return latest(v)
-  return latest(max(v, { timePeriod: period }).values)
+  return latest(max(v.slice(-period), { timePeriod: period }).values)
 }
 
 /** Lowest value over the last `period` bars. */
@@ -137,5 +138,5 @@ export function LOWEST(data: NumericInput, period: number): number {
   const v = toValues(data)
   if (v.length < period) throw new Error(`LOWEST requires at least ${period} data points, got ${v.length}`)
   if (period === 1) return latest(v)
-  return latest(min(v, { timePeriod: period }).values)
+  return latest(min(v.slice(-period), { timePeriod: period }).values)
 }

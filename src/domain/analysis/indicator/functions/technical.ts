@@ -33,7 +33,7 @@ export function BBANDS(
     throw new Error(`BBANDS requires at least ${period} data points, got ${v.length}`)
   }
 
-  const bands = bbands(v, { timePeriod: period, nbDevUp: stdDevMultiplier, nbDevDn: stdDevMultiplier })
+  const bands = bbands(v.slice(-period), { timePeriod: period, nbDevUp: stdDevMultiplier, nbDevDn: stdDevMultiplier })
   return {
     upper: latest(bands.outUpperBand),
     middle: latest(bands.outMiddleBand),
@@ -103,7 +103,7 @@ export function RVOL(volumes: NumericInput, period: number = 20): number {
     throw new Error(`RVOL requires at least ${period + 1} data points, got ${v.length}`)
   }
 
-  const ratio = latest(rvol({ volume: v }, { timePeriod: period }).values)
+  const ratio = latest(rvol({ volume: v.slice(-period - 1) }, { timePeriod: period }).values)
   if (!Number.isFinite(ratio)) {
     throw new Error('RVOL requires a non-zero average baseline volume')
   }
@@ -157,17 +157,17 @@ export function MFI(
     throw new Error(`MFI requires at least ${period + 1} data points for all arrays`)
   }
 
-  const prices = { high: h, low: l, close: c, volume: vol }
+  const window = (x: number[]) => x.slice(-period - 1)
+  const prices = { high: window(h), low: window(l), close: window(c), volume: window(vol) }
   const value = latest(mfi(prices, { timePeriod: period }).values)
 
   // Two equal typical prices can differ in their last digit, hence the margin.
   const typical = typprice(prices).values
-  const start = h.length - period
-  if (typical.some((t, i) => i >= start && t < 0)) {
+  if (typical.some((t, i) => i > 0 && t < 0)) {
     throw new Error('MFI requires prices of 0 or more')
   }
   const moved = (i: number) => Math.abs(typical[i] - typical[i - 1]) > Math.abs(typical[i]) * 1e-12
-  if (!typical.some((_, i) => i >= start && vol[i] !== 0 && moved(i))) {
+  if (!typical.some((_, i) => i > 0 && prices.volume[i] !== 0 && moved(i))) {
     throw new Error(`MFI requires volume on a price change within the last ${period} bars`)
   }
 
