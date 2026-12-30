@@ -44,6 +44,13 @@ class DailySnapshotTest(unittest.TestCase):
         self.assertTrue(self.request("getQuotes")["unsupported"])
         self.assertFalse(self.request()["ok"])
 
+    def test_symbol_advertises_only_daily_us_equity_sessions(self):
+        info = self.request("resolveSymbol")["data"]
+        self.assertEqual(info["supported_resolutions"], ["1D"])
+        self.assertEqual(info["timezone"], "America/New_York")
+        self.assertEqual(info["session"], "0930-1600")
+        self.assertFalse(self.request("resolveSymbol", symbol="AAPL.L")["ok"])
+
     def test_final_sessions_sorted_and_limited_after_inclusive_filtering(self):
         self.save(dict(self.bar, trade_date="2025-01-06", provisional=True),
                   dict(self.bar, trade_date="2025-01-03"), self.bar)

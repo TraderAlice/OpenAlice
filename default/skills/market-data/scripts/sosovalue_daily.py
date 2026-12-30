@@ -18,8 +18,8 @@ def midnight(day):
 
 def get_bars(params):
     symbol = params["symbol"]
-    if params["resolution"] != "1D" or not re.fullmatch(r"[A-Z0-9_-]+(?:\.[A-Z0-9_-]+)*\.US", symbol):
-        return {"ok": False, "error": "Expected a US symbol such as AAPL.US and resolution 1D"}
+    if params["resolution"] != "1D":
+        return {"ok": False, "error": "Daily snapshots only support resolution 1D"}
 
     path = Path(__file__).with_name(f"{symbol}.1d.json")
     page = json.loads(path.read_text(encoding="utf-8"))
@@ -80,8 +80,17 @@ def handle(request):
             "supported_resolutions": ["1D"], "supports_search": False,
             "supports_quotes": False, "supports_depth": False,
         }}
-    if request["method"] == "getBars":
-        return get_bars(request["params"])
+    if request["method"] in ("resolveSymbol", "getBars"):
+        params = request["params"]
+        if not re.fullmatch(r"[A-Z0-9_-]+(?:\.[A-Z0-9_-]+)*\.US", params["symbol"]):
+            return {"ok": False, "error": "Expected a US symbol such as AAPL.US"}
+        if request["method"] == "resolveSymbol":
+            # The host otherwise advertises all resolutions for a custom script.
+            return {"ok": True, "data": {
+                "name": params["symbol"], "type": "stock", "supported_resolutions": ["1D"],
+                "timezone": "America/New_York", "session": "0930-1600",
+            }}
+        return get_bars(params)
     return {"ok": False, "error": "unsupported", "unsupported": True}
 
 
