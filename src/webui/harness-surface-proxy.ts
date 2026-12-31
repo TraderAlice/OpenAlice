@@ -122,17 +122,10 @@ export function attachHarnessSurfaceWS(
       upstream.on('message', (data, binary) => {
         if (client.readyState === WebSocket.OPEN) client.send(data, { binary })
       })
-      client.on('close', (code, reason) => {
-        if (upstream.readyState === WebSocket.OPEN || upstream.readyState === WebSocket.CONNECTING) {
-          closeWebSocket(upstream, code, reason)
-        }
-      })
-      upstream.on('close', (code, reason) => {
-        if (client.readyState === WebSocket.OPEN) closeWebSocket(client, code, reason)
-      })
-      upstream.on('error', () => {
-        if (client.readyState === WebSocket.OPEN) client.close(1011, 'Studio WebSocket unavailable')
-      })
+      client.on('close', (code, reason) => closeWebSocket(upstream, code, reason))
+      upstream.on('close', (code, reason) => closeWebSocket(client, code, reason))
+      client.on('error', () => closeWebSocket(upstream, 1011, 'Studio client disconnected'))
+      upstream.on('error', () => closeWebSocket(client, 1011, 'Studio WebSocket unavailable'))
     })
   }
   server.on('upgrade', onUpgrade)
@@ -155,18 +148,36 @@ function hasBody(method: string): boolean {
   return normalized !== 'GET' && normalized !== 'HEAD'
 }
 
-function closeWebSocket(socket: WebSocket, code: number, reason: Buffer): void {
-  // ws reports 1005 when a peer closes without a status. That value, along
-  // with the other reserved close codes, may not be sent on the wire again.
-  if (isSendableCloseCode(code)) {
-    socket.close(code, reason.subarray(0, 123).toString())
-    return
+// Bun's ws shim can emit strings where Node ws emits a Buffer.
+function closeReason(reason: unknown): string {
+  let text = ''
+  if (typeof reason === 'string') text = reason
+  else if (ArrayBuffer.isView(reason)) text = Buffer.from(reason.buffer, reason.byteOffset, reason.byteLength).toString()
+  else if (reason instanceof ArrayBuffer) text = Buffer.from(reason).toString()
+
+  // Leave two bytes for the status code. encodeInto only writes complete characters.
+  const bytes = Buffer.alloc(123)
+  const { written } = new TextEncoder().encodeInto(text, bytes)
+  return bytes.toString('utf8', 0, written)
+}
+
+export function closeWebSocket(socket: WebSocket, code: number, reason: unknown): void {
+  if (socket.readyState !== WebSocket.OPEN && socket.readyState !== WebSocket.CONNECTING) return
+  try {
+    if (isSendableCloseCode(code)) socket.close(code, closeReason(reason))
+    else socket.close()
+  } catch {
+    // The peer may have disappeared while we were forwarding the close.
+    try {
+      socket.terminate()
+    } catch {
+      // Already gone.
+    }
   }
-  socket.close()
 }
 
 function isSendableCloseCode(code: number): boolean {
-  return (
+  return Number.isInteger(code) && (
     (code >= 1000 && code <= 1014 && code !== 1004 && code !== 1005 && code !== 1006)
     || (code >= 3000 && code <= 4999)
   )
