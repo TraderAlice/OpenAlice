@@ -60,7 +60,7 @@ export function makeField(val: unknown): string {
 
   // Decimal: use toFixed() to avoid scientific notation on small values
   // (Decimal.toString() uses '1e-8' by default; TWS wire expects '0.00000001').
-  if (val instanceof Decimal) {
+  if (Decimal.isDecimal(val)) {
     return val.toFixed() + '\0'
   }
 
@@ -89,7 +89,7 @@ export function makeFieldHandleEmpty(val: unknown): string {
     throw new Error('Cannot send None to TWS')
   }
 
-  if (val instanceof Decimal) {
+  if (Decimal.isDecimal(val)) {
     if (val.equals(UNSET_DECIMAL)) return makeField('')
     return makeField(val)
   }

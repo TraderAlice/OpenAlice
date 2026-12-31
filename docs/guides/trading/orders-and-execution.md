@@ -74,16 +74,20 @@ For a stop-limit stop loss, add `limitPrice`:
 
 ### Where attached TP/SL works
 
-Attached TP/SL works end-to-end **only on Alpaca** today. There, routing is by leg count:
+**Alpaca** routes attached orders by leg count.
 
 - **Both** a take profit and a stop loss → an `order_class: bracket` order (the two legs run under One-Cancels-All — fill one, the other is cancelled).
 - **A single leg** (just a TP, or just a SL) → `order_class: oto` (one-triggers-other). A lone leg under `bracket` is rejected by Alpaca, so the leg count picks the class.
 
 The bracket/oto child legs are tracked from birth: their `orderId`s surface on the place result (the held stop leg never shows up in the open-orders listing, so place time is the only moment Alice learns it exists) — which is also the handle for cancelling them later.
 
-On **all CCXT venues** (OKX, Bybit, Hyperliquid, Bitget, ccxt-custom) and on **IBKR**, attached TP/SL is **refused at push** with an actionable error. The fix is to place the entry first, then a separate `STP` / `STP LMT` (or limit take-profit) protective order against the resulting position.
+**IBKR (TWS or IB Gateway)** accepts a stop loss with an optional take profit. Use `totalQuantity` for a `MKT`, `LMT`, `STP` or `STP LMT` entry. Choose `DAY`, `GTC` or `GTD` with a `goodTillDate`. Cash sizing, a take profit alone, and entries already linked to another parent or OCA group are unsupported.
 
-> **Why a loud refusal, not a best-effort attempt.** A missing stop that *looks* attached is the worst failure mode a trading system has. On OKX spot, ccxt accepted the unified `takeProfit`/`stopLoss` params and then silently dropped them at the venue mapping — the entry filled **unprotected** while the ledger read "long with a stop." OpenAlice now refuses rather than risk that silent downgrade; venue-verified attach support is added per-exchange as it's confirmed to reach the venue.
+OpenAlice stages the entry and optional limit take profit with transmission disabled. The last child submits the group. It uses `STP` for a stop loss or `STP LMT` if you specify `stopLoss.limitPrice`. Each exit uses the opposite side and the same quantity as the entry. The result includes the child order IDs once TWS acknowledges every order.
+
+If confirmation fails, check the reported IDs, fills, and protective orders in TWS before retrying. The entry may already have filled. OpenAlice does not automatically resubmit the entry.
+
+**CCXT venues** (OKX, Bybit, Hyperliquid, Bitget, ccxt-custom) refuse attached TP/SL at push. OpenAlice reports an error when it cannot confirm the requested protection.
 
 ## Full Execution Flow
 
