@@ -170,4 +170,4 @@ Free code signing provided by [SignPath.io](https://signpath.io/), certificate b
 
 ## License
 
-[AGPL-3.0](LICENSE)
+[MIT](LICENSE)
