@@ -40,12 +40,137 @@ export function isCodexNativeUnavailableModel(model: string | null | undefined):
 // Alice already composes the Workspace PATH. Login profiles can replace it
 // (notably /etc/profile on Linux), hiding every injected CLI from shell tools.
 const CODEX_SHELL_ARGS = ['-c', 'allow_login_shell=false'] as const;
-const CODEX_INTERACTIVE_PERMISSION_ARGS = [
-  '--sandbox',
+
+/**
+ * Codex launch policy: the sandbox mode and approval policy OpenAlice passes
+ * when it spawns Codex, on every surface (interactive, headless, web).
+ *
+ * Historically both values were hardcoded to `danger-full-access` / `never`
+ * on all three surfaces, silently overriding the user's own Codex
+ * configuration (`~/.codex/config.toml`: `sandbox_mode`, `approval_policy`).
+ * That was intentional upstream — without launch-time flags Codex can
+ * inherit a sandbox that blocks the injected `alice*` CLIs from reaching
+ * Alice — but it made the behaviour invisible and unconfigurable.
+ *
+ * Resolution order (Codex's own config layering: project wins over global):
+ *   1. `<workspace>/.codex/config.toml` (top-level keys only)
+ *   2. `~/.codex/config.toml` (top-level keys only)
+ *   3. OpenAlice default: `danger-full-access` / `never` (unchanged behaviour
+ *      for users who never set these keys — no breaking change).
+ *
+ * One structural exception: the headless surface (`codex exec`) is
+ * unattended by definition — there is no human to answer an approval
+ * prompt — so its approval policy stays `never` even when the user
+ * configured `on-request` (a warning is logged). The sandbox mode IS
+ * honoured headless: it only bounds what the agent may touch, it does not
+ * require a human. The web surface keeps its in-browser approval flow, so
+ * `on-request` there surfaces as a normal approval request.
+ */
+export type CodexSandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';
+export type CodexApprovalPolicy = 'untrusted' | 'on-request' | 'on-failure' | 'never';
+export interface CodexLaunchPolicy {
+  readonly sandbox: CodexSandboxMode;
+  readonly approval: CodexApprovalPolicy;
+}
+export type CodexLaunchSurface = 'interactive' | 'headless' | 'web';
+
+export const CODEX_DEFAULT_LAUNCH_POLICY: CodexLaunchPolicy = {
+  sandbox: 'danger-full-access',
+  approval: 'never',
+} as const;
+
+const CODEX_SANDBOX_MODES: ReadonlySet<string> = new Set([
+  'read-only',
+  'workspace-write',
   'danger-full-access',
-  '--ask-for-approval',
+]);
+const CODEX_APPROVAL_POLICIES: ReadonlySet<string> = new Set([
+  'untrusted',
+  'on-request',
+  'on-failure',
   'never',
-] as const;
+]);
+
+/** Top-level `sandbox_mode` / `approval_policy` only: keys under a `[table]`
+ *  header belong to that table, not to the Codex launch policy. Values must
+ *  be in the allowlists above; anything else is ignored with a warning so a
+ *  typo in the user's config can never break the launch. */
+function readCodexPolicyFromConfigFile(path: string): Partial<CodexLaunchPolicy> {
+  let raw: string;
+  try {
+    raw = readFileSync(path, 'utf8');
+  } catch {
+    return {};
+  }
+  const found: { sandbox?: CodexSandboxMode; approval?: CodexApprovalPolicy } = {};
+  let inSection = false;
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (/^\[.*\]\s*$/.test(trimmed)) {
+      inSection = true;
+      continue;
+    }
+    if (inSection) continue;
+    const match = trimmed.match(/^(sandbox_mode|approval_policy)\s*=\s*(?:"([^"]*)"|'([^']*)')/);
+    if (!match) continue;
+    const key = match[1] as 'sandbox_mode' | 'approval_policy';
+    const value = match[2] ?? match[3] ?? '';
+    if (key === 'sandbox_mode' && CODEX_SANDBOX_MODES.has(value)) {
+      found.sandbox = value as CodexSandboxMode;
+    } else if (key === 'approval_policy' && CODEX_APPROVAL_POLICIES.has(value)) {
+      found.approval = value as CodexApprovalPolicy;
+    } else {
+      logger.warn('codex.invalid_launch_policy_value', { key, value, path });
+    }
+  }
+  return found;
+}
+
+export function resolveCodexLaunchPolicy(
+  cwd: string,
+  surface: CodexLaunchSurface,
+  homeDir: string = homedir(),
+): CodexLaunchPolicy {
+  const globalPolicy = readCodexPolicyFromConfigFile(join(homeDir, '.codex', 'config.toml'));
+  const workspacePolicy = readCodexPolicyFromConfigFile(join(cwd, '.codex', 'config.toml'));
+  const sandbox = workspacePolicy.sandbox ?? globalPolicy.sandbox ?? CODEX_DEFAULT_LAUNCH_POLICY.sandbox;
+  let approval = workspacePolicy.approval ?? globalPolicy.approval ?? CODEX_DEFAULT_LAUNCH_POLICY.approval;
+  if (surface === 'headless' && approval !== 'never') {
+    logger.warn('codex.headless_approval_forced_never', {
+      requested: approval,
+      reason: 'headless codex exec is unattended; there is no human to answer an approval prompt',
+    });
+    approval = 'never';
+  }
+  return { sandbox, approval };
+}
+
+function codexInteractivePermissionArgs(policy: CodexLaunchPolicy): readonly string[] {
+  return ['--sandbox', policy.sandbox, '--ask-for-approval', policy.approval];
+}
+
+/**
+ * The `app-server` wire enum (`AskForApproval`, verified against
+ * `codex app-server generate-json-schema`, 0.175.0) accepts only
+ * `untrusted` / `on-request` / `never` (plus a granular object form).
+ * `on-failure` exists in `config.toml` and in the CLI flag, but NOT on the
+ * wire — so the web surface maps it to `on-request`, the safe direction:
+ * it prompts at least as often, never less.
+ */
+export type CodexWebApprovalPolicy = 'untrusted' | 'on-request' | 'never';
+
+export function toCodexWebApprovalPolicy(approval: CodexApprovalPolicy): CodexWebApprovalPolicy {
+  if (approval === 'on-failure') {
+    logger.warn('codex.web_approval_on_failure_mapped', {
+      from: approval,
+      to: 'on-request',
+      reason: 'on-failure is not a valid codex app-server AskForApproval wire value',
+    });
+    return 'on-request';
+  }
+  return approval;
+}
 
 function codexHome(cwd: string): string {
   const relativeHome = isolatedHomePath(cwd);
@@ -245,9 +370,14 @@ export const codexAdapter: CliAdapter = {
   },
 
   /**
-   * Every OpenAlice-owned interactive Codex launch explicitly selects full
-   * host access and disables command approvals. Without launch-time flags,
-   * Codex inherits its global/project defaults and can silently start in a
+   * Every OpenAlice-owned interactive Codex launch passes an explicit
+   * sandbox mode and approval policy, resolved by
+   * `resolveCodexLaunchPolicy` from the user's own Codex configuration
+   * (workspace `.codex/config.toml`, then `~/.codex/config.toml`) and
+   * defaulting to full host access with approvals disabled when the user
+   * never set these keys. Passing them explicitly — instead of leaving
+   * Codex to inherit its defaults — keeps the launch deterministic and
+   * visible in the launch preview, and avoids silently starting in a
    * sandbox that blocks the injected `alice*` CLIs from reaching Alice.
    *
    * MCP server flags remain optional. The default tool path is CLI-mode
@@ -274,10 +404,12 @@ export const codexAdapter: CliAdapter = {
   // call when there's no human to approve — even under approval_policy=never
   // (verified: "user cancelled MCP tool call") — so MCP is dead weight here.
   // Instead the agent reads data and reports via the unified `alice` CLI
-  // (shell commands codex runs autonomously). Full host access and no approval
-  // match the interactive launch, including resumed runs on container hosts.
-  // No mcp_servers head (interactive composeCommand keeps it — MCP works there
-  // with a human approver). `--` terminates options before the trailing prompt.
+  // (shell commands codex runs autonomously). The sandbox mode is resolved
+  // from the user's Codex configuration (see `resolveCodexLaunchPolicy`);
+  // the approval policy is always `never` here because `exec` is
+  // unattended — there is no human to answer a prompt. No mcp_servers head
+  // (interactive composeCommand keeps it — MCP works there with a human
+  // approver). `--` terminates options before the trailing prompt.
   composeHeadlessCommand(
     _base: readonly string[],
     ctx: SpawnContext,
@@ -286,6 +418,7 @@ export const codexAdapter: CliAdapter = {
     const custom = ctx.sessionRuntime ? null : readCustomProviderSelection(ctx.cwd);
     const model = custom?.model;
     const reasoningEffort = custom?.reasoningEffort;
+    const policy = resolveCodexLaunchPolicy(ctx.cwd, 'headless');
     const head = [
       'codex',
       ...(ctx.sessionRuntime?.headlessArgs ?? []),
@@ -295,9 +428,9 @@ export const codexAdapter: CliAdapter = {
         : []),
       ...(custom ? ['-c', `model_provider=${tomlString(CODEX_PROVIDER_NAME)}`] : []),
       '-c',
-      'approval_policy="never"',
+      `approval_policy=${tomlString(policy.approval)}`,
       '-c',
-      'sandbox_mode="danger-full-access"',
+      `sandbox_mode=${tomlString(policy.sandbox)}`,
       ...CODEX_SHELL_ARGS,
       ...codexWorkspaceTrustArgs(ctx.cwd),
       'exec',
@@ -314,7 +447,8 @@ export const codexAdapter: CliAdapter = {
 
   // Web surface: `codex app-server --listen stdio://`. Session identity,
   // approval policy, and sandbox are selected in-band by the transport
-  // (`thread/start` / `thread/resume` with never/danger-full-access).
+  // (`thread/start` / `thread/resume`, resolved by
+  // `resolveCodexLaunchPolicy` from the user's Codex configuration).
   // MCP registration mirrors the TUI.
   composeWebCommand(_base: readonly string[], ctx: SpawnContext): readonly string[] {
     if (ctx.resume === 'last') throw new Error('the Web surface requires a concrete Codex thread id or a fresh Session');
@@ -700,7 +834,7 @@ function codexMcpHead(ctx: SpawnContext): string[] {
         `model_provider=${tomlString(CODEX_PROVIDER_NAME)}`,
       ]
     : [];
-  return ['codex', ...selection, ...CODEX_INTERACTIVE_PERMISSION_ARGS, ...CODEX_SHELL_ARGS, ...codexWorkspaceTrustArgs(ctx.cwd), ...codexMcpConfigArgs(ctx)];
+  return ['codex', ...selection, ...codexInteractivePermissionArgs(resolveCodexLaunchPolicy(ctx.cwd, 'interactive')), ...CODEX_SHELL_ARGS, ...codexWorkspaceTrustArgs(ctx.cwd), ...codexMcpConfigArgs(ctx)];
 }
 
 /** Trust this launch without racing other processes over global config.toml. */
