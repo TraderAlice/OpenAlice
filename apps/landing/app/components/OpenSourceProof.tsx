@@ -51,7 +51,7 @@ async function getRepositorySignals() {
       license:
         typeof repository.license?.spdx_id === "string"
           ? repository.license.spdx_id
-          : "AGPL-3.0",
+          : "MIT",
       licenseUrl:
         typeof licenseFile?.html_url === "string"
           ? licenseFile.html_url
@@ -88,7 +88,7 @@ export async function OpenSourceProof() {
       event: "proof_release",
     },
     {
-      value: repository?.license ?? "AGPL-3.0",
+      value: repository?.license ?? "MIT",
       label: "open-source license",
       href:
         repository?.licenseUrl ??

@@ -27,7 +27,7 @@
     "typescript": "^5.9.3"
   },
   "description": "Shared release identity and update lifecycle policy for OpenAlice",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "dependencies": {
     "@noble/hashes": "2.2.0",
     "@traderalice/guardian-runtime": "workspace:*"

@@ -25,7 +25,7 @@ export function Footer() {
                 <span className="display text-3xl">OpenAlice</span>
               </Link>
               <p className="text-foreground/70 text-[15px] leading-relaxed max-w-sm mb-6">
-                A trading desk that fits in a folder. Free as in freedom, AGPL-3.0,
+                A trading desk that fits in a folder. Free as in freedom, MIT,
                 self-hosted forever.
               </p>
               <div className="flex gap-2">

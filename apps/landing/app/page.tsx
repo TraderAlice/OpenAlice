@@ -232,7 +232,7 @@ export default async function Home() {
                 <span className="text-foreground/60">Kept on your machine.</span>
               </p>
               <div className="mt-7 font-mono text-[10.5px] tracking-[0.18em] uppercase text-muted-foreground">
-                AGPL-3.0 · Local-first · Bring your own agent
+                MIT · Local-first · Bring your own agent
               </div>
               <OpenSourceProof />
             </div>
