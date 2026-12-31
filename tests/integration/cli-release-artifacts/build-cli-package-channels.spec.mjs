@@ -72,6 +72,7 @@ describe.skipIf(process.platform === 'win32')('CLI package-manager channel gener
       `https://github.com/TraderAlice/OpenAlice/releases/download/v${version}`,
     )
     const meta = JSON.parse(await readFile(join(output, 'npm/openalice/package.json'), 'utf8'))
+    expect(meta.license).toBe('MIT')
     expect(meta.optionalDependencies).toEqual({
       'openalice-darwin-arm64': version,
       'openalice-darwin-x64': version,
@@ -87,6 +88,7 @@ describe.skipIf(process.platform === 'win32')('CLI package-manager channel gener
     expect(platformExecutable).toEqual(process.platform === 'darwin' ? fixtureMachO(process.arch, version) : Buffer.from(`#!/bin/sh\nprintf '${version}\\n'\n`))
 
     const formula = await readFile(join(output, 'homebrew/openalice.rb'), 'utf8')
+    expect(formula).toContain('license "MIT"')
     expect(formula).toContain('depends_on "git"')
     expect(formula).toContain('depends_on "bash"')
     expect(formula.match(/releases\/download\/v0\.90\.1/g)).toHaveLength(4)
@@ -94,8 +96,10 @@ describe.skipIf(process.platform === 'win32')('CLI package-manager channel gener
     expect(formula).toContain('(share/"openalice/release.json").write(release_metadata)')
     expect(formula).toContain('(share/"openalice/install-source.json").write(content)')
     const pkgbuild = await readFile(join(output, 'aur/PKGBUILD'), 'utf8')
+    expect(pkgbuild).toContain("license=('MIT')")
     expect(pkgbuild).toContain("depends=('glibc' 'git' 'bash')")
     const srcinfo = await readFile(join(output, 'aur/.SRCINFO'), 'utf8')
+    expect(srcinfo).toContain('\tlicense = MIT')
     expect(srcinfo).toContain('\tdepends = git')
     expect(srcinfo).toContain('\tdepends = bash')
     await expect(execFileAsync('bash', ['-n', join(output, 'aur/PKGBUILD')])).resolves.toBeDefined()

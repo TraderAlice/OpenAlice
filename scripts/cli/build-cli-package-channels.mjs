@@ -130,7 +130,7 @@ function buildNpmPackages({ outputRoot, version, targets }) {
       name,
       version,
       description: `OpenAlice native CLI for ${target.platform}-${target.arch}`,
-      license: 'AGPL-3.0-only',
+      license: 'MIT',
       repository: { type: 'git', url: `git+https://github.com/${repository}.git` },
       os: [target.platform],
       cpu: [target.arch],
@@ -152,7 +152,7 @@ function buildNpmPackages({ outputRoot, version, targets }) {
     name: npmMetaName,
     version,
     description: 'OpenAlice native local Runtime and Workspace CLI',
-    license: 'AGPL-3.0-only',
+    license: 'MIT',
     repository: { type: 'git', url: `git+https://github.com/${repository}.git` },
     homepage: 'https://openalice.ai',
     // A PE executable needs its suffix for npm's Windows command shim. POSIX
@@ -193,7 +193,7 @@ class Openalice < Formula
   desc "Local trading workspace for native coding-agent CLIs"
   homepage "https://openalice.ai"
   version "${version}"
-  license "AGPL-3.0-only"
+  license "MIT"
   depends_on "git"
   depends_on "bash"
 
@@ -260,7 +260,7 @@ pkgrel=1
 pkgdesc='Local trading workspace for native coding-agent CLIs'
 arch=('aarch64' 'x86_64')
 url='https://github.com/${repository}'
-license=('AGPL-3.0-only')
+license=('MIT')
 depends=('glibc' 'git' 'bash')
 provides=('openalice')
 conflicts=('openalice')
@@ -324,7 +324,7 @@ function aurSrcinfo({ version, pkgver, linuxArm, linuxX64, assetBaseUrl }) {
 \turl = https://github.com/${repository}
 \tarch = aarch64
 \tarch = x86_64
-\tlicense = AGPL-3.0-only
+\tlicense = MIT
 \tdepends = glibc
 \tdepends = git
 \tdepends = bash
