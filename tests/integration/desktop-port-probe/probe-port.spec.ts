@@ -40,6 +40,32 @@ async function reserveConsecutivePorts(count: number): Promise<{ start: number; 
   throw new Error(`could not reserve ${count} consecutive dynamic ports`)
 }
 
+async function withReservedPorts<T>(
+  count: number,
+  held: Server[],
+  fn: (start: number, servers: Server[]) => Promise<T>,
+): Promise<T> {
+  let lastError: unknown
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const { start, servers } = await reserveConsecutivePorts(count)
+    try {
+      return await fn(start, servers)
+    } catch (error) {
+      await Promise.all(servers.map((srv) => close(srv).catch(() => {})))
+      for (const srv of servers) {
+        const idx = held.indexOf(srv)
+        if (idx !== -1) held.splice(idx, 1)
+      }
+      if (error instanceof Error && error.message.startsWith('probeFreePort: no free port in range')) {
+        lastError = error
+        continue
+      }
+      throw error
+    }
+  }
+  throw lastError
+}
+
 describe('probeFreePort', () => {
   const held: Server[] = []
 
@@ -48,23 +74,26 @@ describe('probeFreePort', () => {
   })
 
   it('returns a dynamically allocated starting port when it is free', async () => {
-    const { start, servers } = await reserveConsecutivePorts(1)
-    await close(servers[0]!)
-    expect(await probeFreePort(start, start)).toBe(start)
+    await withReservedPorts(1, held, async (start, servers) => {
+      await close(servers[0]!)
+      expect(await probeFreePort(start, start)).toBe(start)
+    })
   })
 
   it('falls back to the next port when the starting port is taken', async () => {
-    const { start, servers } = await reserveConsecutivePorts(2)
-    held.push(servers[0]!)
-    await close(servers[1]!)
-    expect(await probeFreePort(start, start + 1)).toBe(start + 1)
+    await withReservedPorts(2, held, async (start, servers) => {
+      held.push(servers[0]!)
+      await close(servers[1]!)
+      expect(await probeFreePort(start, start + 1)).toBe(start + 1)
+    })
   })
 
   it('skips consecutive occupied ports', async () => {
-    const { start, servers } = await reserveConsecutivePorts(4)
-    held.push(...servers.slice(0, 3))
-    await close(servers[3]!)
-    expect(await probeFreePort(start, start + 3)).toBe(start + 3)
+    await withReservedPorts(4, held, async (start, servers) => {
+      held.push(...servers.slice(0, 3))
+      await close(servers[3]!)
+      expect(await probeFreePort(start, start + 3)).toBe(start + 3)
+    })
   })
 
   it('waits for a probe server to finish closing before resolving', async () => {
