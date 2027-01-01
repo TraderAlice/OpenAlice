@@ -12,6 +12,7 @@ export type { DiscoveredModel } from './discovered-model.js'
 import { discoverModelSemantics } from './discovery-semantics.js'
 
 const catalogPage = z.object({
+  error: z.null().optional(),
   data: z.array(z.object({ id: z.string().min(1).max(512), display_name: z.string().optional(), name: z.string().optional() }).passthrough()).optional(),
   models: z.array(z.object({
     name: z.string().min(1).max(512), displayName: z.string().optional(),
@@ -54,15 +55,13 @@ export async function discoverModels(input: z.infer<typeof modelDiscoveryInput>,
       throw new Error('Model API returned an invalid model list')
     }
     const data = parsed.data
-    const entries: DiscoveredModel[] = google
+    const entries = google
       ? data.models!.filter((model) => !model.supportedGenerationMethods || model.supportedGenerationMethods.includes('generateContent'))
-        .map((model) => ({ id: model.name.replace(/^models\//, ''), label: model.displayName || model.name.replace(/^models\//, '') }))
-      : data.data!.map((model) => ({ id: model.id, label: model.display_name || model.name || model.id }))
-    const originals = google ? data.models! : data.data!
-    for (const model of entries) {
-      const raw = originals.find((item) => ('id' in item ? item.id : String(item.name).replace(/^models\//, '')) === model.id)
+        .map((model) => ({ id: model.name.replace(/^models\//, ''), label: model.displayName, raw: model }))
+      : data.data!.map((model) => ({ id: model.id, label: model.display_name || model.name, raw: model }))
+    for (const { id, label, raw } of entries) {
       const semantics = discoverModelSemantics(raw, semanticsProtocol ?? (google ? 'google' : anthropic ? 'anthropic' : 'openai'))
-      models.set(model.id, { ...model, ...(semantics ? { semantics } : {}) })
+      models.set(id, { id, label: label || id, ...(semantics ? { semantics } : {}) })
     }
     const cursor = google ? data.nextPageToken : anthropic && data.has_more ? data.last_id : undefined
     if (!cursor) {
