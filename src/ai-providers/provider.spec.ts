@@ -66,3 +66,23 @@ it('keeps OpenRouter directory capabilities when only its Anthropic wire is conf
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ data: [{ id: 'private', context_length: 1234, supported_parameters: ['reasoning'] }] })))
   expect(await account.discoverModels!()).toEqual([{ id: 'private', label: 'private', semantics: { contextWindow: 1234, reasoning: { supported: true } } }])
 })
+
+it('discovers Xindu models only with a key and keeps the two configured wires', async () => {
+  const wires = {
+    'openai-chat': 'https://xindu.xyz/v1',
+    'openai-responses': 'https://xindu.xyz/v1',
+  }
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ data: [{ id: 'gpt-6.3-astra' }] }))
+  vi.stubGlobal('fetch', fetcher)
+  const empty = createAIProvider('empty', { ...key, vendor: 'xindu', wires, apiKey: '' })
+  expect(empty.discoverModels).toBeUndefined()
+  expect(fetcher).not.toHaveBeenCalled()
+
+  const provider = createAIProvider('gateway', { ...key, vendor: 'xindu', wires })
+  expect(provider.wires).toEqual(wires)
+  expect(provider.defaultModel).toBeUndefined()
+  expect(await provider.discoverModels!()).toEqual([{ id: 'gpt-6.3-astra', label: 'gpt-6.3-astra' }])
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  expect(String(fetcher.mock.calls[0]![0])).toBe('https://xindu.xyz/v1/models')
+  expect(fetcher.mock.calls[0]![1].headers).toEqual({ Authorization: 'Bearer fixture-key' })
+})

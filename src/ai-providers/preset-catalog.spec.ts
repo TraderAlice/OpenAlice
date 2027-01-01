@@ -17,6 +17,17 @@ import {
 } from './preset-catalog.js';
 import { BUILTIN_PRESETS } from './presets.js';
 
+it('serializes the Xindu preset with two OpenAI wire shapes and no inferred model limits', () => {
+  const preset = BUILTIN_PRESETS.find((entry) => entry.id === 'xindu');
+  expect(preset?.regions?.[0]?.wires).toEqual({
+    'openai-chat': 'https://xindu.xyz/v1',
+    'openai-responses': 'https://xindu.xyz/v1',
+  });
+  expect(preset?.setup?.apiKeyUrl).toBe('https://xindu.xyz');
+  expect(preset?.models?.map(({ id }) => id)).toEqual(['gpt-6.3-astra', 'claude-opus-5-6', 'gemini-4-argon']);
+  expect(preset?.models?.every((model) => !model.semantics)).toBe(true);
+});
+
 describe('OPENROUTER preset', () => {
   it('declares OpenAI and Anthropic skins with the documented base URLs', () => {
     expect(OPENROUTER.regions?.[0]?.wires).toEqual({
@@ -268,6 +279,7 @@ describe('credential form catalog', () => {
       deepseek: 'deepseek',
       longcat: 'longcat',
       openrouter: 'openrouter',
+      xindu: 'xindu',
     };
 
     for (const [presetId, vendor] of Object.entries(vendorByPreset)) {

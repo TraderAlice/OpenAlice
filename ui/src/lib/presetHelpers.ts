@@ -234,6 +234,7 @@ export const VENDOR_BY_PRESET: Record<string, string> = {
   deepseek: 'deepseek',
   longcat: 'longcat',
   openrouter: 'openrouter',
+  xindu: 'xindu',
   'cursor-dashboard': 'cursor',
   custom: 'custom',
 }
@@ -256,6 +257,7 @@ export const VENDOR_LABELS: Record<string, string> = {
   deepseek: 'DeepSeek',
   longcat: 'LongCat',
   openrouter: 'OpenRouter',
+  xindu: 'Xindu',
   cursor: 'Cursor',
   custom: 'Custom',
 }
@@ -299,6 +301,7 @@ const VENDOR_BY_BASEURL: Array<[RegExp, string]> = [
   [/deepseek\.com/i, 'deepseek'],
   [/longcat\.chat/i, 'longcat'],
   [/openrouter\.ai/i, 'openrouter'],
+  [/^https:\/\/xindu\.xyz(?:\/|$)/i, 'xindu'],
 ]
 
 /** Mirror the backend's intentionally narrow Anthropic bearer inference. */

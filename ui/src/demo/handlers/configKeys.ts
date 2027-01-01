@@ -58,6 +58,7 @@ export const demoCredentialPresets = [
     defaultName: 'OpenAI (API Key)',
     setup: {
       apiKeyLabel: 'OpenAI API key',
+      apiKeyUrl: 'https://platform.openai.com/api-keys',
       apiKeyPlaceholder: 'sk-...',
       apiKeyHelp: 'Use an OpenAI Platform API key. A ChatGPT subscription is a separate Codex CLI login.',
       modelHelp: 'Choose a model enabled for this API project, or paste another exact ID.',
@@ -99,6 +100,7 @@ export const demoCredentialPresets = [
     hint: 'OpenRouter is a gateway. Use provider/model IDs from openrouter.ai.',
     setup: {
       apiKeyLabel: 'OpenRouter API key',
+      apiKeyUrl: 'https://openrouter.ai/keys',
       apiKeyPlaceholder: 'sk-or-...',
       apiKeyHelp: 'Use a key from openrouter.ai.',
       modelHelp: 'Use the exact OpenRouter model ID, or paste another catalog ID.',
@@ -156,6 +158,46 @@ export const demoCredentialPresets = [
         'openai-chat': 'https://openrouter.ai/api/v1',
         'openai-responses': 'https://openrouter.ai/api/v1',
         anthropic: 'https://openrouter.ai/api',
+      },
+    }],
+  },
+  {
+    id: 'xindu',
+    label: 'Xindu',
+    description: 'OpenAI-compatible Chat and Responses gateway',
+    category: 'third-party',
+    defaultName: 'Xindu',
+    setup: {
+      apiKeyLabel: 'Xindu API key',
+      apiKeyUrl: 'https://xindu.xyz',
+      apiKeyHelp: 'Use a key issued by Xindu for this endpoint.',
+      modelHelp: 'Choose a model available to this key. Codex uses Responses. Chat-compatible agents can use Chat Completions.',
+    },
+    models: [
+      { id: 'gpt-6.3-astra', label: 'GPT 6.3 Astra' },
+      { id: 'claude-opus-5-6', label: 'Claude Opus 5.6' },
+      { id: 'gemini-4-argon', label: 'Gemini 4 Argon' },
+    ],
+    schema: {
+      type: 'object',
+      properties: {
+        apiKey: { type: 'string', writeOnly: true },
+        model: {
+          type: 'string',
+          oneOf: [
+            { const: 'gpt-6.3-astra', title: 'GPT 6.3 Astra' },
+            { const: 'claude-opus-5-6', title: 'Claude Opus 5.6' },
+            { const: 'gemini-4-argon', title: 'Gemini 4 Argon' },
+          ],
+        },
+      },
+    },
+    regions: [{
+      id: 'default',
+      label: 'Xindu (xindu.xyz)',
+      wires: {
+        'openai-chat': 'https://xindu.xyz/v1',
+        'openai-responses': 'https://xindu.xyz/v1',
       },
     }],
   },
@@ -237,8 +279,10 @@ export const configKeysHandlers = [
       : demoCredentialPresets.find((preset) => String(params.slug).startsWith(preset.id.split('-')[0]!))?.models ?? demoCredentialPresets[1]!.models,
   })),
   http.post('/api/config/credentials/models', async ({ request }) => {
-    const body = await request.json() as { wireShape?: string }
-    return HttpResponse.json({ discoverySupported: true, models: demoCredentialPresets[body.wireShape === 'anthropic' ? 0 : 1]!.models })
+    const body = await request.json() as { vendor?: string; wireShape?: string }
+    const models = demoCredentialPresets.find((preset) => preset.id === body.vendor)?.models
+      ?? demoCredentialPresets[body.wireShape === 'anthropic' ? 0 : 1]!.models
+    return HttpResponse.json({ discoverySupported: true, models })
   }),
   http.get('/api/config/api-keys/status', () => HttpResponse.json({})),
   http.put('/api/config/apiKeys', () => new HttpResponse(null, { status: 204 })),

@@ -1600,6 +1600,7 @@ export const zhHant: Resources = {
       chooseSupportedMode: '請選擇支援的 API 模式。',
       injectionHelp: 'OpenAlice 可將此帳戶按單次 Session 程序投影給上面列出的相容執行環境。',
       apiKey: 'API key',
+      getApiKey: '取得 API 金鑰',
       apiKeyHelp: '使用此供應方簽發的 API key；訂閱登入仍保留在 agent CLI 中。',
       apiKeyPlaceholder: '輸入 API key',
       defaultModel: '預設模型',

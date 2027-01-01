@@ -83,6 +83,7 @@ export interface CredentialSetupGuide {
   apiKeyLabel: string
   apiKeyPlaceholder?: string
   apiKeyHelp: string
+  apiKeyUrl?: string
   modelHelp: string
   regionHelp?: string
 }
@@ -223,6 +224,7 @@ export const CODEX_API: PresetDef = {
   regions: [{ id: 'official', label: 'OpenAI (api.openai.com)', wires: { 'openai-responses': '', 'openai-chat': '' } }],
   setup: {
     apiKeyLabel: 'OpenAI API key',
+    apiKeyUrl: 'https://platform.openai.com/api-keys',
     apiKeyPlaceholder: 'sk-...',
     apiKeyHelp: 'Use an OpenAI Platform API key. A ChatGPT subscription is a separate Codex CLI login and does not belong in this field.',
     modelHelp: 'Choose a model enabled for this API project, or paste another exact ID. Astra is the highest-capability tier, Sol covers complex everyday work, Terra balances capability and cost, and Luna favors efficient high-volume work.',
@@ -311,9 +313,47 @@ export const OPENROUTER: PresetDef = {
   ]),
   setup: {
     apiKeyLabel: 'OpenRouter API key',
+    apiKeyUrl: 'https://openrouter.ai/keys',
     apiKeyPlaceholder: 'sk-or-...',
     apiKeyHelp: 'Use a key from openrouter.ai. This is not a first-party Anthropic, OpenAI, or Google key.',
     modelHelp: 'Use the exact OpenRouter model ID (`provider/model`), or paste another ID from the OpenRouter catalog. GPT 5.6 Luna is the suggested default. The suggestions cover current coding and general-purpose models; live discovery supplies the full catalog.',
+  },
+  writeOnlyFields: ['apiKey'],
+}
+
+// ==================== Third-party: Xindu ====================
+
+export const XINDU: PresetDef = {
+  id: 'xindu',
+  label: 'Xindu',
+  description: 'OpenAI-compatible Chat and Responses gateway',
+  category: 'third-party',
+  defaultName: 'Xindu',
+  zodSchema: z.object({
+    backend: z.literal('vercel-ai-sdk'),
+    provider: z.literal('openai-compatible'),
+    baseUrl: z.string().default('https://xindu.xyz/v1').describe('API endpoint'),
+    model: z.string().optional().describe('Model'),
+    apiKey: z.string().min(1).describe('Xindu API key'),
+  }),
+  regions: [{
+    id: 'default',
+    label: 'Xindu (xindu.xyz)',
+    wires: {
+      'openai-chat': 'https://xindu.xyz/v1',
+      'openai-responses': 'https://xindu.xyz/v1',
+    },
+  }],
+  models: [
+    { id: 'gpt-6.3-astra', label: 'GPT 6.3 Astra' },
+    { id: 'claude-opus-5-6', label: 'Claude Opus 5.6' },
+    { id: 'gemini-4-argon', label: 'Gemini 4 Argon' },
+  ],
+  setup: {
+    apiKeyLabel: 'Xindu API key',
+    apiKeyUrl: 'https://xindu.xyz',
+    apiKeyHelp: 'Use a key issued by Xindu for this endpoint.',
+    modelHelp: 'Choose a model available to this key. Codex uses Responses. Chat-compatible agents can use Chat Completions.',
   },
   writeOnlyFields: ['apiKey'],
 }
@@ -618,6 +658,7 @@ export const PRESET_CATALOG: PresetDef[] = [
   CODEX_API,
   XAI_API,
   OPENROUTER,
+  XINDU,
   MINIMAX,
   GLM,
   KIMI,
@@ -635,7 +676,8 @@ export const PRESET_CATALOG: PresetDef[] = [
  * each provider can balance agent capability, availability, and cost rather
  * than inheriting whichever discovery suggestion happens to be listed first.
  * `custom` has no canonical model (free-form), so it's absent and the caller
- * falls back to "let the runtime decide".
+ * falls back to "let the runtime decide". Xindu suggestions are also specific
+ * to the selected key, so only an explicitly saved model is injected.
  */
 export const DEFAULT_MODEL_BY_VENDOR: Record<string, string> = {
   anthropic: 'claude-opus-5',

@@ -233,6 +233,28 @@ describe('CredentialModal', () => {
     expect(screen.getByDisplayValue('saved/model')).toBeTruthy()
   })
 
+  it('offers the key link only for the selected provider and waits for a key before discovery', () => {
+    const preset: Preset = {
+      ...openAiPreset,
+      id: 'xindu',
+      label: 'Xindu',
+      category: 'third-party',
+      defaultName: 'Xindu',
+      setup: {
+        apiKeyLabel: 'Xindu API key', apiKeyHelp: 'Use a key issued by Xindu.',
+        apiKeyUrl: 'https://xindu.xyz', modelHelp: 'Choose a model.',
+      },
+      regions: [{ id: 'default', label: 'Xindu', wires: { 'openai-responses': 'https://xindu.xyz/v1' } }],
+    }
+    render(<CredentialModal mode="add" presets={[preset, customPreset]} agents={agents} onClose={vi.fn()} onSaved={vi.fn()} />)
+    expect(screen.queryByRole('link', { name: 'Get API key' })).toBeNull()
+    fireEvent.click(screen.getByText('Xindu'))
+    const link = screen.getByRole('link', { name: 'Get API key' })
+    expect(link.getAttribute('href')).toBe('https://xindu.xyz')
+    expect(link.getAttribute('rel')).toBe('noreferrer')
+    expect(configApi.discoverModels).not.toHaveBeenCalled()
+  })
+
   it('clears a draft key when changing providers so discovery cannot send it to the next provider', () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: i18n.t('common.change') }))

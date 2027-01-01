@@ -21,6 +21,7 @@ const VENDORS_BY_BASEURL: Array<[RegExp, CredentialVendor]> = [
   [/deepseek\.com/i, 'deepseek'],
   [/longcat\.chat/i, 'longcat'],
   [/openrouter\.ai/i, 'openrouter'],
+  [/^https:\/\/xindu\.xyz(?:\/|$)/i, 'xindu'],
 ]
 
 /**

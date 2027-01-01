@@ -12,6 +12,7 @@ import minimaxIcon from '@lobehub/icons-static-svg/icons/minimax-color.svg'
 import moonshotIcon from '@lobehub/icons-static-svg/icons/moonshot.svg'
 import openaiIcon from '@lobehub/icons-static-svg/icons/openai.svg'
 import openrouterIcon from '@lobehub/icons-static-svg/icons/openrouter-color.svg'
+import xinduIcon from '../assets/xindu.svg'
 import xaiIcon from '@lobehub/icons-static-svg/icons/xai.svg'
 import zhipuIcon from '@lobehub/icons-static-svg/icons/zhipu-color.svg'
 import { KeyRound } from 'lucide-react'
@@ -42,6 +43,7 @@ const AI_PROVIDER_BRANDS: Record<string, BrandAsset> = {
   deepseek: { src: deepseekIcon },
   longcat: { src: longcatIcon, monochrome: true },
   openrouter: { src: openrouterIcon },
+  xindu: { src: xinduIcon, monochrome: true },
   cursor: { src: cursorIcon, monochrome: true },
 }
 

@@ -71,6 +71,7 @@ const PROVIDER_ACCESS_LABELS: Readonly<Record<string, string>> = {
   deepseek: 'DeepSeek API',
   longcat: 'LongCat API',
   openrouter: 'OpenRouter',
+  xindu: 'Xindu',
   cursor: 'Cursor',
 }
 

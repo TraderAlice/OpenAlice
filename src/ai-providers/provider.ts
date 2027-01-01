@@ -85,6 +85,10 @@ export class DeepSeekProvider extends ModelAPIProvider {
   readonly presetId = 'deepseek'
   constructor(id: string, credential: Credential) { super(id, credential, openaiWires) }
 }
+export class XinduProvider extends ModelAPIProvider {
+  readonly presetId = 'xindu'
+  constructor(id: string, credential: Credential) { super(id, credential, ['openai-chat', 'openai-responses']) }
+}
 export class OpenRouterProvider extends ModelAPIProvider {
   readonly presetId = 'openrouter'
   constructor(id: string, credential: Credential) { super(id, credential, openaiWires, 'openai') }
@@ -115,7 +119,7 @@ export class CustomProvider extends ModelAPIProvider {
 
 const providers = {
   anthropic: AnthropicProvider, openai: OpenAIProvider, google: GoogleProvider, xai: XAIProvider,
-  deepseek: DeepSeekProvider, openrouter: OpenRouterProvider, minimax: MiniMaxProvider,
+  deepseek: DeepSeekProvider, openrouter: OpenRouterProvider, xindu: XinduProvider, minimax: MiniMaxProvider,
   kimi: KimiProvider, longcat: LongCatProvider, glm: GLMProvider, cursor: CursorProvider, custom: CustomProvider,
 } satisfies Record<Credential['vendor'], new (id: string, credential: Credential) => CredentialAIProvider>
 

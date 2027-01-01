@@ -1611,6 +1611,7 @@ export const en = {
       chooseSupportedMode: 'Choose a supported API mode.',
       injectionHelp: 'OpenAlice can project this account into one Session process for the compatible runtimes listed here.',
       apiKey: 'API key',
+      getApiKey: 'Get API key',
       apiKeyHelp: 'Use the API key issued by this provider. Subscription logins stay in the agent CLI.',
       apiKeyPlaceholder: 'Enter API key',
       defaultModel: 'Default model',

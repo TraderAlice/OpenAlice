@@ -121,6 +121,12 @@ describe('provider inference', () => {
     expect(baseUrlToVendor('https://api.x.ai/v1')).toBe('xai')
   })
 
+  it('recognizes only the Xindu gateway host', () => {
+    expect(baseUrlToVendor('https://xindu.xyz/v1')).toBe('xindu')
+    expect(baseUrlToVendor('https://xindu.xyz.example/v1')).toBeNull()
+    expect(vendorLabel('xindu')).toBe('Xindu')
+  })
+
   it('recognizes the OpenRouter gateway', () => {
     expect(baseUrlToVendor('https://openrouter.ai/api/v1')).toBe('openrouter')
     expect(baseUrlToVendor('https://openrouter.ai/api')).toBe('openrouter')
