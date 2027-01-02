@@ -1,20 +1,22 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { i18n } from '../../i18n'
 import type { ProjectInjection, SkillProjection } from '../../hooks/useProjectInjection'
 import { SkillProjectionBrowser, skillProjectionStatus } from './SkillProjectionBrowser'
-const review = vi.hoisted(() => vi.fn())
-vi.mock('../workspace/WorkspaceTemplateUpgradePanel', () => ({ WorkspaceTemplateUpgradePanel: (props: unknown) => { review(props); return <p>Scoped preview</p> } }))
+const syncMock = vi.hoisted(() => vi.fn(async () => ({ status: 'updated' })))
+vi.mock('../workspace/api', async (original) => ({ ...await original<typeof import('../workspace/api')>(), syncWorkspaceAliceHarness: syncMock }))
 const projection: SkillProjection = { name: 'alice', enabled: false, installed: false, canonicalPresent: false, customized: false, sourceChanged: true, mirrorDiverged: false, files: [] }
 const data: ProjectInjection = { version: 'source', commands: {}, skills: [{ name: 'alice', files: [{ path: 'SKILL.md', content: '# Project prototype' }] }], workspaces: [{ id: 'ws-1', name: 'Research', template: 'chat', projections: [projection] }] }
-beforeEach(async () => { await i18n.changeLanguage('en'); review.mockClear() })
+beforeEach(async () => { await i18n.changeLanguage('en'); syncMock.mockClear() })
 afterEach(cleanup)
-it('keeps an excluded prototype visible and opens a scoped install review', () => {
-  render(<SkillProjectionBrowser data={data} disabled={false} onChange={() => {}} />)
+it('keeps an excluded prototype visible and syncs install directly without a 3-way Git merge dialog', async () => {
+  const onChange = vi.fn()
+  render(<SkillProjectionBrowser data={data} disabled={false} onChange={onChange} />)
   expect(screen.getByText('Not installed')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Install' }))
-  expect(review).toHaveBeenCalledWith(expect.objectContaining({ wsId: 'ws-1', layer: 'alice-harness', projection: { skill: 'alice', action: 'install' } }))
+  await waitFor(() => expect(syncMock).toHaveBeenCalledWith('ws-1', { skill: 'alice', action: 'install' }))
+  expect(onChange).toHaveBeenCalledOnce()
 })
 it('offers restore for customization without pretending there is a newer Project version', async () => {
   const customized = { ...projection, installed: true, canonicalPresent: true, customized: true, sourceChanged: false, files: [{ path: '.agents/skills/alice/SKILL.md', differs: true, truncated: false, unverified: false }] }
@@ -22,7 +24,7 @@ it('offers restore for customization without pretending there is a newer Project
   expect(screen.queryByRole('button', { name: /^Update$/ })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'More actions for alice' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Restore prototype' }))
-  expect(review).toHaveBeenCalledWith(expect.objectContaining({ projection: { skill: 'alice', action: 'restore' } }))
+  await waitFor(() => expect(syncMock).toHaveBeenCalledWith('ws-1', { skill: 'alice', action: 'restore' }))
 })
 it('searches prototypes and retains source browsing without a Workspace installation', () => {
   render(<SkillProjectionBrowser mode="project" data={data} disabled={false} onChange={() => {}} />)

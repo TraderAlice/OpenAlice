@@ -2,7 +2,7 @@
   "displayName": "Auto Prediction",
   "groupOrder": 30,
   "description": "Agent-native prediction-market research desk. A native Coding Agent works inside an immutable Auto Prediction source snapshot while the repository owns its evidence, campaigns, SQLite state, and Studio.",
-  "defaultAgents": ["codex", "claude"],
+  "defaultAgents": ["omp", "codex", "claude"],
   "injectTools": true,
   "injectInstructions": false,
   "bundledSkills": [],

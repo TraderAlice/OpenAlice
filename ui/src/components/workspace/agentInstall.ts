@@ -29,11 +29,6 @@ export const AGENT_INSTALL: Record<string, AgentInstallHint> = {
     cmd: 'npm install -g opencode-ai',
     url: 'https://opencode.ai',
   },
-  pi: {
-    // pi (earendil-works/pi) — ships the `pi` bin from this package.
-    cmd: 'npm install -g @earendil-works/pi-coding-agent',
-    url: 'https://github.com/earendil-works/pi',
-  },
   cursor: {
     cmd: 'curl https://cursor.com/install -fsS | bash',
     url: 'https://cursor.com/docs/cli/overview',
@@ -41,10 +36,6 @@ export const AGENT_INSTALL: Record<string, AgentInstallHint> = {
   agy: {
     cmd: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
     url: 'https://www.antigravity.google/docs/cli/install/',
-  },
-  grok: {
-    cmd: 'curl -fsSL https://x.ai/cli/install.sh | bash',
-    url: 'https://x.ai/cli',
   },
   omp: {
     cmd: 'curl -fsSL https://omp.sh/install | sh',

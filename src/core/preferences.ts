@@ -83,10 +83,36 @@ export function normalizeAgentRuntimeQuickAccessIds(ids: unknown): string[] {
   return result
 }
 
+export const customAcpAgentSchema = z.object({
+  id: z.string().trim().min(1).max(64).regex(/^[a-z0-9][a-z0-9-_]*$/i),
+  displayName: z.string().trim().min(1).max(128),
+  command: z.string().trim().min(1).max(512),
+  args: z.array(z.string()).default([]),
+})
+
+export type CustomAcpAgentPreference = z.infer<typeof customAcpAgentSchema>
+
+function normalizeCustomAcpAgents(raw: unknown): CustomAcpAgentPreference[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const out: CustomAcpAgentPreference[] = []
+  for (const item of raw) {
+    const parsed = customAcpAgentSchema.safeParse(item)
+    if (!parsed.success) continue
+    const normalizedId = parsed.data.id.toLowerCase()
+    if (seen.has(normalizedId)) continue
+    seen.add(normalizedId)
+    out.push({ ...parsed.data, id: normalizedId })
+  }
+  return out
+}
+
 const agentRuntimesPreferencesSchema = z.object({
   quickAccessIds: z.unknown().default([]).transform(normalizeAgentRuntimeQuickAccessIds),
   /** Successful Session launches, newest first. This is presentation history, not runtime config. */
   recentAgentIds: z.unknown().default([]).transform(normalizeAgentRuntimeQuickAccessIds),
+  /** User-defined external commands that speak ACP over stdio (no secrets stored). */
+  customAcpAgents: z.unknown().default([]).transform(normalizeCustomAcpAgents),
 })
 
 const preferencesSchema = z.object({
@@ -110,6 +136,7 @@ const preferencesSchema = z.object({
   agentRuntimes: agentRuntimesPreferencesSchema.default({
     quickAccessIds: [],
     recentAgentIds: [],
+    customAcpAgents: [],
   }),
   /** Optional active workspace slot overrides for custom/third-party templates. */
   activeWorkspaceByTemplate: z.record(z.string(), z.string()).optional(),
@@ -126,6 +153,7 @@ export type HarnessPreferences = z.infer<typeof harnessPreferencesSchema>
 export type AgentRuntimesPreferences = {
   readonly quickAccessIds: readonly string[]
   readonly recentAgentIds: readonly string[]
+  readonly customAcpAgents?: readonly CustomAcpAgentPreference[]
 }
 export type Preferences = z.infer<typeof preferencesSchema>
 
@@ -185,6 +213,10 @@ export async function readAgentRuntimesPreferences(
   return {
     quickAccessIds: [...preferences.agentRuntimes.quickAccessIds],
     recentAgentIds: [...preferences.agentRuntimes.recentAgentIds],
+    customAcpAgents: preferences.agentRuntimes.customAcpAgents.map((entry) => ({
+      ...entry,
+      args: [...entry.args],
+    })),
   }
 }
 
@@ -391,7 +423,9 @@ export async function saveHarnessPreferences(
 }
 
 export async function saveAgentRuntimesPreferences(
-  next: Pick<AgentRuntimesPreferences, 'quickAccessIds'>,
+  next: Pick<AgentRuntimesPreferences, 'quickAccessIds'> & {
+    readonly customAcpAgents?: readonly CustomAcpAgentPreference[]
+  },
   path = preferencesPath(),
 ): Promise<AgentRuntimesPreferences> {
   const operation = mutationQueue.catch(() => undefined).then(async () => {
@@ -401,12 +435,19 @@ export async function saveAgentRuntimesPreferences(
       agentRuntimes: {
         ...preferences.agentRuntimes,
         quickAccessIds: normalizeAgentRuntimeQuickAccessIds(next.quickAccessIds),
+        ...(next.customAcpAgents !== undefined
+          ? { customAcpAgents: normalizeCustomAcpAgents(next.customAcpAgents) }
+          : {}),
       },
     })
     await writePreferences(updated, path)
     return {
       quickAccessIds: [...updated.agentRuntimes.quickAccessIds],
       recentAgentIds: [...updated.agentRuntimes.recentAgentIds],
+      customAcpAgents: updated.agentRuntimes.customAcpAgents.map((entry) => ({
+        ...entry,
+        args: [...entry.args],
+      })),
     }
   })
   mutationQueue = operation
@@ -435,6 +476,10 @@ export async function rememberAgentRuntimeUse(
     return {
       quickAccessIds: [...updated.agentRuntimes.quickAccessIds],
       recentAgentIds: [...updated.agentRuntimes.recentAgentIds],
+      customAcpAgents: updated.agentRuntimes.customAcpAgents.map((entry) => ({
+        ...entry,
+        args: [...entry.args],
+      })),
     }
   })
   mutationQueue = operation

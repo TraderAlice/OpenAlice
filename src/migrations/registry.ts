@@ -3,6 +3,7 @@ import { migration as migration_0045_auto_update_workspaces } from './0045_auto_
 import { migration as migration_0046_market_first_activity_bar } from './0046_market_first_activity_bar/index.js'
 import { migration as migration_0047_retire_dead_yahoo_rss } from './0047_retire_dead_yahoo_rss/index.js'
 import { migration as migration_0048_canvas_front_door_activity_bar } from './0048_canvas_front_door_activity_bar/index.js'
+import { migration as migration_0049_single_omp_acp_harness } from './0049_single_omp_acp_harness/index.js'
 /**
  * Ordered registry of migrations introduced after the 0.89.2-beta baseline.
  *
@@ -24,7 +25,7 @@ import { migration as migration_0042_workspace_default_agent } from './0042_work
 import { migration as migration_0043_inbox_markdown_body } from './0043_inbox_markdown_body/index.js'
 
 export const MIGRATION_BASELINE = '0.89.2-beta'
-export const NEXT_MIGRATION_NUMBER = 49
+export const NEXT_MIGRATION_NUMBER = 50
 
 export const REGISTRY: Migration[] = [
   migration_0039_workspace_session_runtime_bindings,
@@ -37,4 +38,5 @@ export const REGISTRY: Migration[] = [
   migration_0046_market_first_activity_bar,
   migration_0047_retire_dead_yahoo_rss,
   migration_0048_canvas_front_door_activity_bar,
+  migration_0049_single_omp_acp_harness,
 ]

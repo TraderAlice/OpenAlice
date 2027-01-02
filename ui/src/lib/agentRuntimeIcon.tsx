@@ -2,9 +2,7 @@ import antigravityIcon from '@lobehub/icons-static-svg/icons/antigravity-color.s
 import claudeIcon from '@lobehub/icons-static-svg/icons/claude-color.svg'
 import codexIcon from '@lobehub/icons-static-svg/icons/codex.svg'
 import cursorIcon from '@lobehub/icons-static-svg/icons/cursor.svg'
-import grokIcon from '@lobehub/icons-static-svg/icons/grok.svg'
 import opencodeIcon from '@lobehub/icons-static-svg/icons/opencode.svg'
-import piIcon from '@lobehub/icons-static-svg/icons/pi.svg'
 import { Bot, SquareTerminal } from 'lucide-react'
 
 import ompIcon from '../assets/agent-runtimes/omp.svg'
@@ -24,10 +22,8 @@ const AGENT_RUNTIME_BRANDS: Record<string, BrandAsset> = {
   codex: { src: codexIcon, monochrome: true },
   cursor: { src: cursorIcon, monochrome: true },
   agy: { src: antigravityIcon },
-  grok: { src: grokIcon, monochrome: true },
   omp: { src: ompIcon },
   opencode: { src: opencodeIcon, monochrome: true },
-  pi: { src: piIcon, monochrome: true },
 }
 
 /** Official runtime identity where available; unknown extensions keep a safe generic fallback. */

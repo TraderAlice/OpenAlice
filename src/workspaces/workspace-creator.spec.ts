@@ -52,23 +52,23 @@ function setPlatform(value: NodeJS.Platform): void {
 }
 
 describe('orderCreateAdapters', () => {
-  const ALL = ['claude', 'codex', 'cursor', 'agy', 'grok', 'omp', 'opencode', 'pi', 'shell'];
+  const ALL = ['omp', 'claude', 'codex', 'opencode', 'cursor', 'agy', 'shell'];
 
   it('uses template defaults only as a transient preparation order', () => {
     expect(orderCreateAdapters(['codex'], ALL)).toEqual([
-      'codex', 'claude', 'cursor', 'agy', 'grok', 'omp', 'opencode', 'pi', 'shell',
+      'codex', 'omp', 'claude', 'opencode', 'cursor', 'agy', 'shell',
     ]);
   });
 
   it('first-wins dedupes when the head repeats a registered id', () => {
-    expect(orderCreateAdapters(['pi', 'claude'], ALL)).toEqual([
-      'pi', 'claude', 'codex', 'cursor', 'agy', 'grok', 'omp', 'opencode', 'shell',
+    expect(orderCreateAdapters(['claude', 'codex'], ALL)).toEqual([
+      'claude', 'codex', 'omp', 'opencode', 'cursor', 'agy', 'shell',
     ]);
   });
 
   it('keeps utility adapters behind agent runtimes', () => {
     expect(orderCreateAdapters(['shell', 'codex'], ALL)).toEqual([
-      'codex', 'claude', 'cursor', 'agy', 'grok', 'omp', 'opencode', 'pi', 'shell',
+      'codex', 'omp', 'claude', 'opencode', 'cursor', 'agy', 'shell',
     ]);
   });
 
@@ -78,7 +78,7 @@ describe('orderCreateAdapters', () => {
 
   it('ignores stale template defaults that are not registered', () => {
     expect(orderCreateAdapters(['future-agent', 'codex'], ALL)).toEqual([
-      'codex', 'claude', 'cursor', 'agy', 'grok', 'omp', 'opencode', 'pi', 'shell',
+      'codex', 'omp', 'claude', 'opencode', 'cursor', 'agy', 'shell',
     ]);
   });
 });

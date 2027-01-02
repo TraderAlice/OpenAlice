@@ -18,8 +18,8 @@ import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 
-import { runtimeProfileFromEnv } from '@/core/runtime-profile.js';
-import { resolveBashPath } from '@/core/shell-resolver.js';
+import { runtimeProfileFromEnv } from '../core/runtime-profile.js';
+import { resolveBashPath } from '../core/shell-resolver.js';
 
 const STRIP_EXACT = new Set<string>([
   'TERM_PROGRAM',
@@ -59,10 +59,10 @@ const POSIX_SYSTEM_BIN_DIRS = [
 ] as const;
 
 const POSIX_USER_BIN_DIRS = [
+  '.omp/bin',
   '.local/bin',
   '.bun/bin',
   '.npm-global/bin',
-  '.grok/bin',
   '.cursor/bin',
   'Library/pnpm',
   '.yarn/bin',
@@ -71,10 +71,10 @@ const POSIX_USER_BIN_DIRS = [
 ] as const;
 
 const WINDOWS_HOME_BIN_DIRS = [
+  '.omp/bin',
   '.cursor/bin',
   '.local/bin',
   'bin',
-  '.grok/bin',
 ] as const;
 
 export function buildSpawnEnv(
@@ -145,9 +145,9 @@ export function buildCliPath(
   const platform = opts.platform ?? process.platform;
   const path = env['PATH'] ?? env['Path'] ?? '';
   const profile = runtimeProfileFromEnv(env);
-  const managedPiDir = profile.managedPiPath && !profile.managedPiNodePath && isRegularFile(profile.managedPiPath)
-    ? dirname(profile.managedPiPath)
-    : null;
+  const managedOmpDir = profile.managedOmpPath && isRegularFile(profile.managedOmpPath)
+    ? dirname(profile.managedOmpPath)
+    : join(profile.userDataHome, 'runtime', 'omp', 'bin');
   const bashSupportPaths = platform === 'win32'
     ? windowsBashSupportPaths(resolveBashPath(env, 'win32'))
     : [];
@@ -156,7 +156,7 @@ export function buildCliPath(
   const pathEntries = path.split(delimiter);
   const candidates = [
     env['OPENALICE_WORKSPACE_CLI_BIN_PATH'],
-    managedPiDir,
+    existsSync(managedOmpDir) ? managedOmpDir : null,
     ...profile.managedToolchainPath,
     ...bashSupportPaths,
     ...(env['OPENALICE_EXTRA_AGENT_PATH'] ?? '').split(delimiter),

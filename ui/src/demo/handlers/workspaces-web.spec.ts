@@ -70,7 +70,7 @@ describe('demo Web Session handlers', () => {
   })
 
   it('stops a demo stream without later restoring the pending answer', async () => {
-    const body = await quickChat('pi', en.chatLanding.marketBriefPrompt)
+    const body = await quickChat('omp', en.chatLanding.marketBriefPrompt)
     const url = webUrl(body.workspace.id, body.session.sessionId)
     await postJson(url + '/abort')
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60000)
@@ -98,7 +98,7 @@ describe('demo Web Session handlers', () => {
     expect(semis.snapshot).toMatchObject({
       wsId: DEMO_CHAT_WORKSPACE_ID,
       recordId: DEMO_CHAT_SESSION_ID,
-      agent: 'pi',
+      agent: 'omp',
       wire: 'pi-rpc',
       phase: 'idle',
       requests: [],
@@ -141,16 +141,16 @@ describe('demo Web Session handlers', () => {
     expect(body.error).toBe('bad_request')
   })
 
-  it('creates a durable in-memory Web Session when demo Quick Chat launches Pi', async () => {
-    const body = await quickChat('pi', 'Map the next confirmation signals.')
+  it('creates a durable in-memory Web Session when demo Quick Chat launches Oh My Pi', async () => {
+    const body = await quickChat('omp', 'Map the next confirmation signals.')
 
-    expect(body.session).toMatchObject({ agent: 'pi', surface: 'webpi' })
+    expect(body.session).toMatchObject({ agent: 'omp', surface: 'webpi' })
     expect(body.workspace.sessions.some((session: { id: string }) => session.id === body.session.sessionId)).toBe(true)
 
     const snapshotResponse = await fetch(webUrl(DEMO_CHAT_WORKSPACE_ID, body.session.sessionId))
     const snapshot = await snapshotResponse.json()
     expect(snapshotResponse.status).toBe(200)
-    expect(snapshot.snapshot).toMatchObject({ recordId: body.session.sessionId, agent: 'pi', phase: 'idle' })
+    expect(snapshot.snapshot).toMatchObject({ recordId: body.session.sessionId, agent: 'omp', phase: 'idle' })
     expect(JSON.stringify(snapshot.snapshot.messages)).toContain('Map the next confirmation signals.')
 
     const workspaceList = await fetch(`${baseUrl}/api/workspaces`).then((result) => result.json())
@@ -160,14 +160,17 @@ describe('demo Web Session handlers', () => {
     expect(chatWorkspace.sessions.some((session: { id: string }) => session.id === body.session.sessionId)).toBe(true)
   })
 
-  it('opens every runtime with a structured protocol in the Web surface and keeps TUI-only runtimes in the terminal', async () => {
+  it('opens every runtime with a structured protocol in the Web surface and keeps utility runtimes in the terminal', async () => {
     const claude = await quickChat('claude', 'Check the desk notes.')
     expect(claude.session).toMatchObject({ agent: 'claude', surface: 'webpi' })
 
     const agy = await quickChat('agy', 'Check the desk notes.')
-    expect(agy.session).toMatchObject({ agent: 'agy', surface: 'terminal' })
+    expect(agy.session).toMatchObject({ agent: 'agy', surface: 'webpi' })
 
-    const open = await postJson(webUrl(DEMO_CHAT_WORKSPACE_ID, agy.session.sessionId, '/open'))
+    const shell = await quickChat('shell', 'Check the desk notes.')
+    expect(shell.session).toMatchObject({ agent: 'shell', surface: 'terminal' })
+
+    const open = await postJson(webUrl(DEMO_CHAT_WORKSPACE_ID, shell.session.sessionId, '/open'))
     expect(open.status).toBe(409)
     expect(open.body.error).toBe('unsupported_surface')
   })
@@ -177,7 +180,7 @@ describe('demo Web Session handlers', () => {
     const sessionId = launched.session.sessionId
 
     const pending = await fetch(webUrl(DEMO_CHAT_WORKSPACE_ID, sessionId)).then((response) => response.json())
-    expect(pending.snapshot).toMatchObject({ agent: 'claude', wire: 'claude-stream-json', phase: 'awaiting-input' })
+    expect(pending.snapshot).toMatchObject({ agent: 'claude', wire: 'acp', phase: 'awaiting-input' })
     expect(pending.snapshot.requests).toHaveLength(1)
     expect(pending.snapshot.requests[0]).toMatchObject({ kind: 'permission', tool: { name: 'read' } })
     expect(pending.snapshot.streamingMessage.role).toBe('assistant')
@@ -194,7 +197,7 @@ describe('demo Web Session handlers', () => {
 
     const answered = await postJson(webUrl(DEMO_CHAT_WORKSPACE_ID, sessionId, '/respond'), {
       requestId: pending.snapshot.requests[0].id,
-      optionId: 'allow',
+      optionId: 'allow_once',
     })
     expect(answered.status).toBe(200)
     expect(answered.body.snapshot).toMatchObject({ phase: 'idle', requests: [], streamingMessage: null })

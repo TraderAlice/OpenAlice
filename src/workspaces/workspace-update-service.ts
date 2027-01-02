@@ -1,17 +1,14 @@
 /**
  * Project-local Workspace Auto-Upgrade Service.
  *
- * Covers EVERY active Workspace in `registry.list()` across 3 fault-isolated layers:
- *   1. Built-in Alice Harness Skills (`alice-harness-sync.ts`) — runs on every Workspace
- *      regardless of template or source conflicts; respects `.alice/alice-harness-config.json`.
- *   2. Managed-context templates (`chat` AGENTS.md / CLAUDE.md / README.md) — safe 3-way
- *      merge via `templateUpgrades.autoApplyIfClean`, preserving user conflicts untouched.
- *   3. Source-backed external Git Harnesses (`auto-quant-v2`, `auto-prediction`) — exact-tag
+ * Covers EVERY active Workspace in `registry.list()` across 2 fault-isolated layers:
+ *   1. Built-in Alice Harness Skills (`alice-harness-sync.ts`) — zero-Git single-root
+ *      `.agents/skills/<builtin>` sync on every Workspace; respects `.alice/alice-harness-config.json`.
+ *   2. Source-backed external Git Harnesses (`auto-quant-v2`, `auto-prediction`) — exact-tag
  *      reviewed merge via `sourceUpgrades`.
  *
- * Transient blockers (`active_sessions`, `active_runtime`, `staged_changes`,
- * `working_tree_changes`, `busy`) defer quietly and retry on the next cycle instead of
- * raising error states.
+ * Transient blockers (`active_runtime`, `working_tree_changes`, `busy`) defer quietly
+ * and retry on the next cycle instead of raising error states.
  */
 
 import { readUpdatePreferences } from '../core/update-preferences.js'
@@ -31,7 +28,6 @@ export type LayerStatus = 'current' | 'available' | 'updated' | 'deferred' | 'bl
 
 export interface WorkspaceUpdateLayers {
   readonly skills?: LayerStatus
-  readonly template?: LayerStatus
   readonly source?: LayerStatus
 }
 
@@ -49,9 +45,9 @@ export interface WorkspaceUpdateState {
 }
 
 type UpdateServiceDeps = Pick<WorkspaceService, 'registry' | 'sourceUpgrades'> & Partial<
-  Pick<WorkspaceService, 'templates' | 'templateUpgrades' | 'aliceHarnessUpgrades' | 'operationGuard'>
+  Pick<WorkspaceService, 'templates' | 'aliceHarness' | 'operationGuard'>
 > & {
-  /** Test seam for overriding built-in Skills sync without spawning real git/FS in mock tests. */
+  /** Test seam for overriding built-in Skills sync without spawning real FS in mock tests. */
   readonly syncAliceHarness?: (workspace: WorkspaceMeta) => Promise<AliceHarnessSyncResult>
 }
 
@@ -149,8 +145,6 @@ export class WorkspaceUpdateService {
       const prior = this.states.get(workspace.id)
       const base = { workspaceId: workspace.id, template: templateName }
 
-      // Throttle remote GitHub release checks on periodic background ticks unless
-      // this workspace has never been checked or previously failed.
       const isSourceBacked = Boolean(templateMeta?.source)
       if (
         background &&
@@ -165,35 +159,9 @@ export class WorkspaceUpdateService {
       this.states.set(workspace.id, { ...prior, ...base, phase: 'checking', checkedAt: prior?.checkedAt ?? null })
 
       try {
-        let fromVersion: string | undefined
-        let latest: { version: string; verified?: boolean } | null = null
-
-        if (templateMeta?.upgradeStrategy === 'managed-context' || templateName === 'chat') {
-          const check = await this.service.templateUpgrades?.check(workspace)
-          if (!check?.fromVersion || check.decision.status === 'unknown') {
-            throw new Error('Workspace template update baseline is unavailable')
-          }
-          fromVersion = check.fromVersion
-          if (check.decision.status === 'blocked') {
-            this.states.set(workspace.id, {
-              ...base,
-              checkedAt: new Date().toISOString(),
-              fromVersion,
-              phase: 'blocked',
-              reason: check.decision.reason,
-              layers: { ...prior?.layers, template: 'blocked' },
-            })
-            continue
-          }
-          latest = check.decision.status === 'available' && check.toVersion ? { version: check.toVersion } : null
-          this.states.set(workspace.id, {
-            ...base,
-            checkedAt: new Date().toISOString(),
-            fromVersion,
-            ...(latest ? { phase: 'available', toVersion: latest.version } : { phase: 'current' }),
-            layers: { ...prior?.layers, template: latest ? 'available' : 'current' },
-          })
-        } else if (isSourceBacked || templateName === 'auto-quant-v2' || templateName === 'auto-prediction') {
+        if (isSourceBacked || templateName === 'auto-quant-v2' || templateName === 'auto-prediction') {
+          let fromVersion: string | undefined
+          let latest: { version: string; verified?: boolean } | null = null
           const receipt = await readHarnessSource(workspace.dir)
           if (!receipt) {
             if (templateMeta && !templateMeta.source) {
@@ -217,7 +185,7 @@ export class WorkspaceUpdateService {
             layers: { ...prior?.layers, source: latest ? 'available' : 'current' },
           })
         } else {
-          // Custom / non-catalog workspace: still tracked for Layer 1 built-in Skills sync.
+          // Non-source Workspace (e.g. Chat / Custom): tracked for Layer 1 zero-Git built-in Skills sync.
           this.states.set(workspace.id, {
             ...base,
             checkedAt: new Date().toISOString(),
@@ -257,17 +225,13 @@ export class WorkspaceUpdateService {
 
     for (const workspace of workspaces) {
       if (this.stopped) return
-      // Re-read preferences immediately before each Workspace so an opt-out
-      // mid-sweep halts further mutations cleanly.
       const preferences = await readUpdatePreferences()
       if (!preferences.autoUpdateWorkspaces) return
 
       const currentState = this.states.get(workspace.id)
-      const templateName = workspace.template ?? currentState?.template ?? 'unknown'
-      const templateMeta = workspace.template ? this.service.templates?.get(workspace.template) : undefined
       let layers: WorkspaceUpdateLayers = { ...currentState?.layers }
 
-      // ---------- Layer 1: Built-in Alice Harness Skills (every Workspace) ----------
+      // ---------- Layer 1: Built-in Alice Harness Skills (every Workspace, zero-Git) ----------
       try {
         const skillRes = await this.runSkillsSync(workspace)
         layers = { ...layers, skills: skillRes.status }
@@ -289,57 +253,7 @@ export class WorkspaceUpdateService {
       const state = this.states.get(workspace.id)
       if (!state || state.phase !== 'available' || !state.toVersion) continue
 
-      // ---------- Layer 2: Managed-Context Template (e.g. chat) ----------
-      if (templateMeta?.upgradeStrategy === 'managed-context' || templateName === 'chat') {
-        if (!this.service.templateUpgrades?.autoApplyIfClean) continue
-        try {
-          const freshPolicy = await readUpdatePreferences()
-          if (!freshPolicy.autoUpdateWorkspaces) return
-          this.states.set(workspace.id, { ...state, phase: 'applying', layers })
-          const outcome = await this.service.templateUpgrades.autoApplyIfClean(workspace.id)
-          if (outcome.status === 'updated') {
-            this.states.set(workspace.id, {
-              ...state,
-              phase: 'updated',
-              fromVersion: outcome.result.fromVersion,
-              toVersion: outcome.result.toVersion,
-              layers: { ...layers, template: 'updated' },
-            })
-          } else if (outcome.status === 'current') {
-            this.states.set(workspace.id, {
-              ...state,
-              phase: 'current',
-              toVersion: undefined,
-              layers: { ...layers, template: 'current' },
-            })
-          } else if (outcome.status === 'deferred') {
-            this.states.set(workspace.id, {
-              ...state,
-              phase: 'blocked',
-              reason: outcome.reason,
-              layers: { ...layers, template: 'deferred' },
-            })
-          } else {
-            this.states.set(workspace.id, {
-              ...state,
-              phase: 'blocked',
-              reason: outcome.reason,
-              layers: { ...layers, template: 'blocked' },
-            })
-          }
-        } catch (error) {
-          this.states.set(workspace.id, {
-            ...state,
-            phase: 'failed',
-            failureStage: 'apply',
-            reason: error instanceof Error ? error.message : String(error),
-            layers: { ...layers, template: 'failed' },
-          })
-        }
-        continue
-      }
-
-      // ---------- Layer 3: External Git Source Harness (auto-quant-v2 / auto-prediction) ----------
+      // ---------- Layer 2: External Git Source Harness (auto-quant-v2 / auto-prediction) ----------
       let failureStage: 'review' | 'apply' = 'review'
       try {
         const plan = await this.service.sourceUpgrades.plan(workspace.id, true, state.toVersion)

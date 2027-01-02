@@ -90,56 +90,48 @@ describe('detectBinary', () => {
 });
 
 describe('detectAgentBinary', () => {
-  it('reports managed Pi as installed before searching PATH', async () => {
-    const managedPi = await touch('managed-pi');
-    const pathPi = await touch('pi');
-    expect(detectAgentBinary('pi', 'pi', {
+  it('reports managed omp as installed before searching PATH', async () => {
+    const managedOmp = await touch('managed-omp');
+    const pathOmp = await touch('omp');
+    expect(detectAgentBinary('omp', 'omp', {
       platform: 'linux',
       env: {
-        OPENALICE_MANAGED_PI_PATH: managedPi,
+        OPENALICE_MANAGED_OMP_PATH: managedOmp,
         PATH: dir,
       },
-    })).toEqual({ installed: true, path: managedPi, fingerprint: expect.any(String) });
-    expect(findExecutableOnPath('pi', { platform: 'linux', env: { PATH: dir } })).toBe(pathPi);
+    })).toEqual({ installed: true, path: managedOmp, fingerprint: expect.any(String) });
+    expect(findExecutableOnPath('omp', { platform: 'linux', env: { PATH: dir } })).toBe(pathOmp);
   });
 
-  it('does not claim managed Pi when its configured Node entry is missing', async () => {
-    const managedPi = await touch('managed-pi');
-    expect(detectAgentBinary('pi', 'pi', {
+  it('falls back to OPENALICE_HOME/runtime/omp/bin/omp when installed on disk', async () => {
+    const homeDir = await mkdtemp(join(tmpdir(), 'agent-detect-home-'));
+    try {
+      const binDir = join(homeDir, 'runtime', 'omp', 'bin');
+      await mkdir(binDir, { recursive: true });
+      const managedOmp = join(binDir, 'omp');
+      await writeFile(managedOmp, '');
+      await chmod(managedOmp, 0o755);
+      expect(detectAgentBinary('omp', 'omp', {
+        platform: 'linux',
+        env: {
+          OPENALICE_HOME: homeDir,
+          PATH: '',
+        },
+      })).toEqual({ installed: true, path: managedOmp, fingerprint: expect.any(String) });
+    } finally {
+      await rm(homeDir, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back to PATH when managed omp path is absent or invalid', async () => {
+    const pathOmp = await touch('omp');
+    expect(detectAgentBinary('omp', 'omp', {
       platform: 'linux',
       env: {
-        OPENALICE_MANAGED_PI_PATH: managedPi,
-        OPENALICE_MANAGED_PI_NODE_PATH: join(dir, 'missing-node'),
-        PATH: '',
-      },
-    })).toEqual({ installed: false, path: null, fingerprint: null });
-  });
-
-  it('includes managed Pi Node metadata in the fingerprint', async () => {
-    const managedPi = await touch('managed-pi-with-node');
-    const managedNode = await touch('managed-node');
-    const env = {
-      OPENALICE_MANAGED_PI_PATH: managedPi,
-      OPENALICE_MANAGED_PI_NODE_PATH: managedNode,
-      PATH: '',
-    };
-    const first = detectAgentBinary('pi', 'pi', { platform: 'linux', env });
-    await writeFile(managedNode, 'changed');
-    const second = detectAgentBinary('pi', 'pi', { platform: 'linux', env });
-    expect(first).toMatchObject({ installed: true, path: managedPi });
-    expect(second).toMatchObject({ installed: true, path: managedPi });
-    expect(second.fingerprint).not.toBe(first.fingerprint);
-  });
-
-  it('falls back to PATH when managed Pi path is absent or invalid', async () => {
-    const pathPi = await touch('pi');
-    expect(detectAgentBinary('pi', 'pi', {
-      platform: 'linux',
-      env: {
-        OPENALICE_MANAGED_PI_PATH: join(dir, 'missing-pi'),
+        OPENALICE_MANAGED_OMP_PATH: join(dir, 'missing-omp'),
         PATH: dir,
       },
-    })).toEqual({ installed: true, path: pathPi, fingerprint: expect.any(String) });
+    })).toEqual({ installed: true, path: pathOmp, fingerprint: expect.any(String) });
   });
 });
 

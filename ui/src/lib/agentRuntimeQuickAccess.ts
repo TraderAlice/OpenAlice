@@ -2,10 +2,10 @@ import type { AgentInfo } from '../components/workspace/api'
 
 export const AGENT_RUNTIME_QUICK_ACCESS_LIMIT = 4
 export const DEFAULT_AGENT_RUNTIME_QUICK_ACCESS_IDS = [
-  'pi',
-  'codex',
+  'omp',
   'claude',
-  'grok',
+  'codex',
+  'opencode',
 ] as const
 
 export function normalizeAgentRuntimeQuickAccessIds(ids: readonly unknown[]): string[] {

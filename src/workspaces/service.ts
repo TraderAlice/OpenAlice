@@ -31,6 +31,7 @@ import {
   type ArtifactOrigin,
 } from '@/core/provenance-store.js';
 import {
+  readAgentRuntimesPreferences,
   readAutoPredictionPreferences,
   readAutoQuantPreferences,
   readHarnessPreferences,
@@ -47,7 +48,8 @@ import {
 } from './orchestration/index.js';
 
 import { createBuiltinAdapterRegistry } from './adapters/index.js';
-import { piAdapter } from './adapters/pi.js';
+import { AliceHarnessManager } from './alice-harness-sync.js';
+import { ManagedOmpManager } from './managed-omp.js';
 import { mintAssignedSessionId, resolveWebLaunchResume } from './assigned-session-id.js';
 import {
   isAgentRuntime,
@@ -430,7 +432,6 @@ import { projectPublicSession } from './public-session.js';
 import { NativeSessionTitleResolver } from './session-title-resolver.js';
 import { buildCliPath, buildSpawnEnv } from './spawn-env.js';
 import { TemplateRegistry } from './template-registry.js';
-import { TemplateUpgradeManager } from './template-upgrade.js';
 import { WorkspaceOperationGuard } from './workspace-operation-guard.js';
 import { readWorkspaceMetadata } from './workspace-metadata.js';
 import { TranscriptWatcher } from './transcript-watcher.js';
@@ -509,8 +510,8 @@ export interface WorkspaceService {
   readonly harnessSurfaces: HarnessSurfaceManager;
   readonly catalog: WorkspaceCatalog;
   readonly lifecycle: WorkspaceLifecycleManager;
-  readonly templateUpgrades: TemplateUpgradeManager;
-  readonly aliceHarnessUpgrades: TemplateUpgradeManager;
+  readonly aliceHarness: AliceHarnessManager;
+  readonly managedOmp: ManagedOmpManager;
   readonly sourceUpgrades: HarnessSourceUpgradeManager;
   readonly workspaceAbsorbs: WorkspaceAbsorbManager;
   /** Coordinates runtime starts with directory-wide lifecycle operations. */
@@ -1158,7 +1159,13 @@ export async function createWorkspaceService(opts: CreateWorkspaceServiceOptions
     });
   }
 
-  const adapters = createBuiltinAdapterRegistry();
+  const initialRuntimePrefs = await readAgentRuntimesPreferences().catch(() => ({
+    quickAccessIds: [],
+    recentAgentIds: [],
+    customAcpAgents: [],
+  }));
+  const adapters = createBuiltinAdapterRegistry(initialRuntimePrefs.customAcpAgents);
+  const managedOmp = new ManagedOmpManager({ homeDir: userDataHome });
   const sessionCoordinator = new ProductSessionCoordinator(
     resumeRegistry,
     sessionRegistry,
@@ -1624,8 +1631,8 @@ export async function createWorkspaceService(opts: CreateWorkspaceServiceOptions
   ): AgentRuntimeReadinessSource => {
     const binaryPath = availability?.path ?? '';
     if (
-      adapter.id === 'pi' &&
-      (binaryPath.includes('/vendor/pi/') || binaryPath.includes('\\vendor\\pi\\'))
+      adapter.id === 'omp' &&
+      (binaryPath.includes('/runtime/omp/') || binaryPath.includes('\\runtime\\omp\\'))
     ) {
       return 'managed-runtime';
     }
@@ -2086,7 +2093,7 @@ export async function createWorkspaceService(opts: CreateWorkspaceServiceOptions
         } : undefined,
         sessionRuntime,
       );
-      const nativeHeadlessSystemPromptAdapters = new Set(['pi', 'claude', 'omp', 'grok']);
+      const nativeHeadlessSystemPromptAdapters = new Set(['omp']);
       const headlessPrompt =
         isCommander && !opts.resume && !nativeHeadlessSystemPromptAdapters.has(adapter.id)
           ? commanderTerminalPrompt(prompt)
@@ -4007,9 +4014,8 @@ export async function createWorkspaceService(opts: CreateWorkspaceServiceOptions
     executions,
     isWorkspaceHeadlessActive: (id) => headlessActivity.has(id),
     operationGuard: workspaceOperationGuard,
-    cleanupWorkspaceState: async (_record, cwd) => {
-      if (!existsSync(join(cwd, '.pi', 'openalice-provider.json')) && !existsSync(join(cwd, '.pi-agent'))) return;
-      await piAdapter.writeAiConfig?.(cwd, {});
+    cleanupWorkspaceState: async () => {
+      // Zero workspace dotfile mutations are written in the single-omp + ACP model.
     },
     onWorkspaceOffboarded: async () => {
       await activeSlots.converge();
@@ -4026,21 +4032,13 @@ export async function createWorkspaceService(opts: CreateWorkspaceServiceOptions
     logger: launcherLogger.child({ scope: 'workspace-lifecycle' }),
   });
   await lifecycle.recover();
-  const templateUpgrades = new TemplateUpgradeManager({
+  const aliceHarness = new AliceHarnessManager({
     registry,
     templates,
     workspaceRuntimeActivity: workspaceRuntimeActivityMethod,
     operationGuard: workspaceOperationGuard,
-    logger: launcherLogger.child({ scope: 'template-upgrade' }),
+    logger: launcherLogger.child({ scope: 'alice-harness' }),
   });
-  await templateUpgrades.recover();
-  const aliceHarnessUpgrades = new TemplateUpgradeManager({
-    aliceHarness: true, registry, templates,
-    workspaceRuntimeActivity: workspaceRuntimeActivityMethod,
-    operationGuard: workspaceOperationGuard,
-    logger: launcherLogger.child({ scope: 'alice-harness-upgrade' }),
-  });
-  await aliceHarnessUpgrades.recover();
   const sourceUpgrades = new HarnessSourceUpgradeManager({
     registry,
     templates,
@@ -4124,11 +4122,7 @@ export async function createWorkspaceService(opts: CreateWorkspaceServiceOptions
     if (w.template) {
       const tpl = templates.get(w.template);
       if (tpl) {
-        if (tpl.upgradeStrategy === 'managed-context') {
-          const { decision, fromVersion, toVersion } = await templateUpgrades.check(w);
-          currentVersion = fromVersion;
-          if (decision.status === 'available' && fromVersion && toVersion) upgradeAvailable = { from: fromVersion, to: toVersion };
-        } else currentVersion = await templateUpgrades.currentVersion(w);
+        currentVersion = harnessSource?.version ?? w.spawnedFromVersion ?? tpl.version;
         if (harnessSource && tpl.source) {
           const harnessPreferences = await readHarnessPreferences();
           const latest = await sourceUpgrades.latest(
@@ -4372,8 +4366,8 @@ export async function createWorkspaceService(opts: CreateWorkspaceServiceOptions
     harnessSurfaces,
     catalog,
     lifecycle,
-    templateUpgrades,
-    aliceHarnessUpgrades,
+    aliceHarness,
+    managedOmp,
     sourceUpgrades,
     workspaceAbsorbs,
     operationGuard: workspaceOperationGuard,

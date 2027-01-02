@@ -13,8 +13,6 @@ import { StringDecoder } from 'node:string_decoder'
 
 import type { Logger } from './logger.js'
 import { AcpTransport } from './web-session/acp-transport.js'
-import { ClaudeStreamJsonTransport } from './web-session/claude-stream-json-transport.js'
-import { CodexAppServerTransport } from './web-session/codex-app-server-transport.js'
 import { isJsonObject, type JsonObject, type WebSessionSnapshot, type WebSessionWire } from './web-session/model.js'
 import { PiRpcTransport } from './web-session/pi-rpc-transport.js'
 import {
@@ -68,8 +66,6 @@ type SpawnProcess = (input: StartWebSessionInput) => WebSessionProcess
 export const WEB_TRANSPORTS: Readonly<Record<WebSessionWire, WebTransportFactory>> = {
   'pi-rpc': (ctx) => new PiRpcTransport(ctx),
   acp: (ctx) => new AcpTransport(ctx),
-  'claude-stream-json': (ctx) => new ClaudeStreamJsonTransport(ctx),
-  'codex-app-server': (ctx) => new CodexAppServerTransport(ctx),
 }
 
 export class WebSessionHost {

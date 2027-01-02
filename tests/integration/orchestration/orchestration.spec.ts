@@ -39,10 +39,9 @@ const fs = require('node:fs');
 const threadId = ${JSON.stringify(opts.threadId)};
 const text = ${JSON.stringify(opts.assistantText)};
 const gateFile = ${JSON.stringify(opts.gateFile ?? null)};
-console.log(JSON.stringify({ type: 'thread.started', thread_id: threadId }));
-console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text, phase: 'final_answer' } }));
+console.log(JSON.stringify({ type: 'session', id: threadId }));
+console.log(JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }));
 function finish() {
-  console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } }));
   process.exit(0);
 }
 if (!gateFile) {

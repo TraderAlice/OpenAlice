@@ -13,8 +13,8 @@ const demoSession: SessionRecord = {
   id: DEMO_SESSION_ID,
   resumeId: 'demo-resume-main',
   wsId: DEMO_WORKSPACE_ID,
-  agent: 'pi',
-  name: 'p1',
+  agent: 'omp',
+  name: 'om1',
   createdAt: new Date().toISOString(),
   lastActiveAt: new Date().toISOString(),
   state: 'running',
@@ -41,9 +41,9 @@ export const demoWorkspace: Workspace = {
       interactive: {
         agents: {},
         recent: {
-          agent: 'pi',
+          agent: 'omp',
           agents: {
-          pi: {
+          omp: {
             accessMode: 'vault',
             credentialSlug: 'openai-1',
             wireShape: 'openai-chat',
@@ -53,7 +53,7 @@ export const demoWorkspace: Workspace = {
           },
         },
       },
-      headless: { agents: {}, recent: { agent: 'pi', agents: { pi: { accessMode: 'native' } } } },
+      headless: { agents: {}, recent: { agent: 'omp', agents: { omp: { accessMode: 'native' } } } },
     },
   },
   agentOverride: { claude: false, codex: false, opencode: false, pi: false },
@@ -76,7 +76,7 @@ export const DEMO_MACRO_WORKSPACE_ID = 'demo-ws-macro'
 const demoChatSessions: SessionRecord[] = [
   {
     id: POWER_SESSION_ID, resumeId: POWER_RESUME_ID, wsId: DEMO_CHAT_WORKSPACE_ID,
-    agent: 'pi', name: 'power', createdAt: new Date().toISOString(),
+    agent: 'omp', name: 'power', createdAt: new Date().toISOString(),
     lastActiveAt: new Date().toISOString(), state: 'running', surface: 'webpi',
     pid: 0, startedAt: Date.now(), title: 'AI power: from demand to delivery',
   },
@@ -84,8 +84,8 @@ const demoChatSessions: SessionRecord[] = [
     id: DEMO_CHAT_SESSION_ID,
     resumeId: DEMO_CHAT_RESUME_ID,
     wsId: DEMO_CHAT_WORKSPACE_ID,
-    agent: 'pi',
-    name: 'p1',
+    agent: 'omp',
+    name: 'om1',
     createdAt: new Date().toISOString(),
     lastActiveAt: new Date().toISOString(),
     state: 'running',
@@ -124,8 +124,8 @@ const demoChatSessions: SessionRecord[] = [
     id: 'demo-chat-p1',
     resumeId: 'demo-resume-p1',
     wsId: DEMO_CHAT_WORKSPACE_ID,
-    agent: 'pi',
-    name: 'p2',
+    agent: 'omp',
+    name: 'om2',
     createdAt: new Date().toISOString(),
     lastActiveAt: new Date().toISOString(),
     state: 'paused',
@@ -184,7 +184,7 @@ export const demoResumeRuntimes = new Map<string, NonNullable<SessionRecord['run
 const demoQuantSessions: SessionRecord[] = [
   { resumeId: 'resume-demo-thesis-owner', agent: 'claude', displayName: 'Thesis monitor', model: 'claude-opus-4-6' },
   { resumeId: 'resume-demo-power-research', agent: 'codex', displayName: 'Power infrastructure research', model: 'gpt-5.6-sol' },
-  { resumeId: 'resume-demo-risk-review', agent: 'pi', displayName: 'Portfolio risk review', model: 'claude-sonnet-4-5' },
+  { resumeId: 'resume-demo-risk-review', agent: 'omp', displayName: 'Portfolio risk review', model: 'claude-sonnet-4-5' },
 ].map((seed, index) => ({
   id: `session-${seed.resumeId}`, resumeId: seed.resumeId, wsId: DEMO_AUTO_QUANT_WORKSPACE_ID,
   agent: seed.agent, displayName: seed.displayName, title: seed.displayName, name: `research-${index + 1}`,
@@ -255,7 +255,7 @@ export const chatTemplate: TemplateInfo = {
   description:
     "General-purpose Alice workspace — Alice's full tool surface (market/research data + trading) via the alice*/traderhub CLIs on PATH.",
   groupOrder: 10,
-  defaultAgents: ['pi'],
+  defaultAgents: ['omp'],
   version: '0.2.0',
   hasReadme: false,
 }

@@ -111,7 +111,6 @@ export class McpPlugin implements Plugin {
         ...(svc ? { provenanceStore: svc.provenanceStore } : {}),
         ...(svc ? { conversation: createWorkspaceConversationControl(svc) } : {}),
         ...(svc ? { orchestration: svc.orchestration } : {}),
-        ...(svc ? { templateUpgrades: svc.templateUpgrades } : {}),
         ...(svc ? {
           setSessionDisplayName: async (input) => {
             const identity = await svc.setSessionDisplayName({

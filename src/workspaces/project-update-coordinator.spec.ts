@@ -6,7 +6,11 @@ import { ProjectUpdateCoordinator } from './project-update-coordinator.js'
 describe('project inventory evidence', () => {
   function fixture() {
     const current = vi.fn(async () => 'skills-1')
-    const service = { registry: { list: () => [{ id: 'chat', dir: '/fixture/chat', template: 'chat' }] }, templates: { get: () => ({ upgradeStrategy: 'managed-context', version: '2' }) }, templateUpgrades: { currentVersion: async () => '1' }, aliceHarnessUpgrades: { currentVersion: current } }
+    const service = {
+      registry: { list: () => [{ id: 'chat', dir: '/fixture/chat', template: 'chat' }] },
+      templates: { get: () => ({ version: '2', injectTools: true }) },
+      aliceHarness: { currentVersion: current, plan: vi.fn(async () => ({ planDigest: 'exact', toVersion: 'skills-2', blockers: [], changes: [], summary: { conflicts: 0 } })) },
+    }
     return { current, coordinator: new ProjectUpdateCoordinator(service as unknown as WorkspaceService, '/unused') }
   }
   it('preserves cached identities and freshness alongside a failed refresh, but cannot approve stale evidence', async () => {
@@ -27,23 +31,23 @@ describe('project inventory evidence', () => {
     await coordinator.inventorySnapshot(true)
     expect(current).toHaveBeenCalledTimes(2)
   })
-  it('plans only requested content without reading unrelated Workspaces or layers', async () => {
+  it('plans only requested content without reading unrelated Workspaces', async () => {
     const current = vi.fn(async (workspace: { id: string }) => {
       if (workspace.id !== 'default-chat') throw new Error('Unrelated Workspace was read')
-      return '1'
+      return 'skills-1'
     })
-    const injected = vi.fn(async () => { throw new Error('Unselected layer was read') })
     const service = {
       registry: { list: () => ['default-chat', 'old-chat'].map(id => ({ id, dir: `/fixture/${id}`, template: 'chat' })) },
-      templates: { get: () => ({ upgradeStrategy: 'managed-context', version: '2' }) },
-      templateUpgrades: { currentVersion: current, plan: async () => ({ planDigest: 'exact', toVersion: '2', blockers: [], summary: { conflicts: 0 } }) },
-      aliceHarnessUpgrades: { currentVersion: injected },
+      templates: { get: () => ({ version: '2', injectTools: true }) },
+      aliceHarness: {
+        currentVersion: current,
+        plan: async () => ({ planDigest: 'exact', toVersion: 'skills-2', blockers: [], changes: [], summary: { conflicts: 0 } }),
+      },
     }
     const coordinator = new ProjectUpdateCoordinator(service as unknown as WorkspaceService, '/unused')
-    const plan = await coordinator.plan(['template:default-chat'])
-    expect(plan.proposals.map(proposal => proposal.unit.id)).toEqual(['template:default-chat'])
+    const plan = await coordinator.plan(['alice-harness:default-chat'])
+    expect(plan.proposals.map(proposal => proposal.unit.id)).toEqual(['alice-harness:default-chat'])
     expect(current).toHaveBeenCalledOnce()
-    expect(injected).not.toHaveBeenCalled()
   })
 
 })

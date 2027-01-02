@@ -24,7 +24,6 @@ import { inboxReadFactory } from '../../../src/tool/inbox-read.js'
 import { workspacePathFactory } from '../../../src/tool/workspace-path.js'
 import { workspaceSessionsFactory } from '../../../src/tool/workspace-sessions.js'
 import { workspaceListFactory } from '../../../src/tool/workspace-list.js'
-import { workspaceTemplateUpgradeFactory, aliceHarnessUpgradeFactory } from '../../../src/tool/workspace-template-upgrade.js'
 import { entityUpsertFactory } from '../../../src/tool/entity-upsert.js'
 import { entitySearchFactory } from '../../../src/tool/entity-search.js'
 import { issueToolFactories } from '../../../src/tool/issue-tools.js'
@@ -120,8 +119,6 @@ describe('CLI_EXPORTS — workspace export (scoped collaboration tools)', () => 
   wtc.register(workspacePathFactory)
   wtc.register(workspaceSessionsFactory)
   wtc.register(workspaceListFactory)
-  wtc.register(workspaceTemplateUpgradeFactory)
-  wtc.register(aliceHarnessUpgradeFactory)
   wtc.register(entityUpsertFactory)
   wtc.register(entitySearchFactory)
   for (const f of issueToolFactories) wtc.register(f)

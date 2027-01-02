@@ -27,7 +27,7 @@ it('does no discovery on construction/status and persists host policy across own
   expect(discover).not.toHaveBeenCalled()
   expect((await first.check()).discovery.value).toEqual({ ...release, currentVersion: CLI_VERSION })
   expect(discover).toHaveBeenCalledOnce()
-  expect(discover).toHaveBeenCalledWith(CLI_VERSION)
+  expect(discover).toHaveBeenCalledWith(CLI_VERSION, { autoCheck: false })
   expect(first.currentVersion).toBe(CLI_VERSION)
 })
 it('coalesces manual checks and keeps last evidence after a failed check', async () => {

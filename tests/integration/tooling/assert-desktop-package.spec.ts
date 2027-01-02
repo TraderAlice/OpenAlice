@@ -14,8 +14,6 @@ import {
   assertDesktopPackage,
 } from '../../../scripts/desktop/assert-desktop-package.mjs'
 
-const PI_CLI = 'vendor/pi/node_modules/@earendil-works/pi-coding-agent/dist/cli.js'
-
 function writePackageFile(appRoot: string, file: string, content = '') {
   const path = join(appRoot, file)
   mkdirSync(dirname(path), { recursive: true })
@@ -43,14 +41,8 @@ async function writeBasePackage(appRoot: string, manifest: unknown, duplicateRes
   rmSync(input, { recursive: true, force: true })
 }
 
-function piManifest() {
-  return {
-    pi: {
-      version: '0.83.0',
-      mode: 'npm',
-      cli: PI_CLI,
-    },
-  }
+function emptyVendorManifest() {
+  return {}
 }
 
 function searchToolsManifest(platformArch: string, windows = false) {
@@ -119,7 +111,7 @@ describe('assertDesktopPackage', () => {
     const root = mkdtempSync(join(tmpdir(), 'openalice-package-duplicate-'))
     try {
       const appRoot = join(root, 'mac-arm64/OpenAlice.app/Contents/Resources/runtime')
-      await writeBasePackage(appRoot, { ...piManifest(), ...searchToolsManifest('darwin-arm64') }, true)
+      await writeBasePackage(appRoot, { ...emptyVendorManifest(), ...searchToolsManifest('darwin-arm64') }, true)
       expect(assertDesktopPackage({ packageRoot: root, arch: 'arm64' }).errors.join('\n'))
         .toContain('external runtime resource duplicated in ASAR: default/duplicated.md')
     } finally {
@@ -141,7 +133,7 @@ describe('assertDesktopPackage', () => {
     const root = mkdtempSync(join(tmpdir(), 'openalice-package-asar-invalid-'))
     const appRoot = join(root, 'mac-arm64/OpenAlice.app/Contents/Resources/runtime')
     try {
-      await writeBasePackage(appRoot, { ...piManifest(), ...searchToolsManifest('darwin-arm64') })
+      await writeBasePackage(appRoot, { ...emptyVendorManifest(), ...searchToolsManifest('darwin-arm64') })
       writeSearchToolFiles(appRoot, 'darwin-arm64')
       writePackageFile(join(dirname(appRoot), 'app.asar.unpacked'), 'node_modules/dugite/git/bin/git')
       expect(assertDesktopPackage({ packageRoot: root, arch: 'arm64' }).ok).toBe(true)
@@ -165,7 +157,7 @@ describe('assertDesktopPackage', () => {
     const root = mkdtempSync(join(tmpdir(), 'openalice-package-mac-'))
     try {
       const appRoot = join(root, 'mac-arm64/OpenAlice.app/Contents/Resources/runtime')
-      await writeBasePackage(appRoot, { ...piManifest(), ...searchToolsManifest('darwin-arm64') })
+      await writeBasePackage(appRoot, { ...emptyVendorManifest(), ...searchToolsManifest('darwin-arm64') })
       writeSearchToolFiles(appRoot, 'darwin-arm64')
       writePackageFile(join(dirname(appRoot), 'app.asar.unpacked'), 'node_modules/dugite/git/bin/git')
 
@@ -182,7 +174,7 @@ describe('assertDesktopPackage', () => {
     const root = mkdtempSync(join(tmpdir(), 'openalice-package-win-missing-'))
     try {
       const appRoot = join(root, 'win-unpacked/resources/runtime')
-      await writeBasePackage(appRoot, piManifest())
+      await writeBasePackage(appRoot, emptyVendorManifest())
 
       const result = assertDesktopPackage({ packageRoot: root, repoRoot: root, arch: 'x64' })
 
@@ -202,7 +194,7 @@ describe('assertDesktopPackage', () => {
     try {
       const appRoot = join(root, 'win-unpacked/resources/runtime')
       await writeBasePackage(appRoot, {
-        ...piManifest(),
+        ...emptyVendorManifest(),
         ...searchToolsManifest('win32-x64', true),
         git: {
           'win32-x64': {
@@ -234,7 +226,7 @@ describe('assertDesktopPackage', () => {
     try {
       const appRoot = join(root, 'win-unpacked/resources/runtime')
       await writeBasePackage(appRoot, {
-        ...piManifest(),
+        ...emptyVendorManifest(),
         ...searchToolsManifest('win32-x64', true),
         git: {
           'win32-x64': {
@@ -265,7 +257,7 @@ describe('assertDesktopPackage', () => {
     const root = mkdtempSync(join(tmpdir(), 'openalice-package-missing-scripts-'))
     try {
       const appRoot = join(root, 'mac-arm64/OpenAlice.app/Contents/Resources/runtime')
-      await writeBasePackage(appRoot, { ...piManifest(), ...searchToolsManifest('darwin-arm64') })
+      await writeBasePackage(appRoot, { ...emptyVendorManifest(), ...searchToolsManifest('darwin-arm64') })
       writeSearchToolFiles(appRoot, 'darwin-arm64')
       writePackageFile(join(dirname(appRoot), 'app.asar.unpacked'), 'node_modules/dugite/git/bin/git')
 
@@ -293,7 +285,7 @@ describe('assertDesktopPackage', () => {
     const root = mkdtempSync(join(tmpdir(), 'openalice-package-broker-sdk-'))
     try {
       const appRoot = join(root, 'mac-arm64/OpenAlice.app/Contents/Resources/runtime')
-      await writeBasePackage(appRoot, { ...piManifest(), ...searchToolsManifest('darwin-arm64') })
+      await writeBasePackage(appRoot, { ...emptyVendorManifest(), ...searchToolsManifest('darwin-arm64') })
       writeSearchToolFiles(appRoot, 'darwin-arm64')
       writePackageFile(join(dirname(appRoot), 'app.asar.unpacked'), 'node_modules/dugite/git/bin/git')
       writePackageFile(join(dirname(appRoot), 'app.asar.unpacked'), 'node_modules/.pnpm/ccxt@4.5.38/package.json')

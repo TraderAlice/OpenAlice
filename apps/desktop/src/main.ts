@@ -869,11 +869,9 @@ app.whenReady().then(async () => {
     launcherMode,
   })
   const proxyEnv = await resolveChildProxyEnv()
-  const piRuntime = runtimeEnv.OPENALICE_MANAGED_PI_PATH
-    ? runtimeEnv.OPENALICE_MANAGED_PI_NODE_PATH
-      ? `pi=${runtimeEnv.OPENALICE_MANAGED_PI_NODE_PATH} ${runtimeEnv.OPENALICE_MANAGED_PI_PATH}`
-      : `pi=${runtimeEnv.OPENALICE_MANAGED_PI_PATH}`
-    : 'managed pi unavailable'
+  const managedNodeRuntime = runtimeEnv.OPENALICE_MANAGED_NODE_PATH
+    ? `node=${runtimeEnv.OPENALICE_MANAGED_NODE_PATH}`
+    : 'managed node unavailable'
   const toolBaseUrl = '/cli'
   const toolSocketPath = process.platform === 'win32'
     ? `\\\\.\\pipe\\openalice-${process.pid}-tools`
@@ -999,7 +997,7 @@ app.whenReady().then(async () => {
   console.log(`[guardian] mode     →  ${launcherMode}; trading=${tradingMode.mode} (${tradingMode.source}${tradingMode.envLocked ? ', env-locked' : ''})`)
   console.log(`[guardian] data     →  ${homeEnv.OPENALICE_HOME}`)
   console.log(`[guardian] app      →  ${homeEnv.OPENALICE_APP_HOME}`)
-  console.log(`[guardian] runtime  →  ${piRuntime}`)
+  console.log(`[guardian] runtime  →  ${managedNodeRuntime}`)
   console.log(`[guardian] UTA      →  ${tradingMode.mode === 'lite' ? 'disabled (trading mode lite)' : utaUrl}`)
   console.log(`[guardian] Connector→  ${connectorUrl} (optional)`)
   console.log(`[guardian] Alice    →  app://openalice (Electron IPC)`)

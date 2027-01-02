@@ -89,8 +89,8 @@ let demoCommanderSession: SessionRecord & { pid: number; startedAt: number } = {
   id: 'demo-commander-session',
   resumeId: 'demo-resume-commander',
   wsId: 'commander',
-  agent: 'pi',
-  name: 'p1',
+  agent: 'omp',
+  name: 'om1',
   createdAt: new Date().toISOString(),
   lastActiveAt: new Date().toISOString(),
   state: 'running' as const,
@@ -429,18 +429,6 @@ const demoAgentRuntimeReadiness = {
       durationMs: 18,
       message: 'opencode replied to the readiness probe.',
     },
-    pi: {
-      agent: 'pi',
-      displayName: 'Pi',
-      installed: true,
-      binPath: '/usr/local/bin/pi',
-      status: 'ready',
-      ready: true,
-      source: 'launcher-vault',
-      checkedAt: '2026-07-08T00:00:00.000Z',
-      durationMs: 16,
-      message: 'Pi replied to the readiness probe.',
-    },
   },
   overallReady: true,
   checkedAt: '2026-07-08T00:00:00.000Z',
@@ -450,50 +438,7 @@ const demoSkillProjection = () => ({
   injectedVersion: '1.0.0+previous', injectedAt: '2026-07-08T00:00:00.000Z',
   name: 'alice', enabled: true, installed: true, canonicalPresent: true,
   customized: true, sourceChanged: true, mirrorDiverged: false,
-  files: ['.agents', '.claude'].map((root) => ({ path: `${root}/skills/alice/SKILL.md`, currentPreview: '# Alice\n\nLocal research instructions.', sourcePreview: '# Alice\n\nProject-provided collaboration and data CLI guidance.', differs: true, truncated: false, unverified: false })),
-})
-
-const demoTemplateUpgradePlan = (workspaceId: string) => ({
-  workspaceId,
-  template: 'chat',
-  fromVersion: '0.1.0',
-  toVersion: '0.2.0',
-  strategy: 'managed-context' as const,
-  update: { status: 'available' as const, reason: 'newer-release' },
-  planDigest: 'demo-template-upgrade-plan',
-  source: 'legacy-root-commit' as const,
-  blocked: false,
-  blockers: [],
-  activity: { busy: false, sessions: [], headless: [] },
-  files: [
-    {
-      path: 'README.md', status: 'ready', operation: 'update', canUseTemplate: true,
-      currentPreview: '# Chat workspace\n\nUse the OpenAlice CLI.',
-      templatePreview: '# Chat workspace\n\nUse the OpenAlice CLI and sign durable work.',
-      currentTruncated: false, templateTruncated: false,
-    },
-    {
-      path: '.agents/skills/template-research/SKILL.md', status: 'ready', operation: 'update', canUseTemplate: true,
-      currentPreview: 'Old collaboration guidance.\n\nLocal preference.', templatePreview: 'Current collaboration guidance.',
-      mergedPreview: 'Current collaboration guidance.\n\nLocal preference.', mergedTruncated: false,
-      currentTruncated: false, templateTruncated: false,
-    },
-    {
-      path: 'AGENTS.md', status: 'preserved', operation: 'keep', canUseTemplate: true,
-      currentPreview: 'Workspace-specific desk instructions.', templatePreview: 'Template desk instructions.',
-      currentTruncated: false, templateTruncated: false,
-      note: 'Changed only in this Workspace; it will stay as-is.',
-    },
-    {
-      path: '.claude/skills/template-research/SKILL.md', status: 'conflict', operation: 'update', canUseTemplate: true,
-      basePreview: 'Report scheduled work to the owner.', baseTruncated: false,
-      currentPreview: 'Report scheduled work to the owner with the local checklist.',
-      templatePreview: 'Report scheduled work to Inbox with a signed artifact.',
-      currentTruncated: false, templateTruncated: false,
-      note: 'Git could not merge these overlapping edits automatically.',
-    },
-  ],
-  summary: { ready: 2, preserved: 1, conflicts: 1, unchanged: 0 },
+  files: [{ path: '.agents/skills/alice/SKILL.md', currentPreview: '# Alice\n\nLocal research instructions.', sourcePreview: '# Alice\n\nProject-provided collaboration and data CLI guidance.', differs: true, truncated: false, unverified: false }],
 })
 
 const demoHarnessConfigs = new Map<string, AliceHarnessConfig>()
@@ -799,16 +744,78 @@ export const workspacesHandlers = [
     })
     return HttpResponse.json({ ok: true })
   }),
+  http.get('/api/workspaces/omp/status', () => HttpResponse.json({
+    managed: true,
+    activePath: '/demo/openalice/runtime/omp/bin/omp',
+    activeVersion: '19.9.2',
+    origin: 'managed',
+    external: null,
+    offer: null,
+    installing: false,
+    lastCheckedAt: '2026-07-08T00:00:00.000Z',
+    updateAvailable: null,
+    error: null,
+  })),
+  http.post('/api/workspaces/omp/install', () => HttpResponse.json({
+    managed: true,
+    activePath: '/demo/openalice/runtime/omp/bin/omp',
+    activeVersion: '19.9.2',
+    origin: 'managed',
+    external: null,
+    offer: null,
+    installing: false,
+    lastCheckedAt: new Date().toISOString(),
+    updateAvailable: null,
+    error: null,
+  })),
+  http.post('/api/workspaces/omp/check', () => HttpResponse.json({
+    managed: true,
+    activePath: '/demo/openalice/runtime/omp/bin/omp',
+    activeVersion: '19.9.2',
+    origin: 'managed',
+    external: null,
+    offer: null,
+    installing: false,
+    lastCheckedAt: new Date().toISOString(),
+    updateAvailable: null,
+    error: null,
+  })),
+  http.post('/api/workspaces/omp/dismiss-offer', () => HttpResponse.json({
+    managed: false,
+    activePath: null,
+    activeVersion: null,
+    origin: null,
+    external: null,
+    offer: null,
+    installing: false,
+    lastCheckedAt: null,
+    updateAvailable: null,
+    error: null,
+  })),
+  http.post('/api/workspaces/omp/stop', () => HttpResponse.json({
+    managed: false,
+    activePath: '/usr/local/bin/omp',
+    activeVersion: '19.9.2',
+    origin: 'homebrew',
+    external: { path: '/usr/local/bin/omp', origin: 'homebrew', version: '19.9.2' },
+    offer: null,
+    installing: false,
+    lastCheckedAt: null,
+    updateAvailable: null,
+    error: null,
+  })),
   http.get('/api/workspaces/alice-harness/catalog', () => HttpResponse.json({
     version: '1.0.0+demo-skills',
-    commands: { alice: { rss: ['glob', 'grep', 'read'], harness: ['upgrade'] }, traderhub: { equity: ['profile'] }, 'alice-uta': { account: ['list'] } },
+    commands: { alice: { rss: ['glob', 'grep', 'read'] }, traderhub: { equity: ['profile'] }, 'alice-uta': { account: ['list'] } },
     skills: [{ name: 'alice', files: [{ path: 'SKILL.md', content: '# Alice\n\nProject-provided collaboration and data CLI guidance.' }] }],
-    workspaces: demoWorkspaces.map((ws) => ({ id: ws.id, name: ws.tag, template: ws.template, projections: [demoSkillProjection()], plan: {
-      ...demoTemplateUpgradePlan(ws.id), template: 'alice-harness',
-      fromVersion: 'unversioned', toVersion: '1.0.0+demo-skills',
-      files: demoTemplateUpgradePlan(ws.id).files.filter((file) => file.path.includes('/skills/')).map((file) => ({ ...file, path: file.path.replace('template-research', 'alice') })),
-      summary: { ready: 1, preserved: 0, conflicts: 1, unchanged: 0 },
-    } })),
+    workspaces: demoWorkspaces.map((ws) => ({
+      id: ws.id,
+      name: ws.tag,
+      template: ws.template ?? 'chat',
+      appliedVersion: '1.0.0+previous',
+      availableVersion: '1.0.0+demo-skills',
+      projections: [demoSkillProjection()],
+    })),
   })),
   http.get('/api/workspaces/:id/alice-harness/skills/:skill', () => HttpResponse.json(demoSkillProjection())),
   http.get('/api/workspaces/:id/alice-harness', ({ params }) => HttpResponse.json({
@@ -822,22 +829,14 @@ export const workspacesHandlers = [
     demoHarnessConfigs.set(String(params.id), await request.json() as AliceHarnessConfig)
     return HttpResponse.json({ ok: true })
   }),
-  http.get('/api/workspaces/:id/alice-harness-upgrade', ({ params, request }) => {
-    const action = new URL(request.url).searchParams.get('action')
-    const files = demoSkillProjection().files.map((file) => ({
-      path: file.path, status: action === 'restore' || action === 'install' ? 'ready' : 'conflict',
-      operation: action === 'remove' ? 'remove' : 'update', currentPreview: file.currentPreview,
-      basePreview: '# Alice\n\nPrevious Project guidance.', baseTruncated: false,
-      templatePreview: action === 'remove' ? null : file.sourcePreview,
-      currentTruncated: false, templateTruncated: false, canUseTemplate: true,
-    }))
-    return HttpResponse.json({ plan: {
-      ...demoTemplateUpgradePlan(String(params.id)), template: 'alice-harness',
-      fromVersion: '1.0.0+demo', toVersion: '1.1.0+demo', files,
-      summary: { ready: files.filter((file) => file.status === 'ready').length, preserved: 0, conflicts: files.filter((file) => file.status === 'conflict').length, unchanged: 0 },
-    } })
+  http.post('/api/workspaces/:id/alice-harness/sync', ({ params }) => {
+    const workspace = demoWorkspaces.find((candidate) => candidate.id === String(params.id))
+    if (!workspace) return HttpResponse.json({ error: 'not_found' }, { status: 404 })
+    return HttpResponse.json({
+      result: { status: 'updated', fromVersion: '1.0.0+previous', toVersion: '1.0.0+demo-skills', changedPaths: ['.agents/skills/alice/SKILL.md'] },
+      workspace,
+    })
   }),
-  http.post('/api/workspaces/:id/alice-harness-upgrade', () => HttpResponse.json({ error: 'demo_read_only', message: 'This recorded preview does not modify Workspace files.' }, { status: 409 })),
   http.get('/api/workspaces/:id/source-upgrade', ({ params }) => {
     const workspace = demoWorkspaces.find(candidate => candidate.id === String(params.id))
     if (!workspace) return HttpResponse.json({ error: 'not_found' }, { status: 404 })
@@ -857,55 +856,6 @@ export const workspacesHandlers = [
     } })
   }),
   http.post('/api/workspaces/:id/source-upgrade', () => HttpResponse.json({ error: 'demo_read_only', message: 'This recorded preview does not modify Workspace files.' }, { status: 409 })),
-  http.get('/api/workspaces/:id/template-upgrade', ({ params }) => {
-    const workspace = demoWorkspaces.find((candidate) => candidate.id === String(params.id))
-    if (!workspace) return HttpResponse.json({ error: 'not_found' }, { status: 404 })
-    if (!workspace.upgradeAvailable) {
-      return HttpResponse.json({
-        plan: {
-          ...demoTemplateUpgradePlan(workspace.id),
-          fromVersion: workspace.currentVersion ?? '0.2.0',
-          toVersion: workspace.currentVersion ?? '0.2.0',
-          update: { status: 'current', reason: 'same-release' },
-          source: 'recorded-baseline',
-          files: [],
-          summary: { ready: 0, preserved: 0, conflicts: 0, unchanged: 0 },
-        },
-      })
-    }
-    const plan = demoTemplateUpgradePlan(workspace.id)
-    if (demoProjectUpdatesReady && workspace.id === DEMO_CHAT_WORKSPACE_ID) {
-      return HttpResponse.json({ plan: { ...plan, files: plan.files.filter(file => file.status !== 'conflict'), summary: { ...plan.summary, conflicts: 0 } } })
-    }
-    return HttpResponse.json({ plan })
-  }),
-  http.post('/api/workspaces/:id/template-upgrade', async ({ params, request }) => {
-    const workspace = demoWorkspaces.find((candidate) => candidate.id === String(params.id))
-    if (!workspace) return HttpResponse.json({ error: 'not_found' }, { status: 404 })
-    const body = await request.json().catch(() => ({})) as {
-      planDigest?: string
-      resolutions?: Record<string, string>
-    }
-    if (body.planDigest !== 'demo-template-upgrade-plan') {
-      return HttpResponse.json({ error: 'stale_plan', message: 'Refresh the preview.' }, { status: 409 })
-    }
-    if (!body.resolutions?.['.claude/skills/self-scheduling/SKILL.md']) {
-      return HttpResponse.json({ error: 'unresolved_conflict', message: 'Choose a copy first.' }, { status: 400 })
-    }
-    ;(workspace as { currentVersion?: string; upgradeAvailable?: { from: string; to: string } | null }).currentVersion = '0.2.0'
-    ;(workspace as { currentVersion?: string; upgradeAvailable?: { from: string; to: string } | null }).upgradeAvailable = null
-    return HttpResponse.json({
-      result: {
-        workspaceId: workspace.id,
-        fromVersion: '0.1.0',
-        toVersion: '0.2.0',
-        commit: 'd3m0c0de12345678',
-        changedPaths: ['README.md', '.agents/skills/alice/SKILL.md'],
-        keptPaths: ['AGENTS.md'],
-      },
-      workspace,
-    })
-  }),
   http.get('/api/workspaces/:id/absorb/:sourceId', ({ params }) => {
     const target = demoWorkspaces.find((candidate) => candidate.id === String(params.id))
     const source = demoWorkspaces.find((candidate) => candidate.id === String(params.sourceId))
@@ -1083,14 +1033,12 @@ export const workspacesHandlers = [
       // probe, so present everything as installed (a clean showcase, not a
       // "go install things" prompt).
       agents: [
-        { id: 'claude', displayName: 'Claude Code', installed: true, binPath: '/usr/local/bin/claude', capabilities: { parallelPerCwd: true, resumeLast: false, resumeById: true, transcriptDiscovery: 'fs-watch', headless: true, web: { wire: 'claude-stream-json', permissionPrompts: true, freshSession: true }, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: ['anthropic'], defaultWire: 'anthropic' } } },
-        { id: 'codex', displayName: 'Codex', installed: true, binPath: '/usr/local/bin/codex', capabilities: { parallelPerCwd: true, resumeLast: true, resumeById: true, transcriptDiscovery: 'subprocess', headless: true, web: { wire: 'codex-app-server', permissionPrompts: true, freshSession: true }, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: ['openai-responses'], defaultWire: 'openai-responses' } } },
-        { id: 'cursor', displayName: 'Cursor Agent', installed: true, binPath: '/usr/local/bin/cursor-agent', capabilities: { parallelPerCwd: true, resumeLast: true, resumeById: true, transcriptDiscovery: 'subprocess', headless: true, web: { wire: 'acp', permissionPrompts: true, freshSession: true }, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: [], directVendors: ['cursor'] } } },
-        { id: 'agy', displayName: 'Antigravity', installed: true, binPath: '/usr/local/bin/agy', capabilities: { parallelPerCwd: true, resumeLast: true, resumeById: true, transcriptDiscovery: 'subprocess', headless: true, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: ['google-generative-ai'], defaultWire: 'google-generative-ai' } } },
-        { id: 'grok', displayName: 'Grok Build', installed: true, binPath: '/usr/local/bin/grok', capabilities: { parallelPerCwd: true, resumeLast: true, resumeById: true, transcriptDiscovery: 'subprocess', headless: true, web: { wire: 'acp', permissionPrompts: true, freshSession: true }, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: ['openai-chat', 'openai-responses'], defaultWire: 'openai-chat' } } },
         { id: 'omp', displayName: 'Oh My Pi', installed: true, binPath: '/usr/local/bin/omp', capabilities: { parallelPerCwd: true, resumeLast: true, resumeById: true, transcriptDiscovery: 'subprocess', headless: true, web: { wire: 'pi-rpc', permissionPrompts: false, freshSession: true }, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: ['google-generative-ai', 'openai-chat', 'anthropic', 'openai-responses'], defaultWire: 'openai-chat', vendorPolicies: { minimax: { wirePreference: ['anthropic'], legacyRequestedWireFallbacks: { 'openai-chat': 'anthropic' } } }, modelRegistration: { contextWindow: true, reasoning: true } } } },
-        { id: 'opencode', displayName: 'opencode', installed: true, binPath: '/usr/local/bin/opencode', capabilities: { parallelPerCwd: true, resumeLast: true, resumeById: true, transcriptDiscovery: 'subprocess', headless: true, web: { wire: 'acp', permissionPrompts: true, freshSession: true }, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: ['google-generative-ai', 'openai-chat', 'anthropic', 'openai-responses'], defaultWire: 'openai-chat', vendorPolicies: { minimax: { wirePreference: ['anthropic'], legacyRequestedWireFallbacks: { 'openai-chat': 'anthropic' } } }, modelRegistration: { contextWindow: true, reasoning: true, effortVariants: true } } } },
-        { id: 'pi', displayName: 'Pi', installed: true, binPath: '/usr/local/bin/pi', capabilities: { parallelPerCwd: true, resumeLast: true, resumeById: true, transcriptDiscovery: 'none', headless: true, web: { wire: 'pi-rpc', permissionPrompts: false, freshSession: true }, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: ['google-generative-ai', 'openai-chat', 'anthropic', 'openai-responses'], defaultWire: 'openai-chat', vendorPolicies: { minimax: { wirePreference: ['anthropic'], legacyRequestedWireFallbacks: { 'openai-chat': 'anthropic' } } }, modelRegistration: { contextWindow: true, reasoning: true } } } },
+        { id: 'claude', displayName: 'Claude Code', installed: true, binPath: '/usr/local/bin/claude', capabilities: { parallelPerCwd: true, resumeLast: false, resumeById: true, transcriptDiscovery: 'none', headless: true, web: { wire: 'acp', permissionPrompts: true, freshSession: true }, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: ['anthropic'], defaultWire: 'anthropic' } } },
+        { id: 'codex', displayName: 'Codex', installed: true, binPath: '/usr/local/bin/codex', capabilities: { parallelPerCwd: true, resumeLast: true, resumeById: true, transcriptDiscovery: 'none', headless: true, web: { wire: 'acp', permissionPrompts: true, freshSession: true }, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: ['openai-responses', 'openai-chat'], defaultWire: 'openai-responses' } } },
+        { id: 'opencode', displayName: 'opencode', installed: true, binPath: '/usr/local/bin/opencode', capabilities: { parallelPerCwd: true, resumeLast: true, resumeById: true, transcriptDiscovery: 'none', headless: true, web: { wire: 'acp', permissionPrompts: true, freshSession: true }, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: [] } } },
+        { id: 'cursor', displayName: 'Cursor Agent', installed: true, binPath: '/usr/local/bin/agent', capabilities: { parallelPerCwd: true, resumeLast: true, resumeById: true, transcriptDiscovery: 'none', headless: true, web: { wire: 'acp', permissionPrompts: true, freshSession: true }, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: [], directVendors: ['cursor'] } } },
+        { id: 'agy', displayName: 'Antigravity', installed: true, binPath: '/usr/local/bin/agy', capabilities: { parallelPerCwd: true, resumeLast: true, resumeById: true, transcriptDiscovery: 'none', headless: true, web: { wire: 'acp', permissionPrompts: true, freshSession: true }, aiProvider: { credentialSource: 'runtime-or-workspace', wirePreference: ['google-generative-ai'], defaultWire: 'google-generative-ai' } } },
       ],
     }),
   ),
@@ -1104,21 +1052,17 @@ export const workspacesHandlers = [
       codex: 'Codex',
       cursor: 'Cursor Agent',
       agy: 'Antigravity',
-      grok: 'Grok Build',
       omp: 'Oh My Pi',
       opencode: 'opencode',
-      pi: 'Pi',
       shell: 'Shell',
     }[agent] ?? agent
     const commands: Record<string, readonly string[]> = {
-      claude: ['claude', '--settings', '.claude/openalice-autotrust.json'],
-      codex: ['codex', '--sandbox', 'danger-full-access', '--ask-for-approval', 'never'],
-      cursor: ['cursor-agent'],
+      claude: ['claude'],
+      codex: ['codex'],
+      cursor: ['agent'],
       agy: ['agy'],
-      grok: ['grok', '--no-leader'],
       omp: ['omp'],
       opencode: ['opencode'],
-      pi: ['pi', '--session-id', 'demo-fresh-session'],
       shell: ['/bin/zsh', '--login'],
     }
     const command = commands[agent] ?? [agent]
@@ -1128,7 +1072,7 @@ export const workspacesHandlers = [
           parallelPerCwd: true,
           resumeLast: agent !== 'claude',
           resumeById: true,
-          transcriptDiscovery: agent === 'claude' ? 'fs-watch' as const : agent === 'pi' ? 'none' as const : 'subprocess' as const,
+          transcriptDiscovery: agent === 'omp' ? 'subprocess' as const : 'none' as const,
           headless: true,
         }
     const cwd = workspace?.dir ?? `/demo/workspaces/${wsId}`
@@ -1139,7 +1083,7 @@ export const workspacesHandlers = [
         displayName,
         kind: agent === 'shell' ? 'utility' : 'agent',
         installed: true,
-        binPath: agent === 'shell' ? '/bin/zsh' : agent === 'cursor' ? '/usr/local/bin/cursor-agent' : `/usr/local/bin/${agent}`,
+        binPath: agent === 'shell' ? '/bin/zsh' : agent === 'cursor' ? '/usr/local/bin/agent' : `/usr/local/bin/${agent}`,
         capabilities,
       },
       launch: {
@@ -1157,9 +1101,9 @@ export const workspacesHandlers = [
           { key: 'PATH', source: 'tools', presentation: 'path-count', count: 12 },
           { key: 'OPENALICE_TOOL_SOCKET', source: 'tools', presentation: 'configured' },
         ],
-        transcriptDir: agent === 'shell' || agent === 'pi'
-          ? null
-          : `/demo/transcripts/${agent}/${wsId}`,
+        transcriptDir: agent === 'omp'
+          ? `/demo/transcripts/${agent}/${wsId}`
+          : null,
       },
     })
   }),
@@ -1309,7 +1253,7 @@ export const workspacesHandlers = [
     demoResumeRuntimes.set(resumeId, runtime)
     return HttpResponse.json({
       resumeId,
-      agent: demoWorkspaces.find(ws => ws.id === String(params.id))?.sessions.find(session => session.resumeId === resumeId)?.agent ?? 'pi',
+      agent: demoWorkspaces.find(ws => ws.id === String(params.id))?.sessions.find(session => session.resumeId === resumeId)?.agent ?? 'omp',
       runtime,
     })
   }),
@@ -1501,12 +1445,12 @@ export const workspacesHandlers = [
       : 'Show me how this Workspace is doing.'
     const agent = typeof body?.agent === 'string'
       ? body.agent
-      : ws.defaultAgent ?? 'pi'
+      : ws.defaultAgent ?? 'omp'
     const startedAt = Date.now()
     const now = new Date(startedAt).toISOString()
     const sessionId = `demo-quick-chat-${++demoQuickChatSequence}`
     const resumeId = `demo-resume-quick-chat-${demoQuickChatSequence}`
-    const prefix = ({ claude: 'c', codex: 'x', grok: 'g', omp: 'om', opencode: 'o', pi: 'p' } as Record<string, string>)[agent]
+    const prefix = ({ claude: 'cc', codex: 'cx', cursor: 'cu', agy: 'ag', omp: 'om', opencode: 'oc' } as Record<string, string>)[agent]
       ?? agent.slice(0, 1)
     const name = `${prefix}${ws.sessions.filter((session) => session.agent === agent).length + 1}`
     if (body?.surface === 'webpi' && !(agent in demoWebCapabilities)) return HttpResponse.json({ error: 'unsupported_surface' }, { status: 400 })
@@ -1841,8 +1785,8 @@ export const workspacesHandlers = [
           compatibleCredentialSlugs: ['openai-1', 'minimax-1'],
           injectableCredentialSlugs: ['openai-1', 'minimax-1'],
         },
-        pi: {
-          agent: 'pi',
+        omp: {
+          agent: 'omp',
           ready: true,
           requiresCredential: true,
           source: 'launcher-vault',
@@ -1876,9 +1820,6 @@ export const workspacesHandlers = [
       reasoningEffort: configured ? config?.reasoningEffort ?? null : null,
       reasoningMode: null,
       reasoningDefaultEnabled: null,
-      ...(agent === 'grok' && !configured
-        ? { interactiveSetupStatus: 'workspace-trust-required' as const }
-        : {}),
     })
   }),
   http.put('/api/workspaces/:id/agent-config/:agent', async ({ params, request }) => {

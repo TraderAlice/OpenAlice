@@ -15,7 +15,7 @@ async function setup() {
 
 it('records real child failure and resumes the persisted native identity after restart', async () => {
   const { journey, chat, conversation } = await setup()
-  journey.fixture('console.log(JSON.stringify({type:"thread.started",thread_id:"local-native-session"})); setTimeout(()=>process.exit(9),50)')
+  journey.fixture('console.log(JSON.stringify({type:"session",id:"local-native-session"})); setTimeout(()=>process.exit(9),50)')
   const offered = await conversation.ask({ target: { kind: 'workspace', workspaceId: chat.id }, agent: 'codex', prompt: 'fail', source: { kind: 'human' } })
   if (offered.status === 'unavailable') throw new Error(JSON.stringify(offered))
   const failed = await journey.settled(offered.taskId, 'failed')
@@ -34,7 +34,7 @@ it('records real child failure and resumes the persisted native identity after r
 
 it('waits for terminal dispatch persistence before dispose resolves', async () => {
   const { journey, chat, conversation } = await setup()
-  journey.fixture('console.log(JSON.stringify({type:"thread.started",thread_id:"local-native-session"})); setInterval(()=>{},1000)')
+  journey.fixture('console.log(JSON.stringify({type:"session",id:"local-native-session"})); setInterval(()=>{},1000)')
   const offered = await conversation.ask({ target: { kind: 'workspace', workspaceId: chat.id }, agent: 'codex', prompt: 'hold', source: { kind: 'human' } })
   if (offered.status === 'unavailable') throw new Error(JSON.stringify(offered))
   await vi.waitFor(() => expect(journey.service.executions.current(offered.resumeId)?.phase).toBe('running'))
@@ -58,7 +58,7 @@ it('waits for terminal dispatch persistence before dispose resolves', async () =
 
 it('interrupts through HTTP, requires explicit release, and rejects an old execution interrupt after resume', async () => {
   const { journey, chat, conversation, routes } = await setup()
-  const command = journey.fixture('console.log(JSON.stringify({type:"thread.started",thread_id:"local-native-session"})); setInterval(()=>{},1000)')
+  const command = journey.fixture('console.log(JSON.stringify({type:"session",id:"local-native-session"})); setInterval(()=>{},1000)')
   const offered = await conversation.ask({ target: { kind: 'workspace', workspaceId: chat.id }, agent: 'codex', prompt: 'hold', source: { kind: 'human' } })
   if (offered.status === 'unavailable') throw new Error(JSON.stringify(offered))
   await vi.waitFor(() => expect(journey.service.resumeRegistry.get(offered.resumeId)?.agentSessionId).toBe('local-native-session'))

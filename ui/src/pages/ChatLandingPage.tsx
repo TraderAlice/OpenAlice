@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentChatComposer } from '../components/workspace/AgentChatComposer'
+import { ManagedOmpOfferCard } from '../components/workspace/ManagedOmpOfferCard'
 import { StandbyWorkspaceBanner } from '../components/workspace/StandbyWorkspaceBanner'
 import { ConversationLayout } from '../components/conversation/ConversationLayout'
 import { PageTopBar } from '../components/PageTopBar'
@@ -177,7 +178,7 @@ export function HarnessLandingPage({
 }) {
   const { t } = useTranslation()
   const { project } = useAliceProject()
-  const { recordSuccessfulUse } = useAgentRuntimes()
+  const { recordSuccessfulUse, rediscover } = useAgentRuntimes()
   const {
     quickChat,
     agents,
@@ -390,6 +391,8 @@ export function HarnessLandingPage({
               <span className="text-foreground">{error}</span>
             </ComposerNotice>
           )}
+
+          <ManagedOmpOfferCard onInstalled={() => void rediscover()} />
 
           {launchConfig.agentsKnown && !launchConfig.anyInstalled ? (
             <ComposerNotice tone="warning" icon={KeyRound}>

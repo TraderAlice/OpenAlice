@@ -24,6 +24,8 @@ async function initGitWorkspace(): Promise<{ dir: string; ws: WorkspaceMeta }> {
   await writeFile(join(dir, '.agents/skills/market-data/SKILL.md'), '# old market-data\n', 'utf8')
   await mkdir(join(dir, '.agents/skills/my-custom-skill'), { recursive: true })
   await writeFile(join(dir, '.agents/skills/my-custom-skill/SKILL.md'), '# user custom skill\n', 'utf8')
+  await mkdir(join(dir, '.claude/skills/market-data'), { recursive: true })
+  await writeFile(join(dir, '.claude/skills/market-data/SKILL.md'), '# legacy claude copy\n', 'utf8')
   await mkdir(join(dir, '.pi/skills/market-data'), { recursive: true })
   await writeFile(join(dir, '.pi/skills/market-data/SKILL.md'), '# legacy pi copy\n', 'utf8')
   await gitExec(['add', '-A'], dir)
@@ -56,10 +58,10 @@ const testCatalog = async () => [
   },
 ]
 
-describe('syncWorkspaceAliceHarness', () => {
-  it('syncs built-in skills cleanly, keeps unstaged user files untouched, preserves custom skills, and removes legacy .pi copy', async () => {
+describe('syncWorkspaceAliceHarness (zero-Git single-root .agents/skills)', () => {
+  it('syncs built-in skills exclusively to .agents/skills, removes legacy .claude/.pi duplicates, and never creates Git commits', async () => {
     const { dir, ws } = await initGitWorkspace()
-    // Simulate unstaged user edit to README.md
+    const headBefore = String((await gitExec(['rev-parse', 'HEAD'], dir)).stdout).trim()
     await writeFile(join(dir, 'README.md'), '# User workspace (edited)\n', 'utf8')
 
     const res = await syncWorkspaceAliceHarness({
@@ -74,19 +76,19 @@ describe('syncWorkspaceAliceHarness', () => {
     expect(res.status).toBe('updated')
     if (res.status === 'updated') {
       expect(res.toVersion).toBe('2.0.0+abc123')
-      expect(res.commit).toBeTruthy()
     }
 
-    // Updated built-in skill files present in both roots
+    // Updated built-in skill files present only in canonical .agents/skills
     expect(await readFile(join(dir, '.agents/skills/market-data/SKILL.md'), 'utf8')).toBe('# new market-data v2\n')
-    expect(await readFile(join(dir, '.claude/skills/market-data/references/custom-datafeed.md'), 'utf8')).toBe('# custom datafeed ref\n')
-    // Legacy .pi copy removed
+    expect(await readFile(join(dir, '.agents/skills/market-data/references/custom-datafeed.md'), 'utf8')).toBe('# custom datafeed ref\n')
+    // Legacy .claude and .pi duplicates removed
+    expect(existsSync(join(dir, '.claude/skills/market-data/SKILL.md'))).toBe(false)
     expect(existsSync(join(dir, '.pi/skills/market-data/SKILL.md'))).toBe(false)
     // User custom skill untouched
     expect(await readFile(join(dir, '.agents/skills/my-custom-skill/SKILL.md'), 'utf8')).toBe('# user custom skill\n')
-    // User unstaged README edit was NOT committed
-    const status = String((await gitExec(['status', '--porcelain=v1'], dir)).stdout).trim()
-    expect(status).toBe('M README.md')
+    // Zero Git commits created
+    const headAfter = String((await gitExec(['rev-parse', 'HEAD'], dir)).stdout).trim()
+    expect(headAfter).toBe(headBefore)
 
     // Second run is a pure no-op
     const res2 = await syncWorkspaceAliceHarness({
@@ -124,22 +126,12 @@ describe('syncWorkspaceAliceHarness', () => {
     expect(await readFile(join(dir, '.agents/skills/self-scheduling/SKILL.md'), 'utf8')).toBe('# self-scheduling v2\n')
   })
 
-  it('defers quietly when workspace has staged git changes or active lock', async () => {
+  it('does not block on staged Git changes and defers only when an operation lock is held', async () => {
     const { dir, ws } = await initGitWorkspace()
     await writeFile(join(dir, 'README.md'), '# staged edit\n', 'utf8')
     await gitExec(['add', 'README.md'], dir)
 
     const guard = new WorkspaceOperationGuard()
-    const deferredStaged = await syncWorkspaceAliceHarness({
-      workspace: ws,
-      template: { name: 'chat', injectTools: true } as never,
-      operationGuard: guard,
-      logger: mockLogger,
-      catalog: testCatalog,
-      sourceVersion: async () => '2.0.0+abc123',
-    })
-    expect(deferredStaged).toEqual({ status: 'deferred', reason: 'staged_changes', version: '2.0.0+abc123' })
-
     const lease = guard.acquire(ws.id, 'other-op')!
     const deferredBusy = await syncWorkspaceAliceHarness({
       workspace: ws,
@@ -151,5 +143,16 @@ describe('syncWorkspaceAliceHarness', () => {
     })
     lease.release()
     expect(deferredBusy).toEqual({ status: 'deferred', reason: 'busy', version: '2.0.0+abc123' })
+
+    // With staged changes still in index, sync proceeds without touching Git index
+    const applied = await syncWorkspaceAliceHarness({
+      workspace: ws,
+      template: { name: 'chat', injectTools: true } as never,
+      operationGuard: guard,
+      logger: mockLogger,
+      catalog: testCatalog,
+      sourceVersion: async () => '2.0.0+abc123',
+    })
+    expect(applied.status).toBe('updated')
   })
 })

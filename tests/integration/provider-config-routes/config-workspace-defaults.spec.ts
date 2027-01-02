@@ -171,9 +171,9 @@ describe('GET /workspace-credential-defaults', () => {
     expect(compat.claude).toEqual(['anthropic-1'])
     // codex is Responses-only → only the openai key qualifies (chat-only excluded).
     expect(compat.codex).toEqual(['openai-1'])
-    // opencode/pi speak chat|anthropic|responses → every key qualifies.
+    // opencode/omp speak chat|anthropic|responses → every key qualifies.
     expect(new Set(compat.opencode)).toEqual(new Set(['anthropic-1', 'openai-1', 'chat-1']))
-    expect(new Set(compat.pi)).toEqual(new Set(['anthropic-1', 'openai-1', 'chat-1']))
+    expect(new Set(compat.omp)).toEqual(new Set(['anthropic-1', 'openai-1', 'chat-1']))
     // Cursor consumes its own provider credential directly, without claiming
     // that the Dashboard key speaks an OpenAI-compatible protocol.
     expect(compat.cursor).toEqual(['cursor-1'])
@@ -221,7 +221,7 @@ describe('PUT /credentials/:slug', () => {
   it('does not let an edit invalidate an explicit Workspace default protocol', async () => {
     const routes = createConfigRoutes()
     defaultsStore = {
-      pi: { credentialSlug: 'openai-1', wireShape: 'openai-chat' },
+      omp: { credentialSlug: 'openai-1', wireShape: 'openai-chat' },
     }
     const before = credStore['openai-1']
 
@@ -329,18 +329,18 @@ describe('GET/PUT /workspace-default-agent', () => {
 describe('GET/PUT /issue-default-agent', () => {
   it('round-trips a valid issue runtime default', async () => {
     const routes = createConfigRoutes()
-    const put = await req(routes, 'PUT', '/issue-default-agent', { agent: 'pi' })
+    const put = await req(routes, 'PUT', '/issue-default-agent', { agent: 'omp' })
     expect(put.status).toBe(200)
-    expect(put.body).toEqual({ agent: 'pi' })
-    expect(issueDefaultAgentStore).toBe('pi')
+    expect(put.body).toEqual({ agent: 'omp' })
+    expect(issueDefaultAgentStore).toBe('omp')
 
     const get = await req(routes, 'GET', '/issue-default-agent')
-    expect(get.body).toEqual({ agent: 'pi' })
+    expect(get.body).toEqual({ agent: 'omp' })
   })
 
   it('does not persist shell or unknown ids as an issue default', async () => {
     const routes = createConfigRoutes()
-    issueDefaultAgentStore = 'pi'
+    issueDefaultAgentStore = 'omp'
 
     const shell = await req(routes, 'PUT', '/issue-default-agent', { agent: 'shell' })
     expect(shell.body).toEqual({ agent: null })
@@ -358,13 +358,13 @@ describe('PUT /workspace-credential-defaults', () => {
     const { status, body } = await req(routes, 'PUT', '/workspace-credential-defaults', {
       defaults: {
         opencode: { credentialSlug: 'openai-1', model: 'gpt-5.5', wireShape: 'openai-responses', contextWindow: 512_000, reasoning: false },
-        pi: { credentialSlug: 'anthropic-1', reasoning: true },
+        omp: { credentialSlug: 'anthropic-1', reasoning: true },
       },
     })
     expect(status).toBe(200)
     expect(body!.defaults).toEqual({
       opencode: { credentialSlug: 'openai-1', model: 'gpt-5.5', wireShape: 'openai-responses', contextWindow: 512_000 },
-      pi: { credentialSlug: 'anthropic-1' },
+      omp: { credentialSlug: 'anthropic-1' },
     })
     expect(defaultsStore).toEqual(body!.defaults)
   })
@@ -391,7 +391,7 @@ describe('PUT /workspace-credential-defaults', () => {
   it('drops an agent whose credentialSlug is empty ("don\'t seed")', async () => {
     const routes = createConfigRoutes()
     const { body } = await req(routes, 'PUT', '/workspace-credential-defaults', {
-      defaults: { opencode: { credentialSlug: 'openai-1' }, pi: { credentialSlug: '' } },
+      defaults: { opencode: { credentialSlug: 'openai-1' }, omp: { credentialSlug: '' } },
     })
     expect(body!.defaults).toEqual({ opencode: { credentialSlug: 'openai-1' } })
   })

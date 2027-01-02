@@ -23,9 +23,10 @@ export async function injectAliceHarnessSkills(dir: string, injectTools: boolean
   const skills = ALICE_HARNESS_SKILLS.filter((skill) => {
     return config.skills?.[skill] ?? (injectTools || skill === 'self-scheduling')
   })
-  for (const root of ['.agents/skills', '.claude/skills']) {
-    await mkdir(join(dir, root), { recursive: true })
-    for (const skill of skills) await cp(defaultPath('skills', skill), join(dir, root, skill), { recursive: true })
+  const root = join(dir, '.agents/skills')
+  await mkdir(root, { recursive: true })
+  for (const skill of skills) {
+    await cp(defaultPath('skills', skill), join(root, skill), { recursive: true })
   }
 }
 

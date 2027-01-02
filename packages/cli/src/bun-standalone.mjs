@@ -46,6 +46,8 @@ export function bunGuardianProcessSpec(executable = process.execPath) {
 
 export function buildExternalAgentRuntimeEnvironment(env) {
   const externalEnv = { ...env }
+  delete externalEnv.OPENALICE_MANAGED_OMP_PATH
+  delete externalEnv.OPENALICE_MANAGED_NODE_PATH
   delete externalEnv.OPENALICE_MANAGED_PI_PATH
   delete externalEnv.OPENALICE_MANAGED_PI_NODE_PATH
   return externalEnv

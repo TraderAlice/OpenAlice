@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { StickerPacks, STICKER_SKILLS, STICKER_STATE } from './sticker-packs.js'
-import { isManagedTemplatePath } from './template-upgrade.js'
+import { isAliceHarnessSkillPath } from './alice-harness-policy.js'
 let root: string
 let ws: string
 let packs: StickerPacks
@@ -28,7 +28,7 @@ it('initializes flat images and mirrored hydrated Skill, independently of normal
   const skill = await readFile(join(ws, STICKER_SKILLS[0]), 'utf8')
   expect(skill).toContain('[[sticker/wave.png]] — Hello')
   expect(await readFile(join(ws, STICKER_SKILLS[1]), 'utf8')).toBe(skill)
-  for (const path of STICKER_SKILLS) expect(isManagedTemplatePath(path)).toBe(false)
+  for (const path of STICKER_SKILLS) expect(isAliceHarnessSkillPath(path)).toBe(false)
   await expect(readFile(join(ws, 'AGENTS.md'))).rejects.toMatchObject({ code: 'ENOENT' })
   await apply(false)
   await packs.initialize(ws)

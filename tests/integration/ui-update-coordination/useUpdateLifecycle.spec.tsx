@@ -35,14 +35,15 @@ const version: VersionInfo = {
   current: '0.94.1-beta', channel: 'beta', updateAuthority: 'cli', latest: '0.95.0-beta', hasUpdate: true,
   releaseUrl: 'https://example.test/release', releaseNotes: null, publishedAt: null, error: null,
 }
-const preferences = { autoCheckApp: true, autoUpdateAutoQuant: true, autoUpdateAutoPrediction: true }
+const preferences = { autoCheckApp: true, autoUpdateAutoQuant: false, autoUpdateAutoPrediction: false }
 const wrapper = ({ children }: { children: ReactNode }) => <UpdateLifecycleProvider>{children}</UpdateLifecycleProvider>
 const workspacePreview = {
-  workspaceId: 'chat', template: 'chat', strategy: 'managed-context' as const,
-  update: { status: 'available' as const, reason: 'newer-release' },
-  fromVersion: '1', toVersion: '3', planDigest: 'shared-plan', source: 'recorded-baseline' as const,
+  workspaceId: 'aq', template: 'auto-quant-v2', strategy: 'source-merge' as const,
+  fromVersion: 'v1.0.0', fromCommit: 'a'.repeat(40), toVersion: 'v1.1.0', toCommit: 'b'.repeat(40),
+  verified: true, protocolCompatible: true, manifestVersion: 1,
+  planDigest: 'shared-plan',
   blocked: false, blockers: [], activity: { busy: false, sessions: [], headless: [] },
-  files: [], summary: { ready: 0, preserved: 0, conflicts: 0, unchanged: 0 },
+  changedPaths: ['README.md'], conflictedPaths: [],
 }
 
 beforeEach(() => {
@@ -58,39 +59,39 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 
 it('uses checks for status and only generates a plan when explicitly reviewed', async () => {
-  mocks.workspaces = [{ id: 'chat', template: 'chat', upgradeAvailable: { to: '9' } }, { id: 'old-chat', template: 'chat', upgradeAvailable: { to: '9' } }, { id: 'aq', template: 'auto-quant-v2' }]
+  mocks.workspaces = [{ id: 'aq', template: 'auto-quant-v2', upgradeAvailable: { to: 'v1.1.0' } }, { id: 'ap', template: 'auto-prediction' }]
   let reads = 0
   let current = false
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
-    if (path === '/api/workspaces/chat/template-upgrade') {
+    if (path.startsWith('/api/workspaces/aq/source-upgrade')) {
       reads++
       return { ok: true, json: async () => ({ plan: workspacePreview }) }
     }
-    if (path.includes('/source-upgrade')) throw new Error('Current source must not request a plan')
+    if (path.includes('/ap/source-upgrade')) throw new Error('Current source must not request a plan')
     return { ok: true, json: async () => ({ preferences, workspaces: [
-      { workspaceId: 'chat', template: 'chat', phase: current ? 'current' : 'available', fromVersion: current ? '3' : '1', ...(current ? {} : { toVersion: '3' }) },
-      { workspaceId: 'aq', template: 'auto-quant-v2', phase: 'current', fromVersion: '1.0.0' },
+      { workspaceId: 'aq', template: 'auto-quant-v2', phase: current ? 'current' : 'available', fromVersion: current ? 'v1.1.0' : 'v1.0.0', ...(current ? {} : { toVersion: 'v1.1.0' }) },
+      { workspaceId: 'ap', template: 'auto-prediction', phase: 'current', fromVersion: 'v0.1.2' },
     ] }) }
   }))
   const { result } = renderHook(useUpdateLifecycle, { wrapper })
-  await waitFor(() => expect(result.current.guidance.workspaceIds).toEqual(['chat']))
+  await waitFor(() => expect(result.current.guidance.workspaceIds).toEqual(['aq']))
   expect(reads).toBe(0)
-  const request = { workspaceId: 'chat', kind: 'template' as const, targetVersion: '3' }
+  const request = { workspaceId: 'aq', kind: 'source' as const, targetVersion: 'v1.1.0' }
   await act(async () => { await result.current.workspacePlans.ensure(request) })
   expect(reads).toBe(1)
-  expect(result.current.workspacePlans.peek(request)?.toVersion).toBe('3')
+  expect(result.current.workspacePlans.peek(request)?.toVersion).toBe('v1.1.0')
   current = true
   await act(async () => { await result.current.refresh() })
   await waitFor(() => expect(result.current.guidance.workspaceIds).toEqual([]))
   expect(result.current.workspacePlans.peek(request)).toBeNull()
   expect(reads).toBe(1)
-  expect(vi.mocked(fetch).mock.calls.some(([path]) => String(path).includes('old-chat') || String(path).includes('/source-upgrade'))).toBe(false)
+  expect(vi.mocked(fetch).mock.calls.some(([path]) => String(path).includes('/ap/source-upgrade'))).toBe(false)
 })
 
 it('does not revive a plan across backend A → B → A or disconnected reads', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ preferences, workspaces: [] }) })))
   const { result, rerender } = renderHook(useUpdateLifecycle, { wrapper })
-  const request = { workspaceId: 'chat', kind: 'template' as const }
+  const request = { workspaceId: 'aq', kind: 'source' as const }
   const first = result.current.workspacePlans
   await act(async () => { await first.replace(request, workspacePreview) })
   mocks.backendRecoveryGeneration++
@@ -110,14 +111,14 @@ it('does not revive a plan across backend A → B → A or disconnected reads', 
 it('loads a non-candidate review after StrictMode retires the first mount flight', async () => {
   let reads = 0
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
-    if (path === '/api/workspaces/chat/template-upgrade') {
+    if (path.startsWith('/api/workspaces/other-aq/source-upgrade')) {
       reads++
-      return { ok: true, json: async () => ({ plan: workspacePreview }) }
+      return { ok: true, json: async () => ({ plan: { ...workspacePreview, workspaceId: 'other-aq' } }) }
     }
     return { ok: true, json: async () => ({ preferences, workspaces: [] }) }
   }))
   const strictWrapper = ({ children }: { children: ReactNode }) => <StrictMode><UpdateLifecycleProvider>{children}</UpdateLifecycleProvider></StrictMode>
-  const { result } = renderHook(() => useWorkspacePlan({ workspaceId: 'chat', kind: 'template' }), { wrapper: strictWrapper })
+  const { result } = renderHook(() => useWorkspacePlan({ workspaceId: 'other-aq', kind: 'source' }), { wrapper: strictWrapper })
   await waitFor(() => expect(result.current.plan?.planDigest).toBe('shared-plan'))
   expect(reads).toBe(1)
 })

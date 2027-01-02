@@ -46,7 +46,7 @@ describe('preferences', () => {
         showIssueAttachedSessions: false,
         showUnverifiedHarnessReleases: false,
       },
-      agentRuntimes: { quickAccessIds: [], recentAgentIds: [] },
+      agentRuntimes: { quickAccessIds: [], recentAgentIds: [], customAcpAgents: [] },
     })
 
     await writeFile(path, '{not-json', 'utf-8')
@@ -207,6 +207,7 @@ describe('preferences', () => {
     expect(await readAgentRuntimesPreferences(path)).toEqual({
       quickAccessIds: [],
       recentAgentIds: [],
+      customAcpAgents: [],
     })
 
     const saved = await saveAgentRuntimesPreferences({
@@ -215,10 +216,12 @@ describe('preferences', () => {
     expect(saved).toEqual({
       quickAccessIds: ['pi', 'codex', 'grok', 'omp'],
       recentAgentIds: [],
+      customAcpAgents: [],
     })
     expect(await readAgentRuntimesPreferences(path)).toEqual({
       quickAccessIds: ['pi', 'codex', 'grok', 'omp'],
       recentAgentIds: [],
+      customAcpAgents: [],
     })
     expect(await readFile(path, 'utf-8')).not.toContain('installed')
     expect(await readFile(path, 'utf-8')).not.toContain('binPath')
@@ -227,6 +230,7 @@ describe('preferences', () => {
     expect(await readAgentRuntimesPreferences(path)).toEqual({
       quickAccessIds: ['pi', 'codex', 'grok', 'omp'],
       recentAgentIds: [],
+      customAcpAgents: [],
     })
     expect(await readQuickChatPreferences(path)).toEqual({
       lastCredentialByAgent: { pi: 'minimax-1' },
@@ -247,6 +251,7 @@ describe('preferences', () => {
     expect(saved).toEqual({
       quickAccessIds: ['pi', 'codex'],
       recentAgentIds: ['omp', 'cursor', 'opencode', 'claude'],
+      customAcpAgents: [],
     })
   })
 })

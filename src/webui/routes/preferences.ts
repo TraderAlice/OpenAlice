@@ -21,6 +21,7 @@ import {
 
 import {
   AGENT_RUNTIME_QUICK_ACCESS_LIMIT,
+  customAcpAgentSchema,
   normalizeAgentRuntimeQuickAccessIds,
   readAgentRuntimesPreferences,
   readHarnessPreferences,
@@ -32,6 +33,7 @@ import {
   saveAgentRuntimesPreferences,
   saveHarnessPreferences,
   type AgentRuntimesPreferences,
+  type CustomAcpAgentPreference,
   type HarnessPreferences,
   type QuickChatPreferences,
 } from '../../core/preferences.js'
@@ -43,7 +45,7 @@ import {
   type WindowsWorkspaceShellStatus,
 } from '../../core/windows-workspace-shell.js'
 import type { AdapterRegistry } from '../../workspaces/cli-adapter.js'
-import { createBuiltinAdapterRegistry } from '../../workspaces/adapters/index.js'
+import { createBuiltinAdapterRegistry, syncCustomAcpAdapters } from '../../workspaces/adapters/index.js'
 
 const quickChatPreferenceUpdateSchema = z.object({
   agent: z.string().trim().min(1).max(128),
@@ -90,6 +92,7 @@ const updatePreferenceSchema = z.object({
 
 const agentRuntimesPreferenceUpdateSchema = z.object({
   quickAccessIds: z.array(z.string().trim().min(1).max(128)).max(AGENT_RUNTIME_QUICK_ACCESS_LIMIT),
+  customAcpAgents: z.array(customAcpAgentSchema).max(32).optional(),
 })
 
 const workspaceShellPreferenceUpdateSchema = z.discriminatedUnion('mode', [
@@ -105,7 +108,10 @@ interface PreferenceRouteDeps {
   readHarnessPreferences?(): Promise<HarnessPreferences>
   saveHarnessPreferences?(next: HarnessPreferences): Promise<HarnessPreferences>
   readAgentRuntimesPreferences?(): Promise<AgentRuntimesPreferences>
-  saveAgentRuntimesPreferences?(next: Pick<AgentRuntimesPreferences, 'quickAccessIds'>): Promise<AgentRuntimesPreferences>
+  saveAgentRuntimesPreferences?(next: {
+    quickAccessIds: readonly string[]
+    customAcpAgents?: readonly CustomAcpAgentPreference[]
+  }): Promise<AgentRuntimesPreferences>
   rememberAgentRuntimeUse?(agentId: string): Promise<AgentRuntimesPreferences>
   getWorkspaceShellStatus(): Promise<WindowsWorkspaceShellStatus>
   saveWorkspaceShellPreference(input: {
@@ -242,6 +248,9 @@ export function createPreferencesRoutes(
     if (quickAccessIds.length !== parsed.data.quickAccessIds.length) {
       return c.json({ error: 'invalid_agent_runtime_preference' }, 400)
     }
+    if (parsed.data.customAcpAgents !== undefined) {
+      syncCustomAcpAdapters(adapterRegistry, parsed.data.customAcpAgents)
+    }
     for (const agentId of quickAccessIds) {
       const adapter = adapterRegistry.get(agentId)
       if (!adapter || !isAgentRuntime(adapter)) {
@@ -251,6 +260,7 @@ export function createPreferencesRoutes(
     try {
       return c.json(await (deps.saveAgentRuntimesPreferences ?? defaultDeps.saveAgentRuntimesPreferences!)({
         quickAccessIds,
+        ...(parsed.data.customAcpAgents !== undefined ? { customAcpAgents: parsed.data.customAcpAgents } : {}),
       }))
     } catch (error) {
       return c.json({ error: 'preferences_write_failed', message: String(error) }, 500)

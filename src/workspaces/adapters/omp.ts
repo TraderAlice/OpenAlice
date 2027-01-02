@@ -13,7 +13,8 @@ import type {
   SpawnContext,
 } from '../cli-adapter.js';
 import type { HeadlessOutputEvent } from '../headless-output.js';
-import { buildPiProvider } from './pi-config.js';
+import { resolveOmpExecutableSync } from '../managed-omp.js';
+import { buildOmpProvider } from './omp-provider.js';
 
 const OMP_RUN_EFFORTS = new Set<ModelReasoningEffort>([
   'none',
@@ -199,6 +200,11 @@ function sessionIdFromFilename(name: string): string | null {
  * `--` is a real POSIX terminator (Pi rejects it). There is no workspace-local
  * omp project file, so this adapter has no deprecated `writeAiConfig` export.
  */
+function ompCommandHead(env: Readonly<Record<string, string | undefined>>): string {
+  const resolved = resolveOmpExecutableSync(env as NodeJS.ProcessEnv);
+  return resolved?.managed ? resolved.path : 'omp';
+}
+
 export const ompAdapter: CliAdapter = {
   discoverModels: (cwd) => discoverNativeModels('omp', 'omp', cwd),
   id: 'omp',
@@ -258,7 +264,7 @@ export const ompAdapter: CliAdapter = {
           providerId,
           // OMP requires apiKey even for a provider with explicit Bearer headers;
           // its Anthropic transport suppresses X-Api-Key for those endpoints.
-          provider: { ...buildPiProvider(ctx.cwd, ai), ...(ai.apiKey ? { apiKey: ai.apiKey } : {}) },
+          provider: { ...buildOmpProvider(ctx.cwd, ai), ...(ai.apiKey ? { apiKey: ai.apiKey } : {}) },
         });
       }
       return { env, interactiveArgs: args, headlessArgs: args, webArgs: args };
@@ -267,7 +273,7 @@ export const ompAdapter: CliAdapter = {
 
   composeCommand(_base: readonly string[], ctx: SpawnContext): readonly string[] {
     const cmd = [
-      'omp',
+      ompCommandHead(ctx.env),
       '--auto-approve',
       ...(ctx.sessionRuntime?.interactiveArgs ?? []),
       ...ompRoleArgs(ctx),
@@ -284,7 +290,7 @@ export const ompAdapter: CliAdapter = {
     prompt: string,
   ): readonly string[] {
     return [
-      'omp',
+      ompCommandHead(ctx.env),
       ...(ctx.sessionRuntime?.headlessArgs ?? []),
       ...ompRoleArgs(ctx),
       '-p',
@@ -304,7 +310,7 @@ export const ompAdapter: CliAdapter = {
   composeWebCommand(_base: readonly string[], ctx: SpawnContext): readonly string[] {
     if (ctx.resume === 'last') throw new Error('the Web surface requires a concrete omp session id or a fresh Session');
     return [
-      'omp',
+      ompCommandHead(ctx.env),
       ...(ctx.sessionRuntime?.webArgs ?? ctx.sessionRuntime?.interactiveArgs ?? []),
       ...ompRoleArgs(ctx),
       '--mode',

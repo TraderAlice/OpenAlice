@@ -48,12 +48,12 @@ export const BASE_REQUIRED_FILES = [
   'src/workspaces/cli/bin/alice-uta',
   'src/workspaces/cli/bin/alice-uta.cmd',
   'src/workspaces/cli/bin/pi-session-provider.ts',
+  'src/workspaces/cli/bin/openalice-acp-runner.mjs',
+  'src/workspaces/cli/bin/openalice-mcp-stdio.mjs',
   'templates/_common.mjs',
   'templates/chat/bootstrap.mjs',
   'templates/auto-quant-v2/bootstrap.mjs',
   'vendor/manifest.json',
-  'vendor/pi/package.json',
-  'vendor/pi/node_modules/@earendil-works/pi-coding-agent/dist/cli.js',
 ]
 
 export const ASAR_REQUIRED_FILES = [
@@ -163,12 +163,11 @@ export function assertDesktopPackage(options = {}) {
     errors.push(`[desktop-package] failed to read vendor manifest: ${err instanceof Error ? err.message : String(err)}`)
   }
 
-  if (manifest?.pi?.mode !== 'npm') {
-    errors.push(`[desktop-package] expected manifest.pi.mode="npm", got ${JSON.stringify(manifest?.pi?.mode)}`)
+  if (manifest?.pi !== undefined) {
+    errors.push(`[desktop-package] bundled vendor/pi is retired; found manifest.pi=${JSON.stringify(manifest.pi)}`)
   }
-  const piCli = typeof manifest?.pi?.cli === 'string' ? manifest.pi.cli.replaceAll('\\', '/') : null
-  if (piCli !== 'vendor/pi/node_modules/@earendil-works/pi-coding-agent/dist/cli.js') {
-    errors.push(`[desktop-package] unexpected manifest.pi.cli: ${JSON.stringify(manifest?.pi?.cli)}`)
+  if (existsSync(join(appRoot, 'vendor', 'pi'))) {
+    errors.push('[desktop-package] bundled vendor/pi directory must not be packaged')
   }
 
   if (platform === 'win32' || platform === 'darwin') {
@@ -269,7 +268,6 @@ function main() {
     process.exit(1)
   }
   console.log(`[desktop-package] app resources OK: ${relative(repoRoot, result.appRoot)}`)
-  console.log(`[desktop-package] managed Pi: ${result.manifest.pi.version} (${result.manifest.pi.mode})`)
   if (result.platform === 'win32' || result.platform === 'darwin') {
     const tools = result.manifest.searchTools[result.platformArch]
     console.log(
