@@ -59,6 +59,7 @@ const MSG_PTY_CLIENT = 'openalice:pty:client-message'
 const MSG_PTY_CLIENT_CLOSE = 'openalice:pty:client-close'
 const MSG_PTY_SERVER = 'openalice:pty:server-message'
 const MSG_PTY_SERVER_CLOSE = 'openalice:pty:server-close'
+const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304])
 
 interface PtyConnection {
   readonly sender: WebContents
@@ -411,7 +412,8 @@ export function handleOpenAliceIpcMessage(raw: unknown): boolean {
     clearTimeout(pending.timer)
     const headers = Array.isArray(msg['headers']) ? msg['headers'] as [string, string][] : []
     const status = typeof msg['status'] === 'number' ? msg['status'] : 500
-    pending.resolve(new Response(coerceResponseBody(msg['body']), {
+    const body = NULL_BODY_STATUSES.has(status) ? null : coerceResponseBody(msg['body'])
+    pending.resolve(new Response(body, {
       status,
       statusText: typeof msg['statusText'] === 'string' ? msg['statusText'] : undefined,
       headers,
@@ -460,6 +462,13 @@ function coerceResponseBody(raw: unknown): BodyInit | null {
   if (raw instanceof Uint8Array) return raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer
   if (raw instanceof ArrayBuffer) return raw
   if (typeof raw === 'string') return raw
+  if (
+    typeof raw === 'object' &&
+    (raw as { type?: unknown }).type === 'Buffer' &&
+    Array.isArray((raw as { data?: unknown }).data)
+  ) {
+    return Uint8Array.from((raw as { data: number[] }).data).buffer
+  }
   return new ArrayBuffer(0)
 }
 

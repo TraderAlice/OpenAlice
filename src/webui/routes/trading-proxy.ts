@@ -181,7 +181,13 @@ export function createTradingProxyRoutes(opts: {
     // back as-is makes any later `headers.set(...)` throw.
     const headers = new Headers()
     upstream.headers.forEach((value, name) => { headers.set(name, value) })
-    return new Response(upstream.body, {
+    const nullBodyStatus =
+      upstream.status === 101 ||
+      upstream.status === 103 ||
+      upstream.status === 204 ||
+      upstream.status === 205 ||
+      upstream.status === 304
+    return new Response(nullBodyStatus ? null : upstream.body, {
       status: upstream.status,
       statusText: upstream.statusText,
       headers,
