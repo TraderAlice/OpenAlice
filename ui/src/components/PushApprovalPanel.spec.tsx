@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { i18n } from '../i18n'
@@ -258,5 +258,107 @@ describe('PushApprovalPanel localization', () => {
     expect(queue.className).toContain('flex')
     expect(detail.className).toContain('hidden')
     await waitFor(() => expect(document.activeElement).toBe(queueRow))
+  })
+})
+
+describe('PushApprovalPanel confirmation binding', () => {
+  const proposalAStatus = {
+    staged: [{
+      action: 'placeOrder',
+      contract: { symbol: 'AAPL' },
+      order: {
+        action: 'BUY',
+        orderType: 'LMT',
+        totalQuantity: '2',
+        lmtPrice: '150',
+      },
+    }],
+    pendingMessage: 'Proposal A buy AAPL',
+    pendingHash: 'hashA12345',
+    head: 'head000001',
+    commitCount: 1,
+  }
+
+  it('disarms Confirm push when the pending proposal hash changes on the same account', async () => {
+    const proposalBStatus = {
+      staged: [{
+        action: 'placeOrder',
+        contract: { symbol: 'NVDA' },
+        order: {
+          action: 'SELL',
+          orderType: 'LMT',
+          totalQuantity: '50',
+          lmtPrice: '180',
+        },
+      }],
+      pendingMessage: 'Proposal B sell NVDA',
+      pendingHash: 'hashB67890',
+      head: 'hashA12345',
+      commitCount: 2,
+    }
+    let currentStatus = proposalAStatus
+    mocks.walletStatus.mockImplementation(async () => currentStatus)
+    mocks.walletPush.mockResolvedValue({
+      hash: 'hashB67890',
+      message: proposalBStatus.pendingMessage,
+      operationCount: 1,
+      submitted: [],
+      rejected: [],
+    })
+
+    render(<PushApprovalPanel />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '批准并推送' }))
+    expect(screen.getByRole('button', { name: '确认推送' })).toBeTruthy()
+    expect(mocks.walletPush).not.toHaveBeenCalled()
+
+    currentStatus = proposalBStatus
+    await screen.findAllByText(proposalBStatus.pendingMessage, undefined, { timeout: 6000 })
+
+    expect(screen.queryByRole('button', { name: '确认推送' })).toBeNull()
+    expect(screen.getByRole('button', { name: '批准并推送' })).toBeTruthy()
+    expect(mocks.walletPush).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '批准并推送' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认推送' }))
+    await waitFor(() => expect(mocks.walletPush).toHaveBeenCalledWith('paper-account', 'hashB67890'))
+    expect(mocks.walletPush).toHaveBeenCalledTimes(1)
+  }, 10_000)
+
+  it('keeps confirmation armed across polls while the pending hash is unchanged', async () => {
+    mocks.walletStatus.mockResolvedValue(proposalAStatus)
+    mocks.walletPush.mockResolvedValue({
+      hash: proposalAStatus.pendingHash,
+      message: proposalAStatus.pendingMessage,
+      operationCount: 1,
+      submitted: [],
+      rejected: [],
+    })
+
+    render(<PushApprovalPanel />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '批准并推送' }))
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 3_200))
+    })
+
+    expect(screen.getByRole('button', { name: '确认推送' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '确认推送' }))
+    await waitFor(() => expect(mocks.walletPush).toHaveBeenCalledWith('paper-account', 'hashA12345'))
+    expect(mocks.walletPush).toHaveBeenCalledTimes(1)
+  })
+
+  it('still cancels an armed confirmation without pushing', async () => {
+    mocks.walletStatus.mockResolvedValue(proposalAStatus)
+
+    render(<PushApprovalPanel />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '批准并推送' }))
+    expect(screen.getByRole('button', { name: '确认推送' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+
+    expect(screen.getByRole('button', { name: '批准并推送' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '确认推送' })).toBeNull()
+    expect(mocks.walletPush).not.toHaveBeenCalled()
   })
 })

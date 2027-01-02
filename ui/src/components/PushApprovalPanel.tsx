@@ -306,7 +306,7 @@ export function PushApprovalPanel() {
   const [history, setHistory] = useState<AccountHistory[]>([])
   const [pushing, setPushing] = useState<string | null>(null)
   const [rejecting, setRejecting] = useState<string | null>(null)
-  const [confirmingPush, setConfirmingPush] = useState<string | null>(null)
+  const [confirmingPush, setConfirmingPush] = useState<{ accountId: string; hash: string } | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [lastResult, setLastResult] = useState<{ accountId: string; data: WalletPushResult } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -409,8 +409,7 @@ export function PushApprovalPanel() {
     }
   }, [poll])
 
-  const handlePush = useCallback(async (accountId: string) => {
-    const expectedPendingHash = pending.find((item) => item.account.id === accountId)?.status.pendingHash
+  const handlePush = useCallback(async (accountId: string, expectedPendingHash: string) => {
     if (!expectedPendingHash) {
       setError(t('tradingReview.pushFailed'))
       return
@@ -428,7 +427,7 @@ export function PushApprovalPanel() {
     } finally {
       setPushing(null)
     }
-  }, [pending, poll, t])
+  }, [poll, t])
 
   const handleReject = useCallback(async (accountId: string) => {
     const expectedPendingHash = pending.find((item) => item.account.id === accountId)?.status.pendingHash
@@ -847,11 +846,11 @@ function ReviewDetail({
   verificationIncomplete: boolean
   lastResult: { accountId: string; data: WalletPushResult } | null
   error: string | null
-  confirmingPush: string | null
+  confirmingPush: { accountId: string; hash: string } | null
   pushing: string | null
   rejecting: string | null
-  onConfirmPush: (accountId: string | null) => void
-  onPush: (accountId: string) => void
+  onConfirmPush: (confirmation: { accountId: string; hash: string } | null) => void
+  onPush: (accountId: string, expectedPendingHash: string) => void
   onReject: (accountId: string) => void
   onDismissError: () => void
   onDismissResult: () => void
@@ -880,6 +879,10 @@ function ReviewDetail({
   const isStaged = item.kind === 'staged'
   const accountId = item.kind === 'history' ? item.accountId : item.account.id
   const title = itemTitle(item, t)
+  const activeConfirmation =
+    isPending && confirmingPush?.accountId === accountId && confirmingPush.hash === item.status.pendingHash
+      ? confirmingPush
+      : null
 
   return (
     <div className="min-h-full p-4 md:p-5">
@@ -925,11 +928,11 @@ function ReviewDetail({
               </div>
               {isPending && (
                 <div className="flex shrink-0 items-center gap-2">
-                  {confirmingPush === accountId ? (
+                  {activeConfirmation ? (
                     <>
                       <Button
                         size="sm"
-                        onClick={() => onPush(accountId)}
+                        onClick={() => onPush(accountId, activeConfirmation.hash)}
                         disabled={pushing !== null}
                       >
                         {pushing === accountId ? t('tradingReview.pushing') : t('tradingReview.confirmPush')}
@@ -947,7 +950,9 @@ function ReviewDetail({
                     <>
                       <Button
                         size="sm"
-                        onClick={() => onConfirmPush(accountId)}
+                        onClick={() => {
+                          if (item.status.pendingHash) onConfirmPush({ accountId, hash: item.status.pendingHash })
+                        }}
                         disabled={pushing !== null || rejecting !== null}
                       >
                         {t('tradingReview.approvePush')}
