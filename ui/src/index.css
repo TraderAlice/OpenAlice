@@ -181,18 +181,19 @@ body {
   .oa-sidebar-child-row { min-height: 40px; }
 }
 @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
-  #activity-bar:is(:not([data-rail-layout="compact"]), [data-rail-peek="true"]) .oa-nav-item {
-    min-height: 30px;
-    padding-inline: 8px;
-    gap: 8px;
+  #activity-bar:is(:not([data-rail-layout="compact"]), [data-rail-peek="true"]) nav:not([data-dense-rail="true"]) .oa-nav-item {
+    min-height: 28px;
+    height: 28px;
+    padding-inline: 0 8px;
+    gap: 6px;
   }
-  #activity-bar .oa-harness-nav-header { min-height: 30px; }
-  #activity-bar .oa-harness-nav-actions > button { height: 28px; }
-  #activity-bar .oa-harness-nav-children { margin-left: 8px; padding-bottom: 4px; }
+  #activity-bar .oa-harness-nav-header { min-height: 28px; }
+  #activity-bar .oa-harness-nav-actions > button { height: 26px; }
+  #activity-bar .oa-harness-nav-children { margin-left: 14px; padding-bottom: 4px; }
   #activity-bar .oa-harness-nav-children .oa-sidebar-child-row {
     margin-inline: 0;
-    min-height: 30px;
-    padding-block: 4px;
+    min-height: 28px;
+    padding-block: 3px;
   }
 }
 

@@ -426,7 +426,7 @@ export function ChatWorkspaceSection({
           title={harnessTitle}
           compact={compact}
           compactIcon={mode === 'chat' ? <MessageSquare size={15} strokeWidth={1.75} aria-hidden />
-            : mode === 'auto-quant' ? <ChartNoAxesCombined size={17} strokeWidth={1.75} aria-hidden /> : <Radar size={17} strokeWidth={1.75} aria-hidden />}
+            : mode === 'auto-quant' ? <ChartNoAxesCombined size={15} strokeWidth={1.75} aria-hidden /> : <Radar size={15} strokeWidth={1.75} aria-hidden />}
           active={(isWsFocus && (compact || !selection?.sessionId)) || landingOwnsStatus || (compact && studioActive) || (focused?.kind === 'workspace-details' && focused.params.source === source)}
           showNewAction={mode === 'chat' || Boolean(navigationLoaded && !navigationError && currentWorkspace)}
           newLabel={newLabel} onOpen={openLanding} menu={contextMenu}
@@ -454,7 +454,7 @@ export function ChatWorkspaceSection({
           {navigationSessions.length > visibleNavigationSessions.length && (
             <button type="button" onClick={event => openConversationBrowser(currentWorkspace?.id ?? null, event.currentTarget)}
               className="oa-nav-row flex min-h-10 w-full items-center rounded-md px-2 text-left text-[12px] text-muted-foreground hover:bg-sidebar-accent md:min-h-8">
-              {t('chat.viewAllConversations', { count: navigationSessions.length })}
+              <span className="truncate">{t('chat.viewAllConversations', { count: navigationSessions.length })}</span>
             </button>
           )}
         </HarnessNavigationGroup>

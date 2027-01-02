@@ -316,9 +316,12 @@ export function ActivityBar({
           </div>
         )}
 
-        {/* Navigation */}
+        {/* Navigation — left-anchored at 6px (`px-1.5`) in both 40px and 260px states so
+            a 28px (`w-7`) icon slot stays locked at x = 6..34px (center = 20px) throughout
+            rest, hover-peek, and the 150ms width transition without jumping to 50% width. */}
         <nav
-          className={`flex flex-1 flex-col overflow-x-hidden overflow-y-auto ${denseRail ? 'pb-2 md:pb-1' : 'pb-2 pt-1.5'} ${compactRail ? 'px-1.5 md:items-center' : 'px-2'}`}
+          data-dense-rail={denseRail ? 'true' : undefined}
+          className={`flex flex-1 flex-col overflow-x-hidden overflow-y-auto px-1.5 ${denseRail ? 'pb-2 pt-1.5 md:pb-1' : 'pb-2 pt-1.5'}`}
         >
           {navSections.map((section, si) => {
             const labeled = section.id !== 'primary'
@@ -338,7 +341,7 @@ export function ActivityBar({
                   compactRail && si > 0
                     ? `${denseRail ? 'mt-2 pt-2 md:mt-1 md:pt-1 md:w-7' : 'mt-2.5 pt-2.5 md:w-7'} border-t border-sidebar-border/60`
                     : si > 0
-                      ? denseRail ? 'mt-2' : 'mt-3'
+                      ? denseRail ? 'mt-2' : 'mt-2.5'
                       : compactRail
                         ? 'md:w-7'
                         : ''
@@ -360,9 +363,9 @@ export function ActivityBar({
                 {showItems && (
                   <div
                     className={`flex flex-col ${
-                      compactRail
-                        ? denseRail ? 'gap-1 md:items-center' : 'gap-1.5 md:items-center'
-                        : denseRail ? 'gap-1 md:gap-px' : 'gap-px'
+                      desktopStatic
+                        ? denseRail ? 'gap-0.5' : 'gap-1'
+                        : 'gap-px'
                     }`}
                     id={`activity-section-${section.id}`}
                   >
@@ -411,11 +414,15 @@ export function ActivityBar({
                           aria-label={label}
                           aria-current={isActive ? 'page' : undefined}
                           className={`oa-nav-item relative flex items-center rounded-md text-left transition-colors ${
-                            compactRail
-                              ? 'md:size-7 md:min-h-7 md:min-w-7 md:justify-center md:gap-0 md:px-0 md:py-0'
-                              : denseRail
-                                ? `min-h-[28px] md:min-h-[26px] ${narrowRail ? 'gap-2 px-2' : 'gap-2.5 px-[7px]'} py-1 text-[12px]`
-                                : 'min-h-10 gap-2.5 px-2.5 md:px-[7px] py-1 text-[13px] leading-[18px] md:min-h-8'
+                            !desktopStatic
+                              ? 'min-h-10 gap-2.5 px-2.5 py-1 text-[13px] leading-[18px] md:min-h-8'
+                              : compactRail
+                                ? denseRail
+                                  ? 'md:h-[26px] md:w-7 md:min-h-[26px] md:min-w-7 md:gap-0 md:p-0'
+                                  : 'md:size-7 md:min-h-7 md:min-w-7 md:gap-0 md:p-0'
+                                : denseRail
+                                  ? 'md:h-[26px] md:min-h-[26px] md:w-full md:gap-1.5 md:py-0 md:pl-0 md:pr-2 text-[12px]'
+                                  : 'md:h-7 md:min-h-7 md:w-full md:gap-1.5 md:py-0 md:pl-0 md:pr-2 text-[13px] leading-[18px]'
                           } ${
                             compactRail
                               ? isActive
@@ -427,7 +434,13 @@ export function ActivityBar({
                           }`}
                         >
                           {isActive && !compactRail && <SelectionIndicator />}
-                          <span className={`oa-nav-icon relative flex h-[18px] w-[18px] shrink-0 items-center justify-center ${denseRail ? 'md:h-3.5 md:w-3.5' : ''}`}>
+                          <span
+                            className={`oa-nav-icon relative flex shrink-0 items-center justify-center ${
+                              desktopStatic
+                                ? denseRail ? 'h-[26px] w-7' : 'size-7'
+                                : 'h-[18px] w-[18px]'
+                            }`}
+                          >
                             <Icon size={denseRail ? 14 : 15} strokeWidth={1.75} />
                           </span>
                           <span className={`flex-1 truncate ${compactRail ? 'md:hidden' : ''}`}>{label}</span>
@@ -467,15 +480,17 @@ export function ActivityBar({
               </div>
             )
           })}
-          <div className={compactRail ? 'mt-2.5 flex flex-col gap-1.5 border-t border-sidebar-border/60 pt-2.5 md:w-7 md:items-center' : 'mt-5 space-y-1'}>
+          <div className={`mt-2.5 flex flex-col gap-1 border-t border-sidebar-border/60 pt-2.5 ${compactRail ? 'md:w-7' : ''}`}>
             {harnesses.map(mode => (
               <ChatWorkspaceSection key={mode} mode={mode} placement="navigation" compact={compactRail} onNavigate={handleNavigateFromRail} />
             ))}
           </div>
         </nav>
 
-        {/* Application controls pinned to the bottom of the rail. */}
-        <div className={`shrink-0 ${compactRail ? `flex justify-center ${denseRail ? 'py-1' : 'pb-2 pt-1'}` : 'border-t border-border/55 p-1.5'}`}>
+        {/* Application controls pinned to the bottom of the rail. Left-anchored at 6px (`px-1.5`)
+            with constant top border + 6px vertical padding so the Alice avatar never shifts
+            by even 1px between collapsed, hover-peek, and pinned states. */}
+        <div className={`shrink-0 border-t px-1.5 ${denseRail ? 'py-1' : 'py-1.5'} ${compactRail ? 'border-transparent' : 'border-border/55'}`}>
           <ActivityBarUtilityMenu
             compactRail={compactRail}
             denseRail={denseRail}
@@ -525,7 +540,7 @@ export function ActivityBar({
         data-rail-slot={railLayoutMode}
         className={`relative h-full shrink-0 ${desktopSlotWidthClass} ${
           isHoverPeeking ? 'z-50' : 'z-20'
-        } transition-[width] duration-[var(--motion-standard)] [transition-timing-function:var(--motion-ease-out)] motion-reduce:transition-none`}
+        } transition-[width] duration-150 [transition-timing-function:var(--motion-ease-out)] motion-reduce:transition-none`}
       >
         <aside
           ref={desktopAsideRef}
@@ -545,10 +560,10 @@ export function ActivityBar({
               dismissHoverPeek()
             }
           }}
-          className={`w-[280px] ${desktopAsideWidthClass} md:absolute md:left-0 flex flex-col bg-sidebar ${
+          className={`w-[280px] ${desktopAsideWidthClass} md:absolute md:top-0 md:bottom-[var(--oa-shell-card-inset,6px)] md:left-0 md:h-auto flex flex-col overflow-x-clip border-r-0 bg-sidebar ${
             isHoverPeeking
-              ? 'md:top-0 md:bottom-[var(--oa-shell-card-inset,6px)] md:h-auto md:rounded-r-[var(--oa-shell-card-radius,10px)] border border-l-0 border-sidebar-border shadow-[14px_0_36px_-8px_rgba(0,0,0,0.45)]'
-              : 'md:inset-y-0 h-full border-r-0'
+              ? 'md:rounded-r-[var(--oa-shell-card-radius,10px)] ring-1 ring-sidebar-border shadow-[14px_0_36px_-8px_rgba(0,0,0,0.45)]'
+              : ''
           } transition-[width,box-shadow] duration-150 [transition-timing-function:var(--motion-ease-out)] motion-reduce:transition-none`}
         >
           {railContent}
