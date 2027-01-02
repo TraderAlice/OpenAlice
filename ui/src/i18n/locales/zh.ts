@@ -331,6 +331,8 @@ export const zh: Resources = {
     appearanceMenu: '外观：{{mode}}',
     collapseRail: '折叠活动栏',
     expandRail: '展开活动栏',
+    goBack: '后退',
+    goForward: '前进',
   },
   demoBanner: {
     badge: '演示',

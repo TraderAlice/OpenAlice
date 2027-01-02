@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   setRailCollapsed: vi.fn(),
   railCollapsed: false as boolean | null,
   connectorWarnings: 0,
+  unreadInbox: 0,
 }))
 
 vi.mock('../tabs/store', () => ({
@@ -29,7 +30,7 @@ vi.mock('../tabs/store', () => ({
 }))
 
 vi.mock('../live/inbox-read', () => ({
-  useUnreadInboxCount: () => 0,
+  useUnreadInboxCount: () => mocks.unreadInbox,
 }))
 
 vi.mock('../tabs/types', () => ({ getFocusedTab: () => ({ spec: { kind: mocks.focusedKind } }) }))
@@ -86,6 +87,7 @@ beforeEach(() => {
   mocks.selectedSidebar = 'issue'
   mocks.focusedKind = 'issue'
   mocks.connectorWarnings = 0
+  mocks.unreadInbox = 0
   mocks.railCollapsed = false
   vi.stubGlobal('matchMedia', vi.fn(() => ({
     matches: false,
@@ -211,10 +213,11 @@ describe('ActivityBar current destination', () => {
       const slot = screen.getByTestId('activity-bar-slot')
       const activityBar = screen.getByTestId('activity-bar')
       expect(slot.getAttribute('data-rail-slot')).toBe('compact')
-      expect(slot.className).toContain('md:w-[var(--oa-rail-compact-width,50px)]')
+      expect(slot.className).toContain('md:w-[var(--oa-rail-compact-width,40px)]')
       expect(activityBar.getAttribute('data-rail-layout')).toBe('compact')
       expect(activityBar.getAttribute('data-rail-peek')).toBeNull()
-      expect(activityBar.className).toContain('md:w-[var(--oa-rail-compact-width,50px)]')
+      expect(activityBar.className).toContain('md:w-[var(--oa-rail-compact-width,40px)]')
+      expect(activityBar.className).toContain('border-r-0')
       expect(screen.queryByRole('button', { name: 'Pin sidebar' })).toBeNull()
 
       // Quick brush (< 150ms) does not flicker the overlay open
@@ -235,7 +238,7 @@ describe('ActivityBar current destination', () => {
         vi.advanceTimersByTime(160)
       })
       expect(slot.getAttribute('data-rail-slot')).toBe('compact')
-      expect(slot.className).toContain('md:w-[var(--oa-rail-compact-width,50px)]')
+      expect(slot.className).toContain('md:w-[var(--oa-rail-compact-width,40px)]')
       expect(activityBar.getAttribute('data-rail-layout')).toBe('compact')
       expect(activityBar.getAttribute('data-rail-peek')).toBe('true')
       expect(activityBar.className).toContain('md:w-[260px]')
@@ -273,13 +276,25 @@ describe('ActivityBar current destination', () => {
     }
   })
 
-  it('keeps macOS compact traffic-light slot synced at 88px and excludes hover-peek from the 88px width lock', () => {
+  it('uses Orca 40px slim rail tokens, 28x28 active tiles without left bar, and 7px cutout unread dot when compact', () => {
     const indexCss = readFileSync(resolve(import.meta.dirname, '../index.css'), 'utf8')
-    expect(indexCss).toContain('--oa-mac-traffic-lights-width: 88px;')
-    expect(indexCss).toContain('--oa-rail-compact-width: var(--oa-mac-traffic-lights-width);')
-    expect(indexCss).toContain('.oa-desktop-mac [data-rail-slot="compact"]')
-    expect(indexCss).toContain('.oa-desktop-mac #activity-bar[data-rail-layout="compact"]:not([data-rail-peek="true"])')
-    expect(indexCss).not.toMatch(/\.oa-desktop-mac\s+#activity-bar\[data-rail-layout="compact"\]\s*\{/)
-    expect(indexCss).toContain('#activity-bar:is(:not([data-rail-layout="compact"]), [data-rail-peek="true"]) .oa-nav-item')
+    expect(indexCss).toContain('--oa-shell-header-height: 36px;')
+    expect(indexCss).toContain('--oa-shell-card-inset: 6px;')
+    expect(indexCss).toContain('--oa-rail-compact-width: 40px;')
+    expect(indexCss).not.toContain('#activity-bar[data-rail-layout="compact"] { width: 88px;')
+
+    mocks.railCollapsed = true
+    mocks.unreadInbox = 128
+    const { rerender } = render(<ActivityBar open onClose={vi.fn()} />)
+    const dot = screen.getByTestId('compact-badge-dot-inbox')
+    expect(dot.className).toContain('size-[7px]')
+    expect(dot.className).toContain('ring-2')
+    expect(screen.queryByText('99+')).toBeNull()
+    expect(document.querySelector('[data-testid="selection-indicator"]')).toBeNull()
+
+    mocks.railCollapsed = false
+    rerender(<ActivityBar open onClose={vi.fn()} />)
+    expect(screen.queryByTestId('compact-badge-dot-inbox')).toBeNull()
+    expect(screen.getByText('99+')).toBeTruthy()
   })
 })

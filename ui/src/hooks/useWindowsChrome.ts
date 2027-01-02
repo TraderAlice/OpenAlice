@@ -6,7 +6,7 @@ interface WindowControlsOverlay extends EventTarget {
   getTitlebarAreaRect(): DOMRect
 }
 
-const headers = '.oa-topbar, .oa-activity-brand, .harness-work-toolbar, [data-testid="mobile-context-bar"], [data-desktop-banner]'
+const headers = '.oa-shell-titlebar, .oa-topbar, .oa-activity-brand, .harness-work-toolbar, [data-testid="mobile-context-bar"], [data-desktop-banner]'
 
 /** Measure shared header primitives, never page-specific buttons. Native
  * geometry handles Windows scaling, maximization, RTL and fullscreen. */
@@ -35,7 +35,7 @@ export function useWindowsChrome(): void {
       const reported = overlay?.visible ? overlay.getTitlebarAreaRect() : null
       const safe: ChromeRect | null = overlay && !overlay.visible ? null
         : reported && reported.width > 0 && reported.height > 0 ? reported
-          : { x: 0, y: 0, width: Math.max(0, window.innerWidth - 138), height: 44 }
+          : { x: 0, y: 0, width: Math.max(0, window.innerWidth - 138), height: 36 }
       root.style.setProperty('--desktop-caption-height', `${safe ? safe.y + safe.height : 0}px`)
       const current = new Set(document.querySelectorAll<HTMLElement>(headers))
       let captionSurface: HTMLElement | undefined

@@ -345,6 +345,8 @@ export const en = {
     appearanceMenu: 'Appearance: {{mode}}',
     collapseRail: 'Collapse activity bar',
     expandRail: 'Expand activity bar',
+    goBack: 'Go back',
+    goForward: 'Go forward',
   },
   demoBanner: {
     badge: 'Demo',

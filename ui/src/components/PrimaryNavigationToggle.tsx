@@ -1,4 +1,4 @@
-import { PanelLeftClose, Pin } from 'lucide-react'
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useCallback, useRef, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from './ui/button'
@@ -24,17 +24,17 @@ export function PrimaryNavigationToggle({ collapsed, onToggle, ref }: {
 }) {
   const { t } = useTranslation()
   const label = t(collapsed ? 'nav.expandRail' : 'nav.collapseRail')
-  const Icon = collapsed ? Pin : PanelLeftClose
+  const Icon = collapsed ? PanelLeftOpen : PanelLeftClose
   return (
     <Tooltip>
       <TooltipTrigger render={
         <Button ref={ref} variant="ghost" size="icon-sm" onClick={onToggle}
           aria-label={label} aria-expanded={!collapsed} aria-controls="activity-bar"
-          className="shrink-0 cursor-pointer text-muted-foreground aria-expanded:not-hover:bg-transparent aria-expanded:not-hover:text-muted-foreground" />
+          className="size-7 min-h-7 min-w-7 shrink-0 cursor-pointer text-muted-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-foreground aria-expanded:not-hover:bg-transparent aria-expanded:not-hover:text-muted-foreground" />
       }>
-        <Icon size={16} strokeWidth={1.75} aria-hidden />
+        <Icon size={15} strokeWidth={1.75} aria-hidden />
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent side="bottom" sideOffset={6}>{label}</TooltipContent>
     </Tooltip>
   )
 }
