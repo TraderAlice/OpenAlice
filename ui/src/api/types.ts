@@ -46,7 +46,7 @@ export interface Profile {
 
 export type CredentialVendor =
   | 'anthropic' | 'openai' | 'google' | 'xai'
-  | 'minimax' | 'glm' | 'kimi' | 'deepseek' | 'longcat' | 'openrouter'
+  | 'minimax' | 'glm' | 'kimi' | 'deepseek' | 'longcat' | 'openrouter' | 'xindu'
   | 'cursor'
   | 'custom'
 
@@ -91,6 +91,7 @@ export interface CredentialSetupGuide {
   apiKeyLabel: string
   apiKeyPlaceholder?: string
   apiKeyHelp: string
+  apiKeyUrl?: string
   modelHelp: string
   regionHelp?: string
 }

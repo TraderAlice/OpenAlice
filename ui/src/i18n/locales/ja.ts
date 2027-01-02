@@ -1629,6 +1629,7 @@ export const ja: Resources = {
       chooseSupportedMode: 'サポートされる API モードを選択してください。',
       injectionHelp: 'OpenAlice はこのアカウントを、上記の互換ランタイムの単一 Session プロセスへ投影できます。',
       apiKey: 'API キー',
+      getApiKey: 'API キーを取得',
       apiKeyHelp: 'このプロバイダーが発行した API キーを使用します。サブスクリプションログインは agent CLI に残ります。',
       apiKeyPlaceholder: 'API キーを入力',
       defaultModel: '既定モデル',

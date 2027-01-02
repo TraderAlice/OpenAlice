@@ -13,6 +13,8 @@ describe('inferCredentialVendor', () => {
     expect(inferCredentialVendor({ baseUrl: 'https://api.deepseek.com' })).toBe('deepseek')
     expect(inferCredentialVendor({ baseUrl: 'https://api.longcat.chat/openai' })).toBe('longcat')
     expect(inferCredentialVendor({ baseUrl: 'https://openrouter.ai/api/v1' })).toBe('openrouter')
+    expect(inferCredentialVendor({ baseUrl: 'https://xindu.xyz/v1' })).toBe('xindu')
+    expect(inferCredentialVendor({ baseUrl: 'https://xindu.xyz.example/v1' })).toBe('custom')
     expect(inferCredentialVendor({ baseUrl: 'https://api.x.ai/v1' })).toBe('xai')
   })
 

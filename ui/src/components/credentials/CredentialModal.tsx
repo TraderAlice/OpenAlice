@@ -1,7 +1,7 @@
 import { modelDisplayName } from '../../lib/modelIdentity'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { X } from 'lucide-react'
+import { ExternalLink, X } from 'lucide-react'
 
 import { api, type Preset, type WireShape } from '../../api'
 import type { CredentialSummary } from '../../api/config'
@@ -441,7 +441,20 @@ export function CredentialModal({ mode, cred, presets, agents, initialPresetId, 
 
               <Field
                 label={preset.setup?.apiKeyLabel ?? t('aiProvider.credentialModal.apiKey')}
-                description={preset.setup?.apiKeyHelp ?? t('aiProvider.credentialModal.apiKeyHelp')}
+                description={<>
+                  {preset.setup?.apiKeyHelp ?? t('aiProvider.credentialModal.apiKeyHelp')}
+                  {preset.setup?.apiKeyUrl && (
+                    <a
+                      href={preset.setup.apiKeyUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="ml-1.5 inline-flex items-center gap-1 rounded-sm text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      {t('aiProvider.credentialModal.getApiKey')}
+                      <ExternalLink aria-hidden className="size-3" />
+                    </a>
+                  )}
+                </>}
               >
                 <div className="flex gap-2">
                   <input

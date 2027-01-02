@@ -118,7 +118,7 @@ export function ConfigSection({
 
 interface FieldProps {
   label: ReactNode
-  description?: string
+  description?: ReactNode
   controlId?: string
   descriptionId?: string
   children: ReactNode

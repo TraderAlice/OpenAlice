@@ -1632,6 +1632,7 @@ export const zh: Resources = {
       chooseSupportedMode: '请选择支持的 API 模式。',
       injectionHelp: 'OpenAlice 可以把这个账户按单次 Session 进程投影给上面列出的兼容运行时。',
       apiKey: 'API key',
+      getApiKey: '获取 API 密钥',
       apiKeyHelp: '使用此提供方签发的 API key；订阅登录仍保留在 agent CLI 中。',
       apiKeyPlaceholder: '输入 API key',
       defaultModel: '默认模型',

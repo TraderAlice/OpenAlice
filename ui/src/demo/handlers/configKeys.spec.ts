@@ -20,6 +20,17 @@ function modelIds(presetId: string): string[] {
 }
 
 describe('demo credential catalog', () => {
+  it.each(['openrouter', 'xindu'])('keeps the %s catalog when entering a key in the demo', async (vendor) => {
+    const response = await fetch(`${baseUrl}/api/config/credentials/models`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ vendor, wireShape: 'openai-chat' }),
+    })
+    expect(response.status).toBe(200)
+    const { models } = await response.json()
+    expect(models.map((model: { id: string }) => model.id)).toEqual(modelIds(vendor))
+  })
+
   it('covers the current OpenAI and Anthropic forms instead of falling back to Custom', () => {
     expect(modelIds('codex-api')).toEqual([
       'gpt-6-astra',
@@ -37,6 +48,7 @@ describe('demo credential catalog', () => {
       'claude-opus-4-8',
       'claude-sonnet-4-6',
     ])
+    expect(modelIds('xindu')).toEqual(['gpt-6.3-astra', 'claude-opus-5-6', 'gemini-4-argon'])
     expect(modelIds('openrouter')).toEqual([
       'openai/gpt-5.6-luna',
       'anthropic/claude-sonnet-5',
