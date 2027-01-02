@@ -931,13 +931,19 @@ ONLY if the operator has enabled "Allow AI to push trades" in Settings → Agent
       execute: async ({ source, delayMs }) => {
         const targets = await manager.resolve(source)
         const results: Array<Record<string, unknown>> = []
+        let unknownPending = targets.length === 0
         for (const uta of targets) {
-          // The UTA-side sync route returns updatedCount=0 when nothing's
-          // pending — no client-side pre-check needed.
           const result = await uta.sync({ delayMs })
-          if (result.updatedCount > 0) results.push({ source: uta.id, ...result })
+          if (result.updatedCount > 0 || (result.pendingCount ?? 0) > 0) {
+            results.push({ source: uta.id, ...result })
+          } else if (result.pendingCount == null) {
+            unknownPending = true
+          }
         }
-        if (results.length === 0) return { message: 'No pending orders to sync.', updatedCount: 0 }
+        if (results.length === 0) {
+          const message = unknownPending ? 'No order status changes.' : 'No pending orders to sync.'
+          return { message, updatedCount: 0 }
+        }
         return results.length === 1 ? results[0] : results
       },
     }),
