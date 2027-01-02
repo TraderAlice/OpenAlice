@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -205,9 +208,13 @@ describe('ActivityBar current destination', () => {
     try {
       mocks.railCollapsed = true
       render(<ActivityBar open onClose={vi.fn()} headerAction={<button>Pin sidebar</button>} />)
+      const slot = screen.getByTestId('activity-bar-slot')
       const activityBar = screen.getByTestId('activity-bar')
+      expect(slot.getAttribute('data-rail-slot')).toBe('compact')
+      expect(slot.className).toContain('md:w-[var(--oa-rail-compact-width,50px)]')
       expect(activityBar.getAttribute('data-rail-layout')).toBe('compact')
       expect(activityBar.getAttribute('data-rail-peek')).toBeNull()
+      expect(activityBar.className).toContain('md:w-[var(--oa-rail-compact-width,50px)]')
       expect(screen.queryByRole('button', { name: 'Pin sidebar' })).toBeNull()
 
       // Quick brush (< 150ms) does not flicker the overlay open
@@ -227,8 +234,11 @@ describe('ActivityBar current destination', () => {
       act(() => {
         vi.advanceTimersByTime(160)
       })
+      expect(slot.getAttribute('data-rail-slot')).toBe('compact')
+      expect(slot.className).toContain('md:w-[var(--oa-rail-compact-width,50px)]')
       expect(activityBar.getAttribute('data-rail-layout')).toBe('compact')
       expect(activityBar.getAttribute('data-rail-peek')).toBe('true')
+      expect(activityBar.className).toContain('md:w-[260px]')
       expect(screen.getByRole('button', { name: 'Pin sidebar' })).toBeTruthy()
 
       // Leaving while an internal dropdown trigger is marked open keeps the overlay locked open
@@ -261,5 +271,15 @@ describe('ActivityBar current destination', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('keeps macOS compact traffic-light slot synced at 88px and excludes hover-peek from the 88px width lock', () => {
+    const indexCss = readFileSync(resolve(import.meta.dirname, '../index.css'), 'utf8')
+    expect(indexCss).toContain('--oa-mac-traffic-lights-width: 88px;')
+    expect(indexCss).toContain('--oa-rail-compact-width: var(--oa-mac-traffic-lights-width);')
+    expect(indexCss).toContain('.oa-desktop-mac [data-rail-slot="compact"]')
+    expect(indexCss).toContain('.oa-desktop-mac #activity-bar[data-rail-layout="compact"]:not([data-rail-peek="true"])')
+    expect(indexCss).not.toMatch(/\.oa-desktop-mac\s+#activity-bar\[data-rail-layout="compact"\]\s*\{/)
+    expect(indexCss).toContain('#activity-bar:is(:not([data-rail-layout="compact"]), [data-rail-peek="true"]) .oa-nav-item')
   })
 })

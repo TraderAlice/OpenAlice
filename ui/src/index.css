@@ -181,7 +181,7 @@ body {
   .oa-sidebar-child-row { min-height: 40px; }
 }
 @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
-  #activity-bar:not([data-rail-layout="compact"]) .oa-nav-item {
+  #activity-bar:is(:not([data-rail-layout="compact"]), [data-rail-peek="true"]) .oa-nav-item {
     min-height: 30px;
     padding-inline: 8px;
     gap: 8px;
@@ -812,9 +812,13 @@ dialog::backdrop {
 }
 /* macOS owns the traffic lights; the existing navigation and page headers
    share their row. Browser windows keep their original geometry. */
+.oa-desktop-mac {
+  --oa-mac-traffic-lights-width: 88px;
+  --oa-rail-compact-width: var(--oa-mac-traffic-lights-width);
+}
 .oa-desktop-mac [data-desktop-banner] {
   min-height: 44px;
-  padding-left: 88px;
+  padding-left: var(--oa-mac-traffic-lights-width, 88px);
   -webkit-app-region: drag;
 }
 .oa-desktop-mac .oa-topbar,
@@ -830,7 +834,7 @@ dialog::backdrop {
 .oa-desktop-mac [data-testid="mobile-context-bar"] {
   height: 44px;
   flex-shrink: 0;
-  padding-left: 88px;
+  padding-left: var(--oa-mac-traffic-lights-width, 88px);
   background: var(--sidebar);
 }
 @media (min-width: 768px) {
@@ -838,11 +842,14 @@ dialog::backdrop {
   .oa-desktop-mac #activity-bar .oa-activity-brand {
     height: 44px;
     min-height: 44px;
-    padding-left: 88px;
+    padding-left: var(--oa-mac-traffic-lights-width, 88px);
     justify-content: flex-end;
   }
   .oa-desktop-mac #activity-bar .oa-activity-brand h1 { display: none; }
-  .oa-desktop-mac #activity-bar[data-rail-layout="compact"] { width: 88px; }
+  .oa-desktop-mac [data-rail-slot="compact"],
+  .oa-desktop-mac #activity-bar[data-rail-layout="compact"]:not([data-rail-peek="true"]) {
+    width: var(--oa-rail-compact-width, 88px);
+  }
 }
 .oa-topbar {
   display: flex;

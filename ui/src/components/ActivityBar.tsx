@@ -435,7 +435,7 @@ export function ActivityBar({
               </div>
             )
           })}
-          <div className={compactRail ? 'mt-4 flex flex-col gap-1 border-t border-sidebar-border/70 pt-3' : 'mt-5 space-y-1'}>
+          <div className={compactRail ? 'mt-4 flex flex-col gap-1 border-t border-sidebar-border/70 pt-3 md:w-8 md:items-center' : 'mt-5 space-y-1'}>
             {harnesses.map(mode => (
               <ChatWorkspaceSection key={mode} mode={mode} placement="navigation" compact={compactRail} onNavigate={handleNavigateFromRail} />
             ))}
@@ -465,8 +465,10 @@ export function ActivityBar({
     </>
   )
 
+  const railLayoutMode = isCollapsedSlot ? 'compact' : narrowRail ? 'narrow' : 'full'
+
   const desktopSlotWidthClass = isCollapsedSlot
-    ? 'md:w-[50px]'
+    ? 'md:w-[var(--oa-rail-compact-width,50px)]'
     : narrowRail
       ? 'md:w-[232px]'
       : 'md:w-[260px]'
@@ -474,7 +476,7 @@ export function ActivityBar({
   const desktopAsideWidthClass = isHoverPeeking
     ? 'md:w-[260px]'
     : compactRail
-      ? 'md:w-[50px]'
+      ? 'md:w-[var(--oa-rail-compact-width,50px)]'
       : narrowRail
         ? 'md:w-[232px]'
         : 'md:w-[260px]'
@@ -487,6 +489,8 @@ export function ActivityBar({
   if (desktopStatic) {
     return (
       <div
+        data-testid="activity-bar-slot"
+        data-rail-slot={railLayoutMode}
         className={`relative h-full shrink-0 ${desktopSlotWidthClass} ${
           isHoverPeeking ? 'z-50' : 'z-20'
         } transition-[width] duration-[var(--motion-standard)] [transition-timing-function:var(--motion-ease-out)] motion-reduce:transition-none`}
@@ -495,7 +499,7 @@ export function ActivityBar({
           ref={desktopAsideRef}
           id="activity-bar"
           data-testid="activity-bar"
-          data-rail-layout={isCollapsedSlot ? 'compact' : narrowRail ? 'narrow' : 'full'}
+          data-rail-layout={railLayoutMode}
           data-rail-peek={isHoverPeeking ? 'true' : undefined}
           onPointerEnter={handleDesktopPointerEnter}
           onPointerLeave={handleDesktopPointerLeave}
