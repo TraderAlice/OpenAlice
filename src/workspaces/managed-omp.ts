@@ -40,7 +40,150 @@ import { buildCliPath } from './spawn-env.js'
 const execFileAsync = promisify(execFile)
 
 const DEFAULT_OMP_GITHUB_API_LATEST = 'https://api.github.com/repos/can1357/oh-my-pi/releases/latest'
+const DEFAULT_OMP_GITHUB_RELEASES_BASE = 'https://github.com/can1357/oh-my-pi/releases'
 const KEEP_VERSIONS = 2
+
+export function sanitizeDiagnosticUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl)
+    parsed.username = ''
+    parsed.password = ''
+    if (parsed.search) {
+      const redacted = new URLSearchParams()
+      for (const key of parsed.searchParams.keys()) {
+        redacted.set(key, '***')
+      }
+      parsed.search = redacted.toString()
+    }
+    return parsed.toString()
+  } catch {
+    return rawUrl.replace(/([?&][^=&]+)=([^&]+)/g, '$1=***')
+  }
+}
+
+function extractErrorCauseSummary(err: unknown): string | null {
+  if (!err || typeof err !== 'object') return null
+  const parts: string[] = []
+  let cursor: unknown = (err as { cause?: unknown }).cause
+  let depth = 0
+  while (cursor && typeof cursor === 'object' && depth < 3) {
+    const rec = cursor as {
+      code?: unknown
+      errno?: unknown
+      syscall?: unknown
+      hostname?: unknown
+      address?: unknown
+      port?: unknown
+      message?: unknown
+      cause?: unknown
+    }
+    const tokens: string[] = []
+    if (typeof rec.code === 'string' && rec.code) tokens.push(rec.code)
+    else if (typeof rec.errno === 'string' && rec.errno) tokens.push(rec.errno)
+    if (typeof rec.syscall === 'string' && rec.syscall) tokens.push(rec.syscall)
+    if (typeof rec.hostname === 'string' && rec.hostname) tokens.push(rec.hostname)
+    else if (typeof rec.address === 'string' && rec.address) {
+      tokens.push(typeof rec.port === 'number' ? `${rec.address}:${rec.port}` : rec.address)
+    }
+    if (typeof rec.message === 'string' && rec.message.trim()) {
+      const msg = rec.message.trim()
+      if (!tokens.some((t) => msg.includes(t))) tokens.push(msg)
+      else return msg
+    }
+    if (tokens.length > 0) parts.push(tokens.join(' '))
+    cursor = rec.cause
+    depth += 1
+  }
+  return parts.length > 0 ? parts.join(' <- ') : null
+}
+
+export function formatOmpNetworkError(action: string, rawUrl: string, err: unknown): Error {
+  const safeUrl = sanitizeDiagnosticUrl(rawUrl)
+  const baseMessage = err instanceof Error ? err.message : String(err)
+  const causeSummary = extractErrorCauseSummary(err)
+  const detail =
+    causeSummary && !baseMessage.includes(causeSummary)
+      ? `${baseMessage} (${causeSummary})`
+      : baseMessage
+  return new Error(`${action} failed while connecting to ${safeUrl}: ${detail}`)
+}
+
+async function readErrorBodyExcerpt(res: Response): Promise<string | null> {
+  try {
+    const raw = (await res.text()).trim()
+    if (!raw) return null
+    if (raw.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(raw) as { message?: unknown; error?: unknown }
+        if (typeof parsed.message === 'string' && parsed.message.trim()) {
+          return parsed.message.trim().slice(0, 220)
+        }
+        if (typeof parsed.error === 'string' && parsed.error.trim()) {
+          return parsed.error.trim().slice(0, 220)
+        }
+      } catch {
+        // Fall back to sanitized text excerpt below.
+      }
+    }
+    const stripped = raw
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    return stripped ? stripped.slice(0, 180) : null
+  } catch {
+    return null
+  }
+}
+
+export async function formatOmpHttpError(
+  action: string,
+  rawUrl: string,
+  res: Response,
+  nowMs = Date.now(),
+): Promise<Error> {
+  const safeUrl = sanitizeDiagnosticUrl(rawUrl)
+  const statusText = res.statusText?.trim()
+  const statusLabel = statusText ? `HTTP ${res.status} ${statusText}` : `HTTP ${res.status}`
+  const bodyExcerpt = await readErrorBodyExcerpt(res)
+
+  const remaining = res.headers.get('x-ratelimit-remaining')?.trim()
+  const limit = res.headers.get('x-ratelimit-limit')?.trim()
+  const resetRaw = res.headers.get('x-ratelimit-reset')?.trim()
+  const retryAfterRaw = res.headers.get('retry-after')?.trim()
+
+  const isRateLimited =
+    res.status === 429 ||
+    (res.status === 403 &&
+      (remaining === '0' || (bodyExcerpt !== null && /rate limit/i.test(bodyExcerpt))))
+
+  if (isRateLimited) {
+    const limitClause = limit ? ` (anonymous quota ${limit} req/hr per shared IP)` : ''
+    let resetClause = ''
+    if (retryAfterRaw && /^\d+$/.test(retryAfterRaw)) {
+      const secs = Number(retryAfterRaw)
+      const mins = Math.max(1, Math.ceil(secs / 60))
+      resetClause = `, retry in ~${mins} min`
+    } else if (resetRaw && /^\d+$/.test(resetRaw)) {
+      const resetMs = Number(resetRaw) * 1000
+      const diffMins = Math.max(1, Math.ceil((resetMs - nowMs) / 60_000))
+      const resetIso = new Date(resetMs).toISOString().slice(11, 16)
+      resetClause =
+        resetMs > nowMs
+          ? `, quota resets in ~${diffMins} min (${resetIso} UTC)`
+          : `, quota reset window ${resetIso} UTC`
+    }
+    const upstreamClause = bodyExcerpt ? ` — ${bodyExcerpt}` : ''
+    return new Error(
+      `${action} failed (${statusLabel} from ${safeUrl}): GitHub API rate limit exceeded${limitClause}${resetClause}${upstreamClause}`,
+    )
+  }
+
+  return new Error(
+    `${action} failed (${statusLabel} from ${safeUrl})${bodyExcerpt ? `: ${bodyExcerpt}` : ''}`,
+  )
+}
 
 export type OmpInstallOrigin =
   | 'managed'
@@ -514,6 +657,67 @@ export class ManagedOmpManager {
     return this.status()
   }
 
+  private async fetchChecked(
+    action: string,
+    url: string,
+    init?: RequestInit,
+  ): Promise<Response> {
+    let res: Response
+    try {
+      res = await this.fetchImpl(url, init)
+    } catch (err) {
+      throw formatOmpNetworkError(action, url, err)
+    }
+    return res
+  }
+
+  private async fetchLatestViaGitHubRedirect(assetName: string): Promise<OmpReleaseAssetSpec> {
+    const latestUrl = `${DEFAULT_OMP_GITHUB_RELEASES_BASE}/latest`
+    const res = await this.fetchChecked('Querying latest omp release redirect', latestUrl, {
+      redirect: 'manual',
+      headers: { 'User-Agent': 'OpenAlice-ManagedOmp' },
+    })
+
+    let tagName: string | null = null
+    const location = res.headers.get('location')?.trim() ?? ''
+    const locMatch = /\/releases\/tag\/([^/?#]+)/.exec(location)
+    if (locMatch?.[1]) {
+      tagName = decodeURIComponent(locMatch[1])
+    } else if (res.ok && res.url) {
+      const urlMatch = /\/releases\/tag\/([^/?#]+)/.exec(res.url)
+      if (urlMatch?.[1]) tagName = decodeURIComponent(urlMatch[1])
+    }
+
+    if (!tagName) {
+      if (!res.ok && (res.status < 300 || res.status >= 400)) {
+        throw await formatOmpHttpError('Querying latest omp release redirect', latestUrl, res)
+      }
+      throw new Error(
+        `Querying latest omp release redirect failed (${latestUrl}): response HTTP ${res.status} did not expose a /releases/tag/<version> location`,
+      )
+    }
+
+    const version = tagName.replace(/^v/, '')
+    const sumsUrl = `${DEFAULT_OMP_GITHUB_RELEASES_BASE}/download/${encodeURIComponent(tagName)}/SHA256SUMS.txt`
+    const sumsRes = await this.fetchChecked(`Fetching omp ${tagName} SHA256SUMS.txt`, sumsUrl, {
+      headers: { 'User-Agent': 'OpenAlice-ManagedOmp' },
+    })
+    if (!sumsRes.ok) {
+      throw await formatOmpHttpError(`Fetching omp ${tagName} SHA256SUMS.txt`, sumsUrl, sumsRes)
+    }
+    const sha256 = parseSha256Sums(await sumsRes.text(), assetName)
+    if (!sha256) {
+      throw new Error(`SHA256SUMS.txt for omp ${tagName} (${sumsUrl}) did not list ${assetName}`)
+    }
+
+    return {
+      version,
+      assetName,
+      downloadUrl: `${DEFAULT_OMP_GITHUB_RELEASES_BASE}/download/${encodeURIComponent(tagName)}/${encodeURIComponent(assetName)}`,
+      sha256,
+    }
+  }
+
   /**
    * Fetch latest release metadata & SHA-256 checksum from configured mirror or
    * official `can1357/oh-my-pi` GitHub Releases.
@@ -522,15 +726,19 @@ export class ManagedOmpManager {
     const assetName = ompReleaseAssetName(this.platform, this.arch)
     const customManifestUrl = this.env['OPENALICE_OMP_MANIFEST_URL']?.trim()
     if (customManifestUrl) {
-      const res = await this.fetchImpl(customManifestUrl)
-      if (!res.ok) throw new Error(`omp manifest returned HTTP ${res.status}`)
+      const res = await this.fetchChecked('Fetching omp release manifest', customManifestUrl)
+      if (!res.ok) {
+        throw await formatOmpHttpError('Fetching omp release manifest', customManifestUrl, res)
+      }
       const manifest = await res.json() as {
         version?: string
         assets?: Record<string, { url?: string; sha256?: string }>
       }
       const entry = manifest.assets?.[assetName]
       if (!manifest.version || !entry?.url || !entry?.sha256) {
-        throw new Error(`omp manifest missing ${assetName}`)
+        throw new Error(
+          `omp manifest at ${sanitizeDiagnosticUrl(customManifestUrl)} is missing version/url/sha256 for ${assetName}`,
+        )
       }
       return {
         version: manifest.version.replace(/^v/, ''),
@@ -540,46 +748,67 @@ export class ManagedOmpManager {
       }
     }
 
-    const apiUrl = this.env['OPENALICE_OMP_RELEASE_API_URL']?.trim() || DEFAULT_OMP_GITHUB_API_LATEST
-    const releaseRes = await this.fetchImpl(apiUrl, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'OpenAlice-ManagedOmp' },
-    })
-    if (!releaseRes.ok) {
-      throw new Error(`Failed to query latest omp release (HTTP ${releaseRes.status})`)
-    }
-    const release = await releaseRes.json() as {
-      tag_name?: string
-      assets?: Array<{ name?: string; browser_download_url?: string }>
-    }
-    const tagName = release.tag_name?.trim()
-    if (!tagName) throw new Error('Latest omp release response lacked tag_name')
-    const version = tagName.replace(/^v/, '')
-    const assets = Array.isArray(release.assets) ? release.assets : []
-    const binaryAsset = assets.find((a) => a.name === assetName)
-    const sumsAsset = assets.find((a) => a.name === 'SHA256SUMS.txt')
-    if (!binaryAsset?.browser_download_url) {
-      throw new Error(`omp release ${tagName} has no asset ${assetName}`)
-    }
-    if (!sumsAsset?.browser_download_url) {
-      throw new Error(`omp release ${tagName} has no SHA256SUMS.txt`)
-    }
+    const customApiUrl = this.env['OPENALICE_OMP_RELEASE_API_URL']?.trim()
+    const apiUrl = customApiUrl || DEFAULT_OMP_GITHUB_API_LATEST
 
-    const sumsRes = await this.fetchImpl(sumsAsset.browser_download_url, {
-      headers: { 'User-Agent': 'OpenAlice-ManagedOmp' },
-    })
-    if (!sumsRes.ok) {
-      throw new Error(`Failed to fetch omp SHA256SUMS.txt (HTTP ${sumsRes.status})`)
-    }
-    const sha256 = parseSha256Sums(await sumsRes.text(), assetName)
-    if (!sha256) {
-      throw new Error(`SHA256SUMS.txt for omp ${tagName} did not list ${assetName}`)
-    }
+    try {
+      const releaseRes = await this.fetchChecked('Querying latest omp release', apiUrl, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'OpenAlice-ManagedOmp' },
+      })
+      if (!releaseRes.ok) {
+        throw await formatOmpHttpError('Querying latest omp release', apiUrl, releaseRes)
+      }
+      const release = await releaseRes.json() as {
+        tag_name?: string
+        assets?: Array<{ name?: string; browser_download_url?: string }>
+      }
+      const tagName = release.tag_name?.trim()
+      if (!tagName) {
+        throw new Error(`Latest omp release response from ${sanitizeDiagnosticUrl(apiUrl)} lacked tag_name`)
+      }
+      const version = tagName.replace(/^v/, '')
+      const assets = Array.isArray(release.assets) ? release.assets : []
+      const binaryAsset = assets.find((a) => a.name === assetName)
+      const sumsAsset = assets.find((a) => a.name === 'SHA256SUMS.txt')
+      if (!binaryAsset?.browser_download_url) {
+        throw new Error(`omp release ${tagName} has no binary asset named ${assetName}`)
+      }
+      if (!sumsAsset?.browser_download_url) {
+        throw new Error(`omp release ${tagName} has no SHA256SUMS.txt asset`)
+      }
 
-    return {
-      version,
-      assetName,
-      downloadUrl: binaryAsset.browser_download_url,
-      sha256,
+      const sumsRes = await this.fetchChecked(
+        `Fetching omp ${tagName} SHA256SUMS.txt`,
+        sumsAsset.browser_download_url,
+        { headers: { 'User-Agent': 'OpenAlice-ManagedOmp' } },
+      )
+      if (!sumsRes.ok) {
+        throw await formatOmpHttpError(
+          `Fetching omp ${tagName} SHA256SUMS.txt`,
+          sumsAsset.browser_download_url,
+          sumsRes,
+        )
+      }
+      const sha256 = parseSha256Sums(await sumsRes.text(), assetName)
+      if (!sha256) {
+        throw new Error(`SHA256SUMS.txt for omp ${tagName} did not list ${assetName}`)
+      }
+
+      return {
+        version,
+        assetName,
+        downloadUrl: binaryAsset.browser_download_url,
+        sha256,
+      }
+    } catch (primaryErr) {
+      if (customApiUrl) throw primaryErr
+      try {
+        return await this.fetchLatestViaGitHubRedirect(assetName)
+      } catch (fallbackErr) {
+        const primaryMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr)
+        const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
+        throw new Error(`${primaryMsg} | Fallback direct release check also failed: ${fallbackMsg}`)
+      }
     }
   }
 
@@ -671,16 +900,24 @@ export class ManagedOmpManager {
       }
 
       if (!placed) {
-        const res = await this.fetchImpl(spec.downloadUrl, {
-          headers: { 'User-Agent': 'OpenAlice-ManagedOmp' },
-        })
+        const res = await this.fetchChecked(
+          `Downloading omp v${spec.version} (${spec.assetName})`,
+          spec.downloadUrl,
+          { headers: { 'User-Agent': 'OpenAlice-ManagedOmp' } },
+        )
         if (!res.ok) {
-          throw new Error(`Downloading omp ${spec.version} failed (HTTP ${res.status})`)
+          throw await formatOmpHttpError(
+            `Downloading omp v${spec.version} (${spec.assetName})`,
+            spec.downloadUrl,
+            res,
+          )
         }
         const bytes = Buffer.from(await res.arrayBuffer())
         const actualHash = createHash('sha256').update(bytes).digest('hex')
         if (actualHash !== spec.sha256) {
-          throw new Error(`omp SHA-256 mismatch: expected ${spec.sha256}, got ${actualHash}`)
+          throw new Error(
+            `omp v${spec.version} SHA-256 mismatch from ${sanitizeDiagnosticUrl(spec.downloadUrl)}: expected ${spec.sha256}, got ${actualHash}`,
+          )
         }
         const tmpDownload = `${versionTarget}.dl-${process.pid}.tmp`
         await writeFile(tmpDownload, bytes, { mode: 0o755 })

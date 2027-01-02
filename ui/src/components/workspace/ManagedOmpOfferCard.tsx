@@ -76,7 +76,7 @@ export function ManagedOmpOfferCard({ onInstalled }: { onInstalled?: () => void 
             <p className="font-medium text-foreground">
               {offer.kind === 'takeover'
                 ? t('settings.agentRuntimes.managedOmp.offerTakeoverTitle', {
-                    origin: offer.origin,
+                    origin: offer.origin === 'other' ? 'PATH' : offer.origin,
                     version: offer.version ? `v${offer.version}` : '',
                   }).trim()
                 : t('settings.agentRuntimes.managedOmp.offerInstallTitle')}
@@ -86,8 +86,16 @@ export function ManagedOmpOfferCard({ onInstalled }: { onInstalled?: () => void 
                 ? t('settings.agentRuntimes.managedOmp.offerTakeoverBody')
                 : t('settings.agentRuntimes.managedOmp.offerInstallBody')}
             </p>
+            {offer.kind === 'takeover' && offer.path && (
+              <p
+                className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground/80"
+                title={offer.path}
+              >
+                {offer.path}
+              </p>
+            )}
             {(error || status.error) && (
-              <p role="alert" className="mt-1 text-destructive">
+              <p role="alert" className="mt-1.5 break-words text-[11.5px] leading-[16px] text-destructive">
                 {error ?? status.error}
               </p>
             )}
