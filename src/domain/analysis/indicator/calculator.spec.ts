@@ -180,6 +180,10 @@ describe('statistics', () => {
     expect((await calc("AVERAGE(CLOSE('AAPL', '1d'))")).value).toBe(124.5)
   })
 
+  it('SMA without a period throws', async () => {
+    await expect(calc("SMA(CLOSE('AAPL', '1d'))")).rejects.toThrow('SMA requires')
+  })
+
   it('SMA insufficient data throws', async () => {
     await expect(calc("SMA(CLOSE('AAPL', '1d'), 100)")).rejects.toThrow('at least 100')
   })

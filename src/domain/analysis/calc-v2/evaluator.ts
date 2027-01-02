@@ -215,7 +215,13 @@ export async function evaluate(program: Program, deps: CalcDeps, opts: EvalOpts 
     }
     if (e.args.some((a) => a.name)) throw new CalcError({ kind: 'type', message: `${e.callee}(...) takes positional arguments only`, line: e.pos.line, col: e.pos.col })
     const args = await Promise.all(e.args.map((a) => evalExpr(a.value)))
-    return spec(e.callee, args, e.pos.line)
+    try {
+      return spec(e.callee, args, e.pos.line)
+    } catch (err) {
+      if (err instanceof CalcError) throw err
+      // The indicator refused its input (a period of 0 or 10.5, no volume, …).
+      throw new CalcError({ kind: 'type', message: `${e.callee}: ${err instanceof Error ? err.message : String(err)}`, line: e.pos.line, col: e.pos.col })
+    }
   }
 
   for (const b of program.bindings) {
@@ -312,7 +318,7 @@ function buildFunctions(): Record<string, Fn> {
     rsi: (f, a, l) => { arity(a, 1, 2, f, l); const c = col(a[0], f, 1, l), p = a[1] ? num(a[1], f, 2, l) : 14; needBars(c, p + 1, f, l); return n(Tech.RSI(c, p)) },
     bbands: (f, a, l) => { arity(a, 2, 3, f, l); const c = col(a[0], f, 1, l), p = num(a[1], f, 2, l), s = a[2] ? num(a[2], f, 3, l) : 2; needBars(c, p, f, l); return rec(Tech.BBANDS(c, p, s) as unknown as Record<string, number>) },
     macd: (f, a, l) => { arity(a, 4, 4, f, l); const c = col(a[0], f, 1, l), fa = num(a[1], f, 2, l), sl = num(a[2], f, 3, l), si = num(a[3], f, 4, l); needBars(c, sl + si, f, l); return rec(Tech.MACD(c, fa, sl, si) as unknown as Record<string, number>) },
-    atr: (f, a, l) => { arity(a, 4, 4, f, l); const h = col(a[0], f, 1, l), lo = col(a[1], f, 2, l), c = col(a[2], f, 3, l), p = num(a[3], f, 4, l); needBars(c, p, f, l); return n(Tech.ATR(h, lo, c, p)) },
+    atr: (f, a, l) => { arity(a, 4, 4, f, l); const h = col(a[0], f, 1, l), lo = col(a[1], f, 2, l), c = col(a[2], f, 3, l), p = num(a[3], f, 4, l); needBars(c, p + 1, f, l); return n(Tech.ATR(h, lo, c, p)) },
     rvol: (f, a, l) => { arity(a, 1, 2, f, l); const v = col(a[0], f, 1, l), p = a[1] ? num(a[1], f, 2, l) : 20; needBars(v, p + 1, f, l); return n(Tech.RVOL(v, p)) },
     obv: (f, a, l) => { arity(a, 2, 2, f, l); return n(Tech.OBV(col(a[0], f, 1, l), col(a[1], f, 2, l))) },
     mfi: (f, a, l) => { arity(a, 4, 5, f, l); const h = col(a[0], f, 1, l), lo = col(a[1], f, 2, l), c = col(a[2], f, 3, l), v = col(a[3], f, 4, l), p = a[4] ? num(a[4], f, 5, l) : 14; needBars(c, p + 1, f, l); return n(Tech.MFI(h, lo, c, v, p)) },
