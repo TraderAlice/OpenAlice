@@ -1946,6 +1946,8 @@ html[lang="ja"] .oa-onboarding-title {
 /* Compact notification content. Sonner remains the positioning/motion owner. */
 [data-sonner-toaster] { font-family: var(--font-sans); }
 [data-sonner-toast] { width: var(--width); }
+/* Toasts can sit over a draggable header row, which would swallow their clicks. */
+[data-sonner-toast] { -webkit-app-region: no-drag; }
 .oa-notification {
   position: relative;
   width: 100%;
