@@ -11,6 +11,7 @@ import type { Hono } from 'hono'
 
 const MSG_WEB_REQUEST = 'openalice:web:request'
 const MSG_WEB_RESPONSE = 'openalice:web:response'
+const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304])
 
 interface WebRequestMessage {
   readonly type: typeof MSG_WEB_REQUEST
@@ -51,7 +52,9 @@ export function attachWebIpc(app: Hono): AttachedWebIpc {
         const res = await app.fetch(req, {
           incoming: { socket: { remoteAddress: '127.0.0.1' } },
         } as never)
-        const body = Buffer.from(await res.arrayBuffer())
+        const body = NULL_BODY_STATUSES.has(res.status)
+          ? null
+          : Buffer.from(await res.arrayBuffer())
         process.send?.({
           type: MSG_WEB_RESPONSE,
           id: msg.id,
