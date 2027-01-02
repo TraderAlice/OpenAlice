@@ -23,7 +23,13 @@ describe('Migration 0049_single_omp_acp_harness', () => {
     await mkdir(join(wsDir, '.alice', 'template-upgrade', 'transaction'), { recursive: true })
     await mkdir(join(wsDir, '.alice', 'alice-harness-upgrade'), { recursive: true })
     await mkdir(join(wsDir, '.alice', 'sessions'), { recursive: true })
+    await mkdir(join(wsDir, '.alice', 'issues'), { recursive: true })
     await mkdir(join(launcherRoot, 'state', 'sessions'), { recursive: true })
+
+    await writeFile(
+      join(wsDir, '.alice', 'issues', 'daily-scan.md'),
+      '---\nid: daily-scan\ntitle: Daily Scan\nagent: pi\n---\nRun scan.\n',
+    )
 
     await writeFile(
       join(userDataHome, 'data', 'preferences.json'),
@@ -82,9 +88,10 @@ describe('Migration 0049_single_omp_acp_harness', () => {
     await writeFile(
       join(launcherRoot, 'state', 'sessions', 'chat-1.json'),
       JSON.stringify({
-        sessions: [
-          { id: 's1', resumeId: 'res-pi', agent: 'pi' },
-          { id: 's2', resumeId: 'res-claude', agent: 'claude' },
+        version: 4,
+        records: [
+          { id: 's1', resumeId: 'res-pi', wsId: 'chat-1', agent: 'pi', agentSessionId: 'old-pi-sess' },
+          { id: 's2', resumeId: 'res-claude', wsId: 'chat-1', agent: 'claude', agentSessionId: 'claude-sess-1' },
         ],
       }),
     )
@@ -145,7 +152,13 @@ describe('Migration 0049_single_omp_acp_harness', () => {
     ])
 
     const sessions = JSON.parse(await readFile(join(launcherRoot, 'state', 'sessions', 'chat-1.json'), 'utf8'))
-    expect(sessions.sessions.map((s: { agent: string }) => s.agent)).toEqual(['omp', 'claude'])
+    expect(sessions.records).toEqual([
+      { id: 's1', resumeId: 'res-pi', wsId: 'chat-1', agent: 'omp' },
+      { id: 's2', resumeId: 'res-claude', wsId: 'chat-1', agent: 'claude', agentSessionId: 'claude-sess-1' },
+    ])
+
+    const issueRaw = await readFile(join(wsDir, '.alice', 'issues', 'daily-scan.md'), 'utf8')
+    expect(issueRaw).toContain('agent: omp\n')
 
     // Second run is a clean idempotent no-op
     await run()

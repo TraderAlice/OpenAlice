@@ -76,16 +76,20 @@ async function readJsonObj(path: string): Promise<Record<string, unknown> | null
   }
 }
 
-async function writeJsonAtomic(path: string, data: unknown): Promise<void> {
+async function writeTextAtomic(path: string, content: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
   const temp = `${path}.${process.pid}.${Date.now()}.tmp`
   try {
-    await writeFile(temp, `${JSON.stringify(data, null, 2)}\n`)
+    await writeFile(temp, content)
     await rename(temp, path)
   } catch (err) {
     await unlink(temp).catch(() => undefined)
     throw err
   }
+}
+
+async function writeJsonAtomic(path: string, data: unknown): Promise<void> {
+  await writeTextAtomic(path, `${JSON.stringify(data, null, 2)}\n`)
 }
 
 async function migratePreferencesFile(userDataHome: string): Promise<boolean> {
@@ -178,6 +182,39 @@ async function migrateWorkspaceDir(wsDir: string): Promise<void> {
 
   // 3. Migrate `.alice/sessions/*.json` dossier files if present.
   await migrateSessionDossierDir(join(wsDir, '.alice', 'sessions'))
+
+  // 4. Migrate `.alice/issues/*.md` frontmatter `agent: pi | grok` -> `agent: omp`.
+  await migrateWorkspaceIssueFrontmatter(join(wsDir, '.alice', 'issues'))
+}
+
+async function migrateWorkspaceIssueFrontmatter(issuesDir: string): Promise<void> {
+  let entries
+  try {
+    entries = await readdir(issuesDir, { withFileTypes: true })
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw err
+  }
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+    const filePath = join(issuesDir, entry.name)
+    let raw: string
+    try {
+      raw = await readFile(filePath, 'utf8')
+    } catch {
+      continue
+    }
+    const fmMatch = /^---\r?\n([\s\S]*?\r?\n)---(\r?\n|$)/.exec(raw)
+    if (!fmMatch || !fmMatch[1]) continue
+    const replacedFm = fmMatch[1].replace(
+      /^(\s*agent:\s*)(['"]?)(pi|grok)\2(\s*)$/gm,
+      '$1omp$4',
+    )
+    if (replacedFm !== fmMatch[1]) {
+      const updated = `---\n${replacedFm.replace(/\r\n/g, '\n')}---${fmMatch[2]}${raw.slice(fmMatch[0].length)}`
+      await writeTextAtomic(filePath, updated)
+    }
+  }
 }
 
 async function migrateSessionDossierDir(dir: string): Promise<void> {
@@ -196,14 +233,18 @@ async function migrateSessionDossierDir(dir: string): Promise<void> {
     let changed = false
     if (typeof doc['agent'] === 'string' && RETIRED_TO_OMP.has(doc['agent'].trim())) {
       doc['agent'] = 'omp'
+      delete doc['agentSessionId']
       changed = true
     }
-    if (Array.isArray(doc['sessions'])) {
-      for (const item of doc['sessions']) {
+    for (const listKey of ['records', 'sessions'] as const) {
+      const list = doc[listKey]
+      if (!Array.isArray(list)) continue
+      for (const item of list) {
         if (item && typeof item === 'object' && !Array.isArray(item)) {
           const row = item as Record<string, unknown>
           if (typeof row['agent'] === 'string' && RETIRED_TO_OMP.has(row['agent'].trim())) {
             row['agent'] = 'omp'
+            delete row['agentSessionId']
             changed = true
           }
         }
