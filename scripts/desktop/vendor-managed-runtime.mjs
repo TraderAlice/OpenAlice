@@ -11,34 +11,10 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 const repoRoot = resolve(__dirname, '..', '..')
 const vendorRoot = resolve(repoRoot, 'vendor')
-const piRoot = resolve(vendorRoot, 'pi')
 const manifestPath = resolve(vendorRoot, 'manifest.json')
-const piCliPath = resolve(
-  piRoot,
-  'node_modules',
-  '@earendil-works',
-  'pi-coding-agent',
-  'dist',
-  'cli.js',
-)
 
 const knownArgs = new Set(['--force', '--help', '-h'])
 let force = false
-
-const PI_VERSION = '0.83.0'
-const PI_RELEASE_BASE = `https://github.com/earendil-works/pi/releases/download/v${PI_VERSION}`
-const PI_ASSETS = [
-  {
-    name: 'package.json',
-    url: `${PI_RELEASE_BASE}/pi-coding-agent-install-package.json`,
-    sha256: '41f07a3eb41227905ac436ad41d949e4589dcc34c15454d718f85f399b533cb6',
-  },
-  {
-    name: 'package-lock.json',
-    url: `${PI_RELEASE_BASE}/pi-coding-agent-install-package-lock.json`,
-    sha256: 'f5cb41dcfc60561ba54490b49c17beecec202900f73eb5f104b34f8b2a79a0af',
-  },
-]
 
 const PORTABLE_GIT_VERSION = '2.55.0.2'
 const PORTABLE_GIT_TAG = 'v2.55.0.windows.2'
@@ -162,7 +138,7 @@ Options:
 async function main() {
   parseArgs(process.argv.slice(2))
   await mkdir(vendorRoot, { recursive: true })
-  await vendorPi()
+  await rm(resolve(vendorRoot, 'pi'), { recursive: true, force: true })
   const searchToolsSpec = await vendorManagedSearchTools()
   const gitSpec = await vendorWindowsGit()
   await writeManifest(gitSpec, searchToolsSpec)
@@ -182,40 +158,6 @@ function parseArgs(argv) {
     printHelp()
     process.exit(1)
   }
-}
-
-async function vendorPi() {
-  const existingManifest = readManifest()
-  if (
-    !force &&
-    existingManifest?.pi?.version === PI_VERSION &&
-    existingManifest?.pi?.mode === 'npm' &&
-    existsSync(piCliPath)
-  ) {
-    console.log(`[vendor-runtime] Pi ${PI_VERSION} already present at ${relativeForLog(piCliPath)}`)
-    return
-  }
-
-  console.log(`[vendor-runtime] preparing Pi ${PI_VERSION} npm runtime`)
-  await rm(piRoot, { recursive: true, force: true })
-  await mkdir(piRoot, { recursive: true })
-
-  for (const asset of PI_ASSETS) {
-    const bytes = await download(asset.url)
-    verifySha256(bytes, asset.sha256, asset.url)
-    await writeFile(resolve(piRoot, asset.name), bytes)
-  }
-
-  run('npm ci for managed Pi', 'npm', [
-    'ci',
-    '--omit=dev',
-    '--ignore-scripts',
-  ], { cwd: piRoot, shell: process.platform === 'win32' })
-
-  if (!existsSync(piCliPath)) {
-    throw new Error(`managed Pi CLI missing after npm ci: ${piCliPath}`)
-  }
-  console.log(`[vendor-runtime] Pi CLI -> ${relativeForLog(piCliPath)}`)
 }
 
 async function vendorWindowsGit() {
@@ -422,13 +364,10 @@ function readManifest() {
  * @returns {any}
  */
 export function buildVendorRuntimeManifest(gitSpec = null, searchToolsSpec = null) {
+  /** @type {Record<string, any>} */
   const manifest = {
-    pi: {
-      version: PI_VERSION,
-      mode: 'npm',
-      root: 'vendor/pi',
-      cli: relativeForManifest(piCliPath),
-      node: 'electron',
+    omp: {
+      mode: 'on-demand',
     },
   }
   if (searchToolsSpec) {

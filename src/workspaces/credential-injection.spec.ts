@@ -149,8 +149,8 @@ describe('credentialToWorkspaceAiCred', () => {
     })
   })
 
-  describe('opencode / pi → supports selectable provider wires', () => {
-    for (const agent of ['opencode', 'pi']) {
+  describe('omp → supports selectable provider wires with model registration', () => {
+    for (const agent of ['omp']) {
       it(`${agent}: leaves an unknown model's context to the native runtime`, () => {
         const cred = credentialToWorkspaceAiCred(chatOnlyGateway, agent, { model: 'some-model' })!
         expect(cred.wireShape).toBe('openai-chat')
@@ -197,7 +197,7 @@ describe('credentialToWorkspaceAiCred', () => {
   })
 
   it('repairs legacy MiniMax OpenAI selections and rejects other incompatible wires', () => {
-    for (const agent of ['opencode', 'pi']) {
+    for (const agent of ['opencode', 'omp']) {
       const repaired = credentialToWorkspaceAiCred(minimaxIntl, agent, {
         model: 'MiniMax-M3',
         wireShape: 'openai-chat',
@@ -211,20 +211,18 @@ describe('credentialToWorkspaceAiCred', () => {
     expect(credentialToWorkspaceAiCred(minimaxIntl, 'codex', { wireShape: 'anthropic' })).toBeNull()
   })
 
-  it('lets unknown opencode/Pi models override reasoning and context explicitly', () => {
-    const cred = credentialToWorkspaceAiCred(chatOnlyGateway, 'pi', {
+  it('lets unknown omp models override reasoning and context explicitly', () => {
+    const cred = credentialToWorkspaceAiCred(chatOnlyGateway, 'omp', {
       model: 'some-model',
       contextWindow: 256_000,
       reasoning: true,
     })!
     expect(cred.contextWindow).toBe(256_000)
     expect(cred.reasoning).toBe(true)
-    expect(credentialToWorkspaceAiCred(chatOnlyGateway, 'opencode', { reasoning: true })?.reasoning)
-      .toBe(true)
   })
 
   it('auto-registers known model reasoning and caps context at the provider limit', () => {
-    expect(credentialToWorkspaceAiCred(googleKey, 'pi', {
+    expect(credentialToWorkspaceAiCred(googleKey, 'omp', {
       model: 'gemini-3.1-flash-lite',
       contextWindow: 1_000_000,
       reasoning: false,
@@ -233,7 +231,7 @@ describe('credentialToWorkspaceAiCred', () => {
       reasoning: true,
     })
 
-    expect(credentialToWorkspaceAiCred(minimaxIntl, 'opencode', {
+    expect(credentialToWorkspaceAiCred(minimaxIntl, 'omp', {
       model: 'MiniMax-M2.7',
       contextWindow: 1_000_000,
     })).toMatchObject({
@@ -243,7 +241,7 @@ describe('credentialToWorkspaceAiCred', () => {
   })
 
   it('keeps registered provider defaults descriptive until effort is explicit', () => {
-    for (const agent of ['claude', 'opencode', 'pi']) {
+    for (const agent of ['claude', 'opencode', 'omp']) {
       expect(credentialToWorkspaceAiCred(anthropicKey, agent, {
         model: 'claude-sonnet-4-6',
       })).not.toHaveProperty('reasoningEffort')
@@ -258,7 +256,7 @@ describe('credentialToWorkspaceAiCred', () => {
   })
 
   it('does not fabricate an effort tier for a provider with only a thinking switch', () => {
-    expect(credentialToWorkspaceAiCred(longcatKey, 'pi', {
+    expect(credentialToWorkspaceAiCred(longcatKey, 'omp', {
       model: 'LongCat-2.0',
     })).not.toHaveProperty('reasoningEffort')
   })
@@ -278,13 +276,13 @@ describe('credentialToWorkspaceAiCred', () => {
       baseUrl: 'https://openrouter.ai/api/v1',
       wireShape: 'openai-responses',
     })
-    expect(credentialToWorkspaceAiCred(openrouterKey, 'pi', {
+    expect(credentialToWorkspaceAiCred(openrouterKey, 'omp', {
       model: 'anthropic/claude-sonnet-5',
     })).toMatchObject({
       baseUrl: 'https://openrouter.ai/api/v1',
       wireShape: 'openai-chat',
     })
-    expect(credentialToWorkspaceAiCred(openrouterKey, 'grok', {
+    expect(credentialToWorkspaceAiCred(openrouterKey, 'opencode', {
       model: 'openai/gpt-5.6-sol',
     })).toMatchObject({
       baseUrl: 'https://openrouter.ai/api/v1',
@@ -292,8 +290,8 @@ describe('credentialToWorkspaceAiCred', () => {
     })
   })
 
-  it('injects Google through the native wire for opencode and Pi only', () => {
-    for (const agent of ['opencode', 'pi']) {
+  it('injects Google through the native wire for opencode and omp', () => {
+    for (const agent of ['opencode', 'omp']) {
       expect(credentialToWorkspaceAiCred(googleKey, agent, { model: 'gemini-3.1-flash-lite' })).toMatchObject({
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
         apiKey: 'AQ.google',
@@ -377,12 +375,12 @@ describe('injectWorkspaceCredentials', () => {
   it('resolves the credential model when a creation default does not pin one', async () => {
     const calls: WriteCall[] = []
     const reg = new AdapterRegistry()
-    reg.register(stubAdapter('opencode', calls))
+    reg.register(stubAdapter('omp', calls))
     const { logger } = fakeLogger()
 
     await injectWorkspaceCredentials({
       dir: '/ws',
-      agentCredentials: { opencode: { credentialSlug: 'openai-1' } },
+      agentCredentials: { omp: { credentialSlug: 'openai-1' } },
       adapterRegistry: reg,
       credentials: {
         'openai-1': { ...openaiKey, lastModel: 'gpt-5.5' },
@@ -396,14 +394,14 @@ describe('injectWorkspaceCredentials', () => {
   it('applies an unknown-model override only to the model it was decided for', async () => {
     const calls: WriteCall[] = []
     const reg = new AdapterRegistry()
-    reg.register(stubAdapter('pi', calls))
+    reg.register(stubAdapter('omp', calls))
     const { logger } = fakeLogger()
     const custom = { ...chatOnlyGateway, lastModel: 'current-model' }
 
     await injectWorkspaceCredentials({
       dir: '/ws',
       agentCredentials: {
-        pi: {
+        omp: {
           credentialSlug: 'custom-1',
           reasoning: false,
           reasoningModel: 'previous-model',
@@ -491,9 +489,8 @@ describe('compatibleCredentials', () => {
     expect(compatibleCredentials(vault, 'agy').map(([s]) => s)).toEqual(['google-1'])
   })
 
-  it('opencode/pi/omp accept every supported wire including native Google', () => {
+  it('opencode and omp accept every supported wire including native Google', () => {
     expect(compatibleCredentials(vault, 'opencode').map(([s]) => s)).toEqual(['anthropic-1', 'openai-1', 'custom-1', 'google-1'])
-    expect(compatibleCredentials(vault, 'pi').map(([s]) => s)).toEqual(['anthropic-1', 'openai-1', 'custom-1', 'google-1'])
     expect(compatibleCredentials(vault, 'omp').map(([s]) => s)).toEqual(['anthropic-1', 'openai-1', 'custom-1', 'google-1'])
   })
 

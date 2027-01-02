@@ -7,7 +7,6 @@ import { terminateProcessTree } from '@traderalice/guardian-runtime'
 import { detectAgentBinary } from './agent-detect.js'
 import { buildSpawnEnv } from './spawn-env.js'
 import { resolveLaunchCommand } from './win-command.js'
-import { runtimeProfileFromEnv } from '../core/runtime-profile.js'
 import { discoveredModelSchema, type DiscoveredModel } from '../ai-providers/discovered-model.js'
 import { MODEL_REASONING_EFFORTS, type ModelReasoningEffort } from '../ai-providers/model-semantics.js'
 
@@ -55,7 +54,13 @@ export function parseNativeModels(kind: string, value: unknown): DiscoveredModel
     const id = typeof m.selector === 'string' ? m.selector : `${provider}/${parsed.id}`
     const capabilities = optionalObject(m.capabilities)
     const limits = optionalObject(m.limit)
-    const levels = kind === 'opencode' ? (m.variants === undefined ? undefined : efforts(Object.keys(optionalObject(m.variants)))) : kind === 'pi' ? piEfforts(m) : efforts(m.thinking)
+    const levels = kind === 'opencode'
+      ? (m.variants === undefined ? undefined : efforts(Object.keys(optionalObject(m.variants))))
+      : Array.isArray(m.thinking)
+        ? efforts(m.thinking)
+        : m.thinkingLevelMap !== undefined
+          ? piEfforts(m)
+          : undefined
     const reasoning = bool(kind === 'opencode' ? capabilities.reasoning : m.reasoning)
     const contextWindow = positive(kind === 'opencode' ? limits.context : m.contextWindow)
     const maxOutputTokens = positive(kind === 'opencode' ? limits.output : m.maxTokens)
@@ -89,7 +94,6 @@ export function parseNativeModelText(kind: string, stdout: string): DiscoveredMo
   const models: DiscoveredModel[] = []
   for (const line of text.split('\n')) {
     const match = kind === 'cursor' ? /^([\w./:[\]-]+) - (.+)$/.exec(line.trim())
-      : kind === 'grok' ? /^\s*[-*] ([\w./:-]+)(?:\s+\(default\))?\s*$/.exec(line)
       : /^([\w./:-]+)\t(.+)$/.exec(line)
     if (match) models.push({ id: match[1]!, label: (match[2] ?? match[1]!).replace(/ \(current, default\)$| \(default\)$/, '') })
   }
@@ -158,9 +162,7 @@ export async function discoverNativeModels(agent: string, binaryName: string, cw
   const env = buildSpawnEnv(process.env, {}, cwd)
   const binary = detectAgentBinary(agent, binaryName, { env })
   if (!binary.path) throw new Error('Agent runtime is not installed')
-  const profile = runtimeProfileFromEnv(env)
-  const head = agent === 'pi' && profile.managedPiPath === binary.path && profile.managedPiNodePath
-    ? [profile.managedPiNodePath, binary.path] : [binary.path]
+  const head = [binary.path]
   if (agent === 'codex') {
     const models: DiscoveredModel[] = []
     let page = 0
@@ -189,14 +191,6 @@ export async function discoverNativeModels(agent: string, binaryName: string, cw
       if (response.request_id !== 'models') return
       if (response.subtype === 'error') throw new Error('Model query failed')
       return parseNativeModels(agent, object.parse(response.response).models)
-    },
-  })
-  if (agent === 'pi') return queryNativeModels({ argv: [...head, '--mode', 'rpc', '--no-session'], cwd,
-    initial: { id: 'models', type: 'get_available_models' },
-    onFrame(frame) {
-      if (frame.type !== 'response' || frame.id !== 'models') return
-      if (frame.success === false) throw new Error('Model query failed')
-      return parseNativeModels(agent, object.parse(frame.data).models)
     },
   })
   const args = agent === 'omp' ? ['models', '--json'] : agent === 'opencode' ? ['models', '--verbose'] : ['models']

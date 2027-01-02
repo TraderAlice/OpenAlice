@@ -124,129 +124,127 @@ export type CreateResult =
   | { readonly ok: true; readonly workspace: Workspace }
   | { readonly ok: false; readonly status: number; readonly error: CreateError };
 
-export type TemplateUpgradeFileStatus = 'ready' | 'preserved' | 'conflict' | 'unchanged'
-export type TemplateUpgradeResolution = 'workspace' | 'template'
-
-export interface TemplateUpgradeFilePlan {
-  readonly basePreview?: string | null
-  readonly baseTruncated?: boolean
-  readonly mergedPreview?: string
-  readonly mergedTruncated?: boolean
-  readonly path: string
-  readonly status: TemplateUpgradeFileStatus
-  readonly operation: 'add' | 'update' | 'remove' | 'keep' | 'none'
-  readonly currentPreview: string | null
-  readonly templatePreview: string | null
-  readonly currentTruncated: boolean
-  readonly templateTruncated: boolean
-  readonly canUseTemplate: boolean
-  readonly note?: string
+export interface WorkspaceRuntimeActivitySummary {
+  readonly busy: boolean
+  readonly sessions: readonly {
+    readonly sessionId: string
+    readonly resumeId: string
+    readonly name: string
+    readonly agent: string
+    readonly surface: 'terminal' | 'webpi'
+    readonly startedAt: number | null
+  }[]
+  readonly headless: readonly {
+    readonly taskId: string | null
+    readonly agent: string
+    readonly startedAt: number
+  }[]
 }
 
-export interface TemplateUpgradePlan {
-  readonly update: { status: 'available' | 'current' | 'blocked' | 'unknown'; reason: string }
-  readonly workspaceId: string
-  readonly template: string
-  readonly fromVersion: string
-  readonly toVersion: string
-  readonly strategy: 'managed-context'
-  readonly planDigest: string
-  readonly source: 'recorded-baseline' | 'legacy-root-commit'
-  readonly blocked: boolean
-  readonly blockers: readonly string[]
-  readonly activity: {
-    readonly busy: boolean
-    readonly sessions: readonly {
-      readonly sessionId: string
-      readonly resumeId: string
-      readonly name: string
-      readonly agent: string
-      readonly surface: 'terminal' | 'webpi'
-      readonly startedAt: number | null
-    }[]
-    readonly headless: readonly {
-      readonly taskId: string | null
-      readonly agent: string
-      readonly startedAt: number
-    }[]
-  }
-  readonly files: readonly TemplateUpgradeFilePlan[]
-  readonly summary: {
-    readonly ready: number
-    readonly preserved: number
-    readonly conflicts: number
-    readonly unchanged: number
-  }
+export interface SkillProjectionRequest {
+  readonly skill: string
+  readonly action: 'install' | 'update' | 'remove' | 'restore'
 }
 
-export interface TemplateUpgradeResult {
-  readonly workspaceId: string
-  readonly fromVersion: string
-  readonly toVersion: string
-  readonly commit: string
-  readonly changedPaths: readonly string[]
-  readonly keptPaths: readonly string[]
-}
+export type AliceHarnessSyncResult =
+  | { readonly status: 'current'; readonly version: string }
+  | {
+      readonly status: 'updated'
+      readonly fromVersion: string | null
+      readonly toVersion: string
+      readonly changedPaths: readonly string[]
+    }
 
-export class TemplateUpgradeApiError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly status: number,
-    readonly plan?: TemplateUpgradePlan,
-  ) {
-    super(message)
-    this.name = 'TemplateUpgradeApiError'
-  }
-}
-
-export interface SkillProjectionRequest { skill: string; action: 'install' | 'update' | 'remove' | 'restore' }
-
-export async function getTemplateUpgradePlan(wsId: string, layer: 'template' | 'alice-harness' = 'template', projection?: SkillProjectionRequest): Promise<TemplateUpgradePlan> {
-  const res = await fetch(`/api/workspaces/${encodeURIComponent(wsId)}/${layer}-upgrade${projection ? `?${new URLSearchParams({ ...projection })}` : ''}`)
-  const body = await res.json().catch(() => ({})) as {
-    plan?: TemplateUpgradePlan
-    error?: string
-    message?: string
-  }
-  if (!res.ok || !body.plan) {
-    throw new TemplateUpgradeApiError(
-      body.error ?? 'upgrade_plan_failed',
-      body.message ?? `Template upgrade preview failed: HTTP ${res.status}`,
-      res.status,
-      body.plan,
-    )
-  }
-  return body.plan
-}
-
-export async function applyTemplateUpgrade(
+export async function syncWorkspaceAliceHarness(
   wsId: string,
-  planDigest: string,
-  resolutions: Readonly<Record<string, TemplateUpgradeResolution>>,
-  layer: 'template' | 'alice-harness' = 'template',
   projection?: SkillProjectionRequest,
-): Promise<TemplateUpgradeResult> {
-  const res = await fetch(`/api/workspaces/${encodeURIComponent(wsId)}/${layer}-upgrade`, {
+): Promise<{ result: AliceHarnessSyncResult; workspace: Workspace }> {
+  const res = await fetch(`/api/workspaces/${encodeURIComponent(wsId)}/alice-harness/sync`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ planDigest, resolutions, ...(projection ? { projection } : {}) }),
+    body: JSON.stringify(projection ? { projection } : {}),
   })
-  const body = await res.json().catch(() => ({})) as {
-    result?: TemplateUpgradeResult
-    plan?: TemplateUpgradePlan
+  const body = (await res.json().catch(() => ({}))) as {
+    result?: AliceHarnessSyncResult
+    workspace?: Workspace
     error?: string
     message?: string
   }
   if (!res.ok || !body.result) {
-    throw new TemplateUpgradeApiError(
-      body.error ?? 'upgrade_apply_failed',
-      body.message ?? `Template upgrade failed: HTTP ${res.status}`,
-      res.status,
-      body.plan,
-    )
+    throw new Error(body.message ?? body.error ?? `Skill sync failed: HTTP ${res.status}`)
   }
-  return body.result
+  return { result: body.result, workspace: body.workspace! }
+}
+
+export type OmpInstallOrigin =
+  | 'managed'
+  | 'homebrew'
+  | 'mise'
+  | 'npm'
+  | 'bun'
+  | 'nix'
+  | 'installer'
+  | 'checkout'
+  | 'other'
+
+export type OmpOfferKind =
+  | { readonly kind: 'install' }
+  | {
+      readonly kind: 'takeover'
+      readonly origin: Exclude<OmpInstallOrigin, 'managed' | 'nix' | 'checkout'>
+      readonly path: string
+      readonly version: string | null
+    }
+
+export interface ManagedOmpStatus {
+  readonly managed: boolean
+  readonly activePath: string | null
+  readonly activeVersion: string | null
+  readonly origin: OmpInstallOrigin | null
+  readonly external: {
+    readonly path: string
+    readonly origin: OmpInstallOrigin
+    readonly version: string | null
+  } | null
+  readonly offer: OmpOfferKind | null
+  readonly installing: boolean
+  readonly lastCheckedAt: string | null
+  readonly updateAvailable: string | null
+  readonly error: string | null
+}
+
+export async function getManagedOmpStatus(): Promise<ManagedOmpStatus> {
+  const res = await fetch('/api/workspaces/omp/status')
+  if (!res.ok) throw new Error(`load Managed omp status failed: ${res.status}`)
+  return (await res.json()) as ManagedOmpStatus
+}
+
+export async function installManagedOmp(): Promise<ManagedOmpStatus> {
+  const res = await fetch('/api/workspaces/omp/install', { method: 'POST' })
+  const body = (await res.json().catch(() => ({}))) as ManagedOmpStatus & { error?: string }
+  if (!res.ok) throw new Error(body.error ?? `install Managed omp failed: ${res.status}`)
+  return body
+}
+
+export async function checkManagedOmpUpdates(): Promise<ManagedOmpStatus> {
+  const res = await fetch('/api/workspaces/omp/check', { method: 'POST' })
+  const body = (await res.json().catch(() => ({}))) as ManagedOmpStatus & { error?: string }
+  if (!res.ok) throw new Error(body.error ?? `check Managed omp updates failed: ${res.status}`)
+  return body
+}
+
+export async function dismissManagedOmpOffer(): Promise<ManagedOmpStatus> {
+  const res = await fetch('/api/workspaces/omp/dismiss-offer', { method: 'POST' })
+  const body = (await res.json().catch(() => ({}))) as ManagedOmpStatus & { error?: string }
+  if (!res.ok) throw new Error(body.error ?? `dismiss Managed omp offer failed: ${res.status}`)
+  return body
+}
+
+export async function stopManagingOmp(): Promise<ManagedOmpStatus> {
+  const res = await fetch('/api/workspaces/omp/stop', { method: 'POST' })
+  const body = (await res.json().catch(() => ({}))) as ManagedOmpStatus & { error?: string }
+  if (!res.ok) throw new Error(body.error ?? `stop Managed omp failed: ${res.status}`)
+  return body
 }
 
 export interface HarnessSourceUpgradePlan {
@@ -263,7 +261,7 @@ export interface HarnessSourceUpgradePlan {
   readonly planDigest: string
   readonly blocked: boolean
   readonly blockers: readonly string[]
-  readonly activity: TemplateUpgradePlan['activity']
+  readonly activity: WorkspaceRuntimeActivitySummary
   readonly changedPaths: readonly string[]
   readonly conflictedPaths: readonly string[]
 }
@@ -358,8 +356,8 @@ export interface WorkspaceAbsorbPlan {
   readonly blocked: boolean
   readonly blockers: readonly string[]
   readonly activity: {
-    readonly source: TemplateUpgradePlan['activity']
-    readonly target: TemplateUpgradePlan['activity']
+    readonly source: WorkspaceRuntimeActivitySummary
+    readonly target: WorkspaceRuntimeActivitySummary
   }
   readonly sourceInventory: {
     readonly sessions: number
@@ -559,7 +557,7 @@ export interface AgentCapabilities {
   readonly aiProvider?: AgentProviderCapabilities;
 }
 
-export type WebSessionWire = 'pi-rpc' | 'acp' | 'claude-stream-json' | 'codex-app-server';
+export type WebSessionWire = 'pi-rpc' | 'acp';
 
 export interface WebSurfaceCapability {
   readonly wire: WebSessionWire;

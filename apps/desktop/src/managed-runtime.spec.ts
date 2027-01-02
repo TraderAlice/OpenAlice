@@ -12,15 +12,10 @@ function touch(path: string): void {
 }
 
 describe('resolveManagedRuntimeEnv', () => {
-  it('publishes managed Pi and complete macOS search tools', () => {
+  it('publishes managed Node and complete macOS search tools without bundling vendor/pi', () => {
     const appHome = mkdtempSync(join(tmpdir(), 'openalice-managed-runtime-mac-'))
     try {
-      const piCli = join(
-        appHome,
-        'vendor/pi/node_modules/@earendil-works/pi-coding-agent/dist/cli.js',
-      )
       const toolsBin = join(appHome, 'vendor/tools/darwin-arm64/bin')
-      touch(piCli)
       touch(join(toolsBin, 'fd'))
       touch(join(toolsBin, 'rg'))
 
@@ -32,8 +27,7 @@ describe('resolveManagedRuntimeEnv', () => {
         execPath: '/Applications/OpenAlice.app/Contents/MacOS/OpenAlice',
       })
 
-      expect(env.OPENALICE_MANAGED_PI_PATH).toBe(piCli)
-      expect(env.OPENALICE_MANAGED_PI_NODE_PATH).toContain('/Applications/OpenAlice.app')
+      expect(env.OPENALICE_MANAGED_NODE_PATH).toContain('/Applications/OpenAlice.app')
       expect(env.OPENALICE_MANAGED_TOOLCHAIN_PATH).toBe(toolsBin)
     } finally {
       rmSync(appHome, { recursive: true, force: true })

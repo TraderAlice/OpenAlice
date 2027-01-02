@@ -149,7 +149,7 @@ const runtimeAgents: AgentInfo[] = [
     ...(id === 'pi'
       ? { web: { wire: 'pi-rpc' as const, permissionPrompts: false, freshSession: true } }
       : id === 'claude'
-        ? { web: { wire: 'claude-stream-json' as const, permissionPrompts: true, freshSession: true } }
+        ? { web: { wire: 'acp' as const, permissionPrompts: true, freshSession: true } }
         : {}),
     ...(id !== 'shell'
       ? {

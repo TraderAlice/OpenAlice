@@ -63,6 +63,8 @@ for (const required of [
   'templates/chat/bootstrap.mjs',
   'templates/auto-quant-v2/bootstrap.mjs',
   'src/workspaces/cli/bin/pi-session-provider.ts',
+  'src/workspaces/cli/bin/openalice-acp-runner.mjs',
+  'src/workspaces/cli/bin/openalice-mcp-stdio.mjs',
   'default/datafeeds/yfinance.ts',
   'default/newsfeeds/yfinance.ts',
   'default/brokers/ibkr/index.ts',
@@ -212,10 +214,12 @@ async function copyTree(relativePath: string): Promise<void> {
 async function materializeWorkspaceCli(): Promise<void> {
   const destination = join(resourceRoot, 'src/workspaces/cli/bin')
   await mkdir(destination, { recursive: true })
-  await cp(
-    join(repositoryRoot, 'src/workspaces/cli/bin/pi-session-provider.ts'),
-    join(destination, 'pi-session-provider.ts'),
-  )
+  for (const script of ['pi-session-provider.ts', 'openalice-acp-runner.mjs', 'openalice-mcp-stdio.mjs']) {
+    await cp(
+      join(repositoryRoot, 'src/workspaces/cli/bin', script),
+      join(destination, script),
+    )
+  }
   for (const binary of ['alice', 'alice-workspace', 'alice-uta', 'traderhub']) {
     const launcher = `#!/bin/sh
 set -eu

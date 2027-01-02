@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 
 import { createWorkspaceRoutes } from '../../../src/webui/routes/workspaces.js';
 import { HeadlessCapacityError, HeadlessResumeError, type WorkspaceService } from '../../../src/workspaces/service.js';
-import { TemplateUpgradeError } from '../../../src/workspaces/template-upgrade.js';
+import { AliceHarnessError } from '../../../src/workspaces/alice-harness-sync.js';
 import { WorkspaceAbsorbError } from '../../../src/workspaces/workspace-absorb.js';
 import { HarnessSourceUpgradeError } from '../../../src/workspaces/harness-source-upgrade.js';
 import { readWorkspaceMetadata } from '../../../src/workspaces/workspace-metadata.js';
@@ -44,8 +44,8 @@ function build(
     setSessionDisplayName?: any;
     deleteSessionPresence?: any;
     lifecycle?: any;
-    templateUpgrades?: any;
-    aliceHarnessUpgrades?: any;
+    aliceHarness?: any;
+    managedOmp?: any;
     sourceUpgrades?: any;
     workspaceAbsorbs?: any;
     availability?: Record<string, { installed: boolean; path: string | null }>;
@@ -113,12 +113,19 @@ function build(
     restore: vi.fn(async () => ({ ok: true, workspace: { id: 'ws-1', lifecycle: 'active' }, assessment: {} })),
     purge: vi.fn(async () => ({ ok: true, workspace: { id: 'ws-1', lifecycle: 'purged' }, assessment: {} })),
   };
-  const templateUpgrades = opts.templateUpgrades ?? {
-    plan: vi.fn(async () => ({ workspaceId: 'ws-1', planDigest: 'digest-1' })),
-    apply: vi.fn(async () => ({
-      workspaceId: 'ws-1', fromVersion: '1.0.0', toVersion: '2.0.0',
-      commit: 'abc123', changedPaths: ['README.md'], keptPaths: [],
-    })),
+  const aliceHarness = opts.aliceHarness ?? {
+    projectHarnessCatalog: vi.fn(async () => ({ version: '1.0.0', skills: [], workspaces: [], commands: {} })),
+    skillProjection: vi.fn(async () => ({ name: 'alice', files: [] })),
+    harnessStatus: vi.fn(async () => ({ appliedVersion: '1.0.0', availableVersion: '1.0.0', runtimeAuthority: 'alice-project' })),
+    configureHarness: vi.fn(async () => undefined),
+    syncWorkspace: vi.fn(async () => ({ status: 'updated', fromVersion: '1.0.0', toVersion: '2.0.0', changedPaths: ['.agents/skills/alice/SKILL.md'] })),
+  };
+  const managedOmp = opts.managedOmp ?? {
+    status: vi.fn(async () => ({ managed: false, offered: false, activePath: null, activeVersion: null, origin: null, external: null, offer: { kind: 'install' }, installing: false, lastCheckedAt: null, updateAvailable: null, error: null })),
+    installOrUpdate: vi.fn(async () => ({ managed: true, offered: true, activePath: '/home/.openalice/runtime/omp/bin/omp', activeVersion: '19.9.2', origin: 'managed', external: null, offer: null, installing: false, lastCheckedAt: '2027-01-02T00:00:00Z', updateAvailable: null, error: null })),
+    checkForUpdates: vi.fn(async () => ({ managed: true, offered: true, activePath: '/home/.openalice/runtime/omp/bin/omp', activeVersion: '19.9.2', origin: 'managed', external: null, offer: null, installing: false, lastCheckedAt: '2027-01-02T00:00:00Z', updateAvailable: null, error: null })),
+    dismissOffer: vi.fn(async () => ({ managed: false, offered: true, activePath: null, activeVersion: null, origin: null, external: null, offer: null, installing: false, lastCheckedAt: null, updateAvailable: null, error: null })),
+    stopManaging: vi.fn(async () => ({ managed: false, offered: true, activePath: null, activeVersion: null, origin: null, external: null, offer: null, installing: false, lastCheckedAt: null, updateAvailable: null, error: null })),
   };
   const workspaceAbsorbs = opts.workspaceAbsorbs ?? {
     plan: vi.fn(async () => ({
@@ -197,8 +204,8 @@ function build(
     getAgentRuntimeReadiness,
     probeAgentRuntimeReadiness,
     lifecycle,
-    templateUpgrades,
-    aliceHarnessUpgrades: opts.aliceHarnessUpgrades ?? templateUpgrades,
+    aliceHarness,
+    managedOmp,
     sourceUpgrades,
     workspaceAbsorbs,
     sessionDirectory: vi.fn(async (id: string) => id === 'ws-1'
@@ -254,7 +261,8 @@ function build(
     getAgentRuntimeReadiness,
     probeAgentRuntimeReadiness,
     lifecycle,
-    templateUpgrades,
+    aliceHarness,
+    managedOmp,
     sourceUpgrades,
     workspaceAbsorbs,
     replaceRuntimeBinding,
@@ -617,69 +625,38 @@ describe('Workspace lifecycle routes', () => {
   });
 });
 
-describe('Skill projection routes', () => {
-  it('validates the Skill and action, and forwards the reviewed operation unchanged', async () => {
-    const manager = { plan: vi.fn(async () => ({ planDigest: 'scope' })), apply: vi.fn(async () => ({ changedPaths: [] })) };
-    const { app } = build({ aliceHarnessUpgrades: manager });
-    expect((await get(app, '/ws-1/alice-harness-upgrade?skill=alice&action=restore')).status).toBe(200);
-    expect(manager.plan).toHaveBeenCalledWith('ws-1', { skill: 'alice', action: 'restore' });
-    expect((await post(app, '/ws-1/alice-harness-upgrade', { planDigest: 'scope', projection: { skill: 'alice', action: 'restore' } })).status).toBe(200);
-    expect(manager.apply).toHaveBeenCalledWith('ws-1', expect.objectContaining({ planDigest: 'scope', projection: { skill: 'alice', action: 'restore' } }));
-    expect((await get(app, '/ws-1/alice-harness-upgrade?skill=other&action=restore')).status).toBe(400);
-    expect((await post(app, '/ws-1/template-upgrade', { planDigest: 'scope', projection: { skill: 'alice', action: 'restore' } })).status).toBe(400);
-    expect((await post(app, '/ws-1/alice-harness-upgrade', { planDigest: 'scope', projection: { skill: 'alice', action: 'delete-everything' } })).status).toBe(400);
-    expect(manager.apply).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('Workspace template upgrade routes', () => {
-  it('returns a review plan and applies only the accepted resolution values', async () => {
-    const templateUpgrades = {
-      plan: vi.fn(async () => ({ workspaceId: 'ws-1', planDigest: 'digest-1' })),
-      apply: vi.fn(async () => ({
-        workspaceId: 'ws-1', fromVersion: '1.0.0', toVersion: '2.0.0',
-        commit: 'abc123', changedPaths: ['README.md'], keptPaths: ['AGENTS.md'],
-      })),
+describe('Zero-Git Alice Harness Skill sync & Managed omp routes', () => {
+  it('validates Skill projection sync actions and rejects unknown skills or busy workspaces', async () => {
+    const manager = {
+      projectHarnessCatalog: vi.fn(async () => ({ version: '1.0.0', skills: [], workspaces: [], commands: {} })),
+      skillProjection: vi.fn(async () => ({ name: 'alice', files: [] })),
+      harnessStatus: vi.fn(async () => ({ appliedVersion: '1.0.0', availableVersion: '1.0.0' })),
+      configureHarness: vi.fn(async () => undefined),
+      syncWorkspace: vi.fn(async () => ({ status: 'updated', fromVersion: '1.0.0', toVersion: '2.0.0', changedPaths: ['.agents/skills/alice/SKILL.md'] })),
     };
-    const { app } = build({ templateUpgrades });
+    const { app } = build({ aliceHarness: manager });
+    expect((await post(app, '/ws-1/alice-harness/sync', { projection: { skill: 'alice', action: 'restore' } })).status).toBe(200);
+    expect(manager.syncWorkspace).toHaveBeenCalledWith('ws-1', { skill: 'alice', action: 'restore' });
+    expect((await post(app, '/ws-1/alice-harness/sync', { projection: { skill: 'other', action: 'restore' } })).status).toBe(400);
+    expect((await post(app, '/ws-1/alice-harness/sync', { projection: { skill: 'alice', action: 'delete-everything' } })).status).toBe(400);
+    expect(manager.syncWorkspace).toHaveBeenCalledTimes(1);
 
-    expect(await get(app, '/ws-1/template-upgrade')).toMatchObject({
-      status: 200,
-      body: { plan: { planDigest: 'digest-1' } },
-    });
-    const applied = await post(app, '/ws-1/template-upgrade', {
-      planDigest: 'digest-1',
-      resolutions: { 'AGENTS.md': 'workspace', 'README.md': 'anything-else' },
-    });
-    expect(applied.status).toBe(200);
-    expect(templateUpgrades.apply).toHaveBeenCalledWith('ws-1', {
-      planDigest: 'digest-1',
-      resolutions: { 'AGENTS.md': 'workspace' },
-    });
+    manager.syncWorkspace.mockRejectedValueOnce(new AliceHarnessError('busy', 'Workspace is busy'));
+    expect((await post(app, '/ws-1/alice-harness/sync', {})).status).toBe(409);
   });
 
-  it('maps a changed preview to a recoverable 409 with the refreshed plan', async () => {
-    const refreshed = { workspaceId: 'ws-1', planDigest: 'digest-2' } as any;
-    const templateUpgrades = {
-      plan: vi.fn(),
-      apply: vi.fn(async () => {
-        throw new TemplateUpgradeError('stale_plan', 'Review the refreshed plan.', refreshed);
-      }),
-    };
-    const { app } = build({ templateUpgrades });
-    const result = await post(app, '/ws-1/template-upgrade', { planDigest: 'digest-1' });
-
-    expect(result).toMatchObject({
-      status: 409,
-      body: { error: 'stale_plan', plan: { planDigest: 'digest-2' } },
-    });
-  });
-
-  it('rejects apply requests without a reviewed plan digest', async () => {
-    const { app, templateUpgrades } = build();
-    const result = await post(app, '/ws-1/template-upgrade', {});
-    expect(result).toMatchObject({ status: 400, body: { error: 'bad_request' } });
-    expect(templateUpgrades.apply).not.toHaveBeenCalled();
+  it('serves Managed omp status, install, check, dismiss-offer, and stop endpoints', async () => {
+    const { app, managedOmp } = build();
+    expect((await get(app, '/omp/status')).status).toBe(200);
+    expect(managedOmp.status).toHaveBeenCalledOnce();
+    expect((await post(app, '/omp/install', {})).status).toBe(200);
+    expect(managedOmp.installOrUpdate).toHaveBeenCalledOnce();
+    expect((await post(app, '/omp/check', {})).status).toBe(200);
+    expect(managedOmp.checkForUpdates).toHaveBeenCalledOnce();
+    expect((await post(app, '/omp/dismiss-offer', {})).status).toBe(200);
+    expect(managedOmp.dismissOffer).toHaveBeenCalledOnce();
+    expect((await post(app, '/omp/stop', {})).status).toBe(200);
+    expect(managedOmp.stopManaging).toHaveBeenCalledOnce();
   });
 });
 

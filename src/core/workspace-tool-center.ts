@@ -37,12 +37,6 @@ import type { IssuesSnapshot, IssueDetail, WikilinkIssueRef } from '../workspace
 import type { WorkspaceSessionDirectory } from '../workspaces/session-directory.js'
 import type { HeadlessStructuredOutput } from '../workspaces/headless-output.js'
 import type { HeadlessTaskRecord, HeadlessInquirySubject, HeadlessTaskStatus } from '../workspaces/headless-task-registry.js'
-import type {
-  ApplyTemplateUpgradeInput,
-  SkillProjectionRequest,
-  TemplateUpgradePlan,
-  TemplateUpgradeResult,
-} from '../workspaces/template-upgrade.js'
 import type { OrchestrationManager } from '../workspaces/orchestration/index.js'
 import type { ScriptDatafeedManager } from '../domain/market-data/datafeed/script-manager.js'
 import type { ScriptNewsfeedManager } from '../domain/news/newsfeed/script-manager.js'
@@ -202,12 +196,6 @@ export interface WorkspaceConversationControl {
   read(taskId: string): Promise<WorkspaceConversationTask | null>
 }
 
-/** Launcher-owned reconciliation for the caller's current Workspace. */
-export interface WorkspaceTemplateUpgradeControl {
-  plan(workspaceId: string, projection?: SkillProjectionRequest): Promise<TemplateUpgradePlan>
-  apply(workspaceId: string, input: ApplyTemplateUpgradeInput): Promise<TemplateUpgradeResult>
-}
-
 // ==================== Context handed to factories ====================
 
 export interface WorkspaceToolContext {
@@ -293,9 +281,6 @@ export interface WorkspaceToolContext {
     resolveByName(name: string): Promise<WikilinkIssueRef[]>
   }
   issueRuns?: { start(wsId: string, id: string, retryRunId?: string): Promise<{ taskId: string }> }
-  /** Safe current-Workspace template preview/apply surface. */
-  templateUpgrades?: WorkspaceTemplateUpgradeControl
-  aliceHarnessUpgrades?: WorkspaceTemplateUpgradeControl
   /** Rename a product Session in this Workspace. Empty/null clears the nametag. */
   setSessionDisplayName?: (input: {
     readonly resumeId: string

@@ -60,22 +60,15 @@ export function copyReadme(outDir, templateRoot = process.env.AQ_TEMPLATE_ROOT) 
 }
 
 const DEFAULT_EXCLUDES = [
+  '.alice/alice-harness-version.json',
+  '.alice/alice-harness-upgrade/',
+  '.alice/template-upgrade/',
+  // Defensive exclusions so user-created local CLI config files never leak keys into Git commits.
   '.claude/settings.local.json',
-  '.claude/openalice-provider.json',
   '.codex/auth.json',
-  '.codex/env.json',
   '.codex/config.toml',
-  '.codex/openalice-provider.json',
-  '.codex/openalice-home/',
   'opencode.json',
   'tui.json',
-  '.opencode/openalice-provider.json',
-  '.pi/settings.json',
-  '.pi/openalice-provider.json',
-  '.pi/extensions/openalice-provider.ts',
-  // Pre-#662 compatibility: never commit an old redirected Pi agent home
-  // before the runtime migration has reconciled and removed it.
-  '.pi-agent/',
 ]
 
 /**

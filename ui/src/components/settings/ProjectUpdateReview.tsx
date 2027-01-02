@@ -34,9 +34,11 @@ export function ProjectUpdateReview({ onClose }: { onClose(): void }) {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const candidates = updates.projectWorkspaces.flatMap(item => {
     if (!item.workspace) return []
+    const baseReq = workspacePlanRequest(item.workspace)
+    if (!baseReq) return []
     const state = updates.workspaceStates.find(state => state.workspaceId === item.workspace!.id)
     if (!state?.toVersion || !['available', 'blocked'].includes(state.phase)) return []
-    return [{ ...item, workspace: item.workspace, request: { ...workspacePlanRequest(item.workspace), targetVersion: state.toVersion } }]
+    return [{ ...item, workspace: item.workspace, request: { ...baseReq, targetVersion: state.toVersion } }]
   })
   const candidateKey = JSON.stringify(candidates.map(item => item.request))
   useEffect(() => {
@@ -49,8 +51,8 @@ export function ProjectUpdateReview({ onClose }: { onClose(): void }) {
     if (!preview || workspacePlanIsCurrent(preview)) return []
     return [{ workspace, label, preview, error: snapshot.error ?? snapshot.value?.error, checking: snapshot.checking,
       id: `${request.kind}:${workspace.id}`,
-      paths: preview.strategy === 'managed-context' ? preview.files.filter(file => file.status !== 'unchanged').map(file => file.path) : preview.changedPaths,
-      conflicts: preview.strategy === 'managed-context' ? preview.summary.conflicts > 0 : preview.conflictedPaths.length > 0,
+      paths: preview.changedPaths,
+      conflicts: preview.conflictedPaths.length > 0,
     }]
   })
   const previews = candidates.map(({ request }) => updates.workspacePlans.resource(request).getSnapshot())
@@ -108,9 +110,7 @@ export function ProjectUpdateReview({ onClose }: { onClose(): void }) {
         <div className="divide-y divide-border">{rows.map(row => <div key={row.id} className="py-3 first:pt-0">
           <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{row.label}</span><span className="flex items-center gap-2 text-sm tabular-nums">{row.preview.fromVersion}<ArrowRight className="size-3 text-muted-foreground" />{row.preview.toVersion}</span></div>
           <p className="mt-1 text-xs text-muted-foreground">{row.workspace.displayName || row.workspace.tag}</p>
-          <p className="mt-2 text-sm text-muted-foreground">{row.preview.strategy === 'managed-context'
-            ? t('settings.versions.managedChanges', { changed: row.preview.summary.ready, preserved: row.preview.summary.preserved })
-            : t('settings.versions.sourceChanges', { count: row.preview.changedPaths.length })}</p>
+          <p className="mt-2 text-sm text-muted-foreground">{t('settings.versions.sourceChanges', { count: row.preview.changedPaths.length })}</p>
           {(row.error || row.preview.blocked) && <p role="alert" className="mt-2 break-words text-sm text-warning">{row.error || row.preview.blockers.map(reason => blockerLabels[reason] ?? reason).join(' ')}</p>}
           {row.conflicts && <Button variant="outline" size="sm" className="mt-3" onClick={() => { onClose(); openAgentConfig(row.workspace.id, undefined, 'template') }}>{t('settings.versions.resolveConflicts')}</Button>}
         </div>)}</div>

@@ -9,8 +9,8 @@ import {
 } from '../../../scripts/desktop/vendor-managed-runtime.mjs'
 
 describe('vendor managed runtime helpers', () => {
-  it('pins the managed Pi release', () => {
-    expect(buildVendorRuntimeManifest(null).pi.version).toBe('0.83.0')
+  it('omits bundled vendor/pi from the runtime manifest (omp is managed on demand)', () => {
+    expect(buildVendorRuntimeManifest(null).pi).toBeUndefined()
   })
 
   it('pins both Pi search tools for every supported desktop architecture', () => {

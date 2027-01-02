@@ -41,7 +41,7 @@ const clientSnapshot = () => ({
 })
 let operation: UpdateOperation | null = null
 const injection = projectUpdateUnit('alice-harness:demo-ws', 'alice-harness', 'demo', { version: '1' }, { version: '2' })
-const inventory = [injection, projectUpdateUnit(`template:${DEMO_CHAT_WORKSPACE_ID}`, 'template', 'demo', { version: '0.1.0' }, { version: '0.2.0' }), projectUpdateUnit(`source:${DEMO_AUTO_QUANT_WORKSPACE_ID}`, 'source', 'demo', { version: 'v0.8.31' }, { version: 'v0.8.32' })]
+const inventory = [injection, projectUpdateUnit(`source:${DEMO_AUTO_QUANT_WORKSPACE_ID}`, 'source', 'demo', { version: 'v0.8.31' }, { version: 'v0.8.32' })]
 export const updatesHandlers = [
   http.get('/api/updates/inventory', () => HttpResponse.json({ units: inventory, capabilities: { 'project-updates': 1 } })),
   http.get('/relay/v1/updates/operation', () => HttpResponse.json(operation)),
@@ -49,7 +49,7 @@ export const updatesHandlers = [
   http.post('/relay/v1/updates/review', async ({ request }) => {
     const input = await request.json() as { backend: boolean; projectUnits: string[] }
     if (input.projectUnits.some(id => !inventory.some(unit => unit.id === id))) return HttpResponse.json({ error: 'Unknown project content' }, { status: 400 })
-    const proposals = input.projectUnits.map(id => ({ unit: inventory.find(u => u.id === id)!, fingerprint: id.startsWith('template:') ? 'demo-template-upgrade-plan' : id.startsWith('source:') ? `demo-source-${id.slice(7)}` : 'demo-exact-files', stages: ['apply', 'verify'] as const, blockers: id.startsWith('source:') && !demoProjectUpdatesReady ? ['active_runtime'] : [] }))
+    const proposals = input.projectUnits.map(id => ({ unit: inventory.find(u => u.id === id)!, fingerprint: id.startsWith('source:') ? `demo-source-${id.slice(7)}` : 'demo-exact-files', stages: ['apply', 'verify'] as const, blockers: id.startsWith('source:') && !demoProjectUpdatesReady ? ['active_runtime'] : [] }))
     if (input.backend) proposals.unshift({ unit: projectUpdateUnit('backend', 'remote', 'demo', { version: '0.94.0' }, { version: '0.94.1' }), fingerprint: 'demo-release', blockers: [], stages: ['apply', 'verify'] })
     return HttpResponse.json(createUpdatePlan('demo', proposals.map(p => ({ ...p, stages: [...p.stages] }))))
   }),

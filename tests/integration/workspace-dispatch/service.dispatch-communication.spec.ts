@@ -41,11 +41,11 @@ beforeEach(async () => {
   // a paid model or modify native credential/trust files.
   if (adapter.lifecycle?.prepareWorkspace) vi.spyOn(adapter.lifecycle, 'prepareWorkspace').mockResolvedValue()
   const events = [
-    { type: 'thread.started', thread_id: 'fixture-native-session' },
-    { type: 'item.completed', item: { type: 'agent_message', text: 'Checking the audit.', phase: 'commentary' } },
-    { type: 'item.completed', item: { type: 'command_execution', id: 'tool-1', command: 'true', status: 'completed', exit_code: 0, aggregated_output: '' } },
-    { type: 'item.completed', item: { type: 'agent_message', text: 'AUDIT_DONE', phase: 'final_answer' } },
-    { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } },
+    { type: 'session', id: 'fixture-native-session' },
+    { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Checking the audit.' }] } },
+    { type: 'tool_execution_start', toolCallId: 'tool-1', toolName: 'true', args: {} },
+    { type: 'tool_execution_end', toolCallId: 'tool-1', toolName: 'true', result: '' },
+    { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'AUDIT_DONE' }] } },
   ]
   vi.spyOn(adapter, 'composeHeadlessCommand').mockReturnValue([process.execPath, '-e',
     `const events=${JSON.stringify(events)}; let i=0; const timer=setInterval(()=>{ console.log(JSON.stringify(events[i++])); if(i===events.length)clearInterval(timer); },50);`])
@@ -109,7 +109,7 @@ it.each(['unchanged', 'rebound', 'deleted'] as const)('keeps an internal ask pri
 it('interrupts a real background execution through the unified service and denies subsequent offers', async () => {
   const adapter = service.adapters.get('codex')!
   vi.mocked(adapter.composeHeadlessCommand!).mockReturnValue([process.execPath, '-e',
-    'console.log(JSON.stringify({type:"thread.started",thread_id:"interrupt-fixture"})); setInterval(()=>{},1000)'])
+    'console.log(JSON.stringify({type:"session",id:"interrupt-fixture"})); setInterval(()=>{},1000)'])
   const ws = service.registry.get('ws')!
   const offered = await service.executions.dispatch(ws, adapter, 'test', { kind: 'schedule', entry: 'test-schedule' })
   await vi.waitFor(() => expect(service.executions.current(offered.resumeId)?.phase).toBe('running'))

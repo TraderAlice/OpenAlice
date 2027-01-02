@@ -9,7 +9,7 @@ export function useWorkspacePlan(request: WorkspacePlanRequest) {
   const sourceObserved = request.kind === 'source' && (Boolean(observation) || projectWorkspaces.some(item => item.workspace?.id === request.workspaceId))
   const hasCandidate = observation && ['available', 'blocked'].includes(observation.phase) && observation.toVersion
   const enabled = !sourceObserved || Boolean(hasCandidate)
-  if (!request.targetVersion && hasCandidate && (request.kind === 'source' || (!request.projection && request.layer !== 'alice-harness'))) request = { ...request, targetVersion: observation.toVersion }
+  if (!request.targetVersion && hasCandidate && request.kind === 'source') request = { ...request, targetVersion: observation.toVersion }
   const key = workspacePlanKey(request)
   const resource = workspacePlans.resource(request)
   const current = useRef(resource)

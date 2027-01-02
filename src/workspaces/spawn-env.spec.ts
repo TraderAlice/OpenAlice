@@ -127,11 +127,11 @@ describe('buildSpawnEnv', () => {
       const localBin = join(home, '.local/bin')
       const pnpmHome = join(home, 'Library/pnpm')
       const bunBin = join(home, '.bun/bin')
-      const grokBin = join(home, '.grok/bin')
+      const ompBin = join(home, '.omp/bin')
       mkdirSync(localBin, { recursive: true })
       mkdirSync(pnpmHome, { recursive: true })
       mkdirSync(bunBin, { recursive: true })
-      mkdirSync(grokBin, { recursive: true })
+      mkdirSync(ompBin, { recursive: true })
 
       const path = buildCliPath({ HOME: home, PATH: '/usr/bin:/bin' })
         .split(delimiter)
@@ -139,7 +139,7 @@ describe('buildSpawnEnv', () => {
       expect(path).toContain(localBin)
       expect(path).toContain(pnpmHome)
       expect(path).toContain(bunBin)
-      expect(path).toContain(grokBin)
+      expect(path).toContain(ompBin)
       expect(path).toContain('/usr/bin')
       expect(path).toContain('/bin')
     } finally {
@@ -177,7 +177,7 @@ describe('buildSpawnEnv', () => {
         join(home, '.bun', 'bin'),
         join(home, '.local', 'bin'),
         join(home, 'bin'),
-        join(home, '.grok', 'bin'),
+        join(home, '.omp', 'bin'),
         join(appData, 'npm'),
         join(localAppData, 'pnpm'),
         join(localAppData, 'agy', 'bin'),
@@ -214,55 +214,51 @@ describe('buildSpawnEnv', () => {
     }
   })
 
-  it('prepends OpenAlice shim, managed Pi, then managed toolchain paths', () => {
+  it('prepends OpenAlice shim, managed omp, then managed toolchain paths', () => {
     const root = mkdtempSync(join(tmpdir(), 'openalice-managed-runtime-'))
     try {
       const shim = join(root, 'cli-bin')
-      const piDir = join(root, 'pi')
-      const pi = join(piDir, 'pi')
+      const ompDir = join(root, 'runtime/omp/bin')
+      const omp = join(ompDir, 'omp')
       const toolBin = join(root, 'tool-bin')
       mkdirSync(shim, { recursive: true })
-      mkdirSync(piDir, { recursive: true })
+      mkdirSync(ompDir, { recursive: true })
       mkdirSync(toolBin, { recursive: true })
-      writeFileSync(pi, '')
+      writeFileSync(omp, '')
 
       const path = buildCliPath({
         HOME: tmpdir(),
         PATH: '/usr/bin:/bin',
         OPENALICE_WORKSPACE_CLI_BIN_PATH: shim,
-        OPENALICE_MANAGED_PI_PATH: pi,
+        OPENALICE_MANAGED_OMP_PATH: omp,
         OPENALICE_MANAGED_TOOLCHAIN_PATH: toolBin,
       }).split(delimiter)
 
-      expect(path.slice(0, 3)).toEqual([shim, piDir, toolBin])
+      expect(path.slice(0, 3)).toEqual([shim, ompDir, toolBin])
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
   })
 
-  it('does not add the managed Pi npm cli directory to PATH', () => {
-    const root = mkdtempSync(join(tmpdir(), 'openalice-managed-pi-npm-'))
+  it('does not add missing managed omp directory to PATH', () => {
+    const root = mkdtempSync(join(tmpdir(), 'openalice-managed-omp-missing-'))
     try {
       const shim = join(root, 'cli-bin')
-      const piDist = join(root, 'vendor/pi/node_modules/@earendil-works/pi-coding-agent/dist')
-      const piCli = join(piDist, 'cli.js')
+      const missingOmp = join(root, 'runtime/omp/bin/omp')
       const toolBin = join(root, 'tool-bin')
       mkdirSync(shim, { recursive: true })
-      mkdirSync(piDist, { recursive: true })
       mkdirSync(toolBin, { recursive: true })
-      writeFileSync(piCli, '')
 
       const path = buildCliPath({
         HOME: tmpdir(),
         PATH: '/usr/bin:/bin',
         OPENALICE_WORKSPACE_CLI_BIN_PATH: shim,
-        OPENALICE_MANAGED_PI_PATH: piCli,
-        OPENALICE_MANAGED_PI_NODE_PATH: '/Applications/OpenAlice.app/Contents/MacOS/OpenAlice',
+        OPENALICE_MANAGED_OMP_PATH: missingOmp,
+        OPENALICE_MANAGED_NODE_PATH: '/Applications/OpenAlice.app/Contents/MacOS/OpenAlice',
         OPENALICE_MANAGED_TOOLCHAIN_PATH: toolBin,
       }).split(delimiter)
 
       expect(path.slice(0, 2)).toEqual([shim, toolBin])
-      expect(path).not.toContain(piDist)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

@@ -28,15 +28,6 @@ export function buildPackagedToolchainSmokePlan(packageResult) {
     expectStdout: /OPENALICE_ELECTRON_NODE_OK \d+\.\d+\.\d+/,
   })
 
-  const piCli = join(packageResult.appRoot, packageResult.manifest.pi.cli)
-  commands.push({
-    label: 'managed Pi through packaged Electron Node',
-    command: electron,
-    args: [piCli, '--version'],
-    env: { ELECTRON_RUN_AS_NODE: '1' },
-    expectStdout: exactLinePattern(packageResult.manifest.pi.version),
-  })
-
   const searchTools = packageResult.manifest.searchTools?.[packageResult.platformArch]
   if ((packageResult.platform === 'win32' || packageResult.platform === 'darwin') && !searchTools) {
     errors.push(`[packaged-toolchain] missing managed fd/rg manifest entry ${packageResult.platformArch}`)
@@ -60,38 +51,6 @@ export function buildPackagedToolchainSmokePlan(packageResult) {
       command: join(searchToolsRoot, searchTools.rg.binary),
       args: ['--version'],
       expectStdout: /^ripgrep \d+\.\d+\.\d+/m,
-    })
-
-    // Pi's interactive startup calls getToolPath("fd"/"rg") before rendering
-    // the TUI. Point its private agent dir at a missing location so this proves
-    // the packaged PATH satisfies both probes without touching a Workspace or
-    // entering Pi's download/cache path.
-    const piToolsManager = join(
-      packageResult.appRoot,
-      'vendor',
-      'pi',
-      'node_modules',
-      '@earendil-works',
-      'pi-coding-agent',
-      'dist',
-      'utils',
-      'tools-manager.js',
-    )
-    const piProbe = [
-      `import(${JSON.stringify(pathToFileURL(piToolsManager).href)})`,
-      '.then((m) => console.log("OPENALICE_PI_SEARCH_TOOLS_OK " + m.getToolPath("fd") + " " + m.getToolPath("rg")))',
-      '.catch((err) => { console.error(err); process.exit(1) })',
-    ].join('')
-    commands.push({
-      label: 'managed Pi resolves packaged fd/rg without download',
-      command: electron,
-      args: ['-e', piProbe],
-      env: {
-        ...searchToolsEnv,
-        ELECTRON_RUN_AS_NODE: '1',
-        PI_CODING_AGENT_DIR: join(packageResult.appRoot, '.missing-smoke-pi-agent'),
-      },
-      expectStdout: /OPENALICE_PI_SEARCH_TOOLS_OK fd rg/,
     })
   }
 
@@ -130,6 +89,7 @@ export function buildPackagedToolchainSmokePlan(packageResult) {
         .join(delimiter),
       CHERE_INVOKING: '1',
       MSYSTEM: packageResult.platformArch.endsWith('arm64') ? 'CLANGARM64' : 'MINGW64',
+      OPENALICE_MANAGED_NODE_PATH: electron,
       OPENALICE_MANAGED_PI_NODE_PATH: electron,
     }
 

@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { initializeWorkspaceTemplateState } from '../../../src/workspaces/template-upgrade.js';
+import { recordInitialAliceHarnessVersion } from '../../../src/workspaces/alice-harness-sync.js';
 import { aliceHarnessSourceVersion } from '../../../src/workspaces/alice-harness-assets.js';
 import { injectWorkspaceContext } from '../../../src/workspaces/context-injector.js';
 import type { TemplateMeta } from '../../../src/workspaces/template-registry.js';
@@ -121,28 +121,26 @@ describe('chat workspace create: bootstrap → inject → commit', () => {
     await injectWorkspaceContext({ template: chatMeta(), wsId: 'ws-e2e-1', dir });
     // 3. launcher-owned initial commit
     await commitInitial(dir, 'chat: testtag');
-    await initializeWorkspaceTemplateState({ id: 'ws-e2e-1', tag: 'testtag', dir, createdAt: new Date().toISOString(), template: 'chat', spawnedFromVersion: '1.0.0' }, chatMeta());
+    await recordInitialAliceHarnessVersion({ id: 'ws-e2e-1', tag: 'testtag', dir, createdAt: new Date().toISOString(), template: 'chat', spawnedFromVersion: '1.0.0' }, chatMeta());
     const injection = JSON.parse(await readFile(join(dir, '.alice/alice-harness-version.json'), 'utf8'));
     expect(injection.appliedVersion).toBe(await aliceHarnessSourceVersion());
     expect(injection.template).toBe('alice-harness');
 
-    // injected files all present
+    // canonical single-root injected files all present
     for (const rel of [
-      'CLAUDE.md', 'AGENTS.md', 'README.md',
-      '.claude/skills/scan-value-chain/SKILL.md',
+      'AGENTS.md', 'README.md',
       '.agents/skills/scan-value-chain/SKILL.md',
-      '.claude/skills/delegate-autoquant/SKILL.md',
       '.agents/skills/delegate-autoquant/SKILL.md',
-      // per-CLI playbooks injected for every tool-bearing template
-      '.claude/skills/alice/SKILL.md',
-      '.claude/skills/alice-analysis/SKILL.md',
-      '.claude/skills/alice-uta/SKILL.md',
-      '.claude/skills/alice/references/collaboration.md',
+      '.agents/skills/alice/SKILL.md',
+      '.agents/skills/alice-analysis/SKILL.md',
+      '.agents/skills/alice-uta/SKILL.md',
+      '.agents/skills/alice/references/collaboration.md',
       '.alice/alice-harness-config.json',
-      '.claude/skills/traderhub/SKILL.md',
+      '.agents/skills/traderhub/SKILL.md',
     ]) {
       expect(existsSync(join(dir, rel)), rel).toBe(true);
     }
+    expect(existsSync(join(dir, 'CLAUDE.md'))).toBe(false);
 
     // CLI-only injection: no MCP files are written at all
     expect(existsSync(join(dir, '.mcp.json'))).toBe(false);
@@ -157,8 +155,7 @@ describe('chat workspace create: bootstrap → inject → commit', () => {
     expect(status.trim()).toBe('');
 
     const excludes = await readFile(join(dir, '.git/info/exclude'), 'utf8');
-    expect(excludes).toContain('.claude/openalice-provider.json\n');
-    expect(excludes).toContain('.opencode/openalice-provider.json\n');
+    expect(excludes).toContain('.alice/alice-harness-version.json\n');
     expect(excludes).toContain('tui.json\n');
   });
 });
@@ -182,8 +179,7 @@ describe('auto-quant workspace create: embedded template → skills → commit',
     expect((await readFile(join(aqDir, 'AGENTS.md'), 'utf8'))).toContain('# AutoQuant Agent Guide');
     // Both AutoQuant's canonical OHLCV skills and OpenAlice's CLI skills exist side-by-side
     expect(existsSync(join(aqDir, '.agents/skills/acquire-market-ohlcv/SKILL.md'))).toBe(true);
-    expect(existsSync(join(aqDir, '.claude/skills/acquire-market-ohlcv/SKILL.md'))).toBe(true);
-    expect(existsSync(join(aqDir, '.claude/skills/alice/SKILL.md'))).toBe(true);
+    expect(existsSync(join(aqDir, '.agents/skills/alice/SKILL.md'))).toBe(true);
     const skillManifest = JSON.parse(await readFile(join(aqDir, 'autoquant-skills.json'), 'utf8'));
     expect(skillManifest).toMatchObject({
       schemaVersion: 1,
@@ -246,10 +242,9 @@ describe('chat workspace create — CLI-only injection (no MCP)', () => {
 
     expect(existsSync(join(dir, '.mcp.json'))).toBe(false);                          // no MCP injected
     expect(existsSync(join(dir, '.pi/extensions/openalice-bridge.ts'))).toBe(false); // no Pi bridge
-    expect(existsSync(join(dir, '.claude/skills/alice-uta/SKILL.md'))).toBe(true);   // trading skill discoverable
-    expect(existsSync(join(dir, '.claude/skills/traderhub/SKILL.md'))).toBe(true);
-    expect(existsSync(join(dir, '.claude/skills/scan-value-chain/SKILL.md'))).toBe(true);
-    expect(existsSync(join(dir, '.agents/skills/alice-uta/SKILL.md'))).toBe(true); // Pi shares .agents/skills
+    expect(existsSync(join(dir, '.agents/skills/alice-uta/SKILL.md'))).toBe(true);   // trading skill discoverable
+    expect(existsSync(join(dir, '.agents/skills/traderhub/SKILL.md'))).toBe(true);
+    expect(existsSync(join(dir, '.agents/skills/scan-value-chain/SKILL.md'))).toBe(true);
     expect(existsSync(join(dir, '.pi/skills'))).toBe(false);                       // avoid duplicate discovery
     expect((await run('git', ['-C', dir, 'status', '--porcelain'])).trim()).toBe('');
   });

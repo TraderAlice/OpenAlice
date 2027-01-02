@@ -29,9 +29,8 @@ export async function workspaceJourney() {
   await launch()
   const fixture = (script?: string) => vi.spyOn(service.adapters.get('codex')!, 'composeHeadlessCommand').mockReturnValue([
     process.execPath, '-e', script ?? [
-      'console.log(JSON.stringify({type:"thread.started",thread_id:"local-native-session"}))',
-      'console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:"LOCAL_REPLY",phase:"final_answer"}}))',
-      'console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:1,output_tokens:1}}))',
+      'console.log(JSON.stringify({type:"session",id:"local-native-session"}))',
+      'console.log(JSON.stringify({type:"message_end",message:{role:"assistant",content:[{type:"text",text:"LOCAL_REPLY"}]}}))',
     ].join(';'),
   ])
   return {

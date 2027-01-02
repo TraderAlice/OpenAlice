@@ -12,7 +12,9 @@ export interface RuntimeProfile {
   readonly appHome: string;
   readonly userDataHome: string;
   readonly nodeExecPath: string;
-  readonly managedPiPath: string | null;
+  readonly managedOmpPath: string | null;
+  readonly managedNodePath: string | null;
+  /** @deprecated Backwards-compatible alias for managedNodePath used by legacy CLI shims. */
   readonly managedPiNodePath: string | null;
   readonly managedGitDir: string | null;
   readonly managedGitBin: string | null;
@@ -30,6 +32,9 @@ export function runtimeProfileFromEnv(
     readonly userDataHome?: string;
   } = {},
 ): RuntimeProfile {
+  const managedNodePath =
+    cleanPath(env['OPENALICE_MANAGED_NODE_PATH']) ??
+    cleanPath(env['OPENALICE_MANAGED_PI_NODE_PATH']);
   return {
     launcher: normalizeLauncher(env['OPENALICE_RUNTIME_PROFILE'], env['OPENALICE_LAUNCHER']),
     platform: opts.platform ?? process.platform,
@@ -37,8 +42,9 @@ export function runtimeProfileFromEnv(
     appHome: cleanPath(opts.appHome) ?? cleanPath(env['OPENALICE_APP_HOME']) ?? appResourcesHome,
     userDataHome: cleanPath(opts.userDataHome) ?? cleanPath(env['OPENALICE_HOME']) ?? userDataHome,
     nodeExecPath: cleanPath(opts.nodeExecPath) ?? process.execPath,
-    managedPiPath: cleanPath(env['OPENALICE_MANAGED_PI_PATH']),
-    managedPiNodePath: cleanPath(env['OPENALICE_MANAGED_PI_NODE_PATH']),
+    managedOmpPath: cleanPath(env['OPENALICE_MANAGED_OMP_PATH']),
+    managedNodePath,
+    managedPiNodePath: managedNodePath,
     managedGitDir: cleanPath(env['OPENALICE_MANAGED_GIT_DIR']),
     managedGitBin: cleanPath(env['OPENALICE_MANAGED_GIT_BIN']),
     managedShellPath: cleanPath(env['OPENALICE_MANAGED_SHELL_PATH']),

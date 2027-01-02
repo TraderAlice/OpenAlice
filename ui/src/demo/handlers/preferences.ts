@@ -5,10 +5,10 @@ import {
   type CanvasDocumentV2,
 } from '../../pages/canvas/scene-graph'
 
-const lastCredentialByAgent: Record<string, string> = { pi: 'minimax-1' }
+const lastCredentialByAgent: Record<string, string> = { omp: 'minimax-1' }
 let recentChatWorkspaceId: string | null = 'demo-chat-ws'
 let recentLaunch = {
-  agent: 'pi',
+  agent: 'omp',
   credentialSlug: 'minimax-1' as string | null,
   model: null as string | null,
   reasoningEffort: null as string | null,
@@ -18,6 +18,7 @@ let showIssueAttachedSessions = false
 let showUnverifiedHarnessReleases = false
 let agentRuntimeQuickAccessIds: string[] = []
 let recentAgentRuntimeIds: string[] = []
+let demoCustomAcpAgents: unknown[] = []
 let demoExperimentEntries: Record<string, {
   value: boolean | string
   appliedGeneration: number
@@ -42,7 +43,7 @@ export const preferencesHandlers = [
     } | null
     if (
       !body ||
-      (body.agent !== 'opencode' && body.agent !== 'pi') ||
+      (body.agent !== 'opencode' && body.agent !== 'omp') ||
       (typeof body.credentialSlug !== 'string' && body.credentialSlug !== null)
     ) {
       return HttpResponse.json({ error: 'invalid_quick_chat_preference' }, { status: 400 })
@@ -112,11 +113,13 @@ export const preferencesHandlers = [
     HttpResponse.json({
       quickAccessIds: [...agentRuntimeQuickAccessIds],
       recentAgentIds: [...recentAgentRuntimeIds],
+      customAcpAgents: [...demoCustomAcpAgents],
     }),
   ),
   http.put('/api/preferences/agent-runtimes', async ({ request }) => {
     const body = (await request.json().catch(() => null)) as {
       quickAccessIds?: unknown
+      customAcpAgents?: unknown
     } | null
     if (!body || !Array.isArray(body.quickAccessIds) || body.quickAccessIds.length > 4) {
       return HttpResponse.json({ error: 'invalid_agent_runtime_preference' }, { status: 400 })
@@ -128,10 +131,14 @@ export const preferencesHandlers = [
       }
       ids.push(id)
     }
+    if (Array.isArray(body.customAcpAgents)) {
+      demoCustomAcpAgents = body.customAcpAgents
+    }
     agentRuntimeQuickAccessIds = ids
     return HttpResponse.json({
       quickAccessIds: [...agentRuntimeQuickAccessIds],
       recentAgentIds: [...recentAgentRuntimeIds],
+      customAcpAgents: [...demoCustomAcpAgents],
     })
   }),
   http.put('/api/preferences/agent-runtimes/recent', async ({ request }) => {

@@ -15,8 +15,8 @@ it('retains OMP qualified selectors and reasoning metadata, including explicit u
   expect(parseNativeModels('omp', [])).toEqual([])
   expect(() => parseNativeModels('omp', [{ id: 'no-provider' }])).toThrow()
 })
-it('uses Pi thinking mappings without treating null tiers as supported', () => {
-  const model = parseNativeModels('pi', [{ provider: 'test', id: 'r', reasoning: true, thinkingLevelMap: { off: null, minimal: null, xhigh: 'high', max: null } }])[0]!
+it('uses omp thinking mappings without treating null tiers as supported', () => {
+  const model = parseNativeModels('omp', [{ provider: 'test', id: 'r', reasoning: true, thinkingLevelMap: { off: null, minimal: null, xhigh: 'high', max: null } }])[0]!
   expect(model.semantics?.reasoning?.efforts).toEqual(['low', 'medium', 'high', 'xhigh'])
 })
 it('keeps opencode variants and strips request headers and endpoints', () => {
@@ -26,13 +26,12 @@ it('keeps opencode variants and strips request headers and endpoints', () => {
 })
 it('parses text directories without turning banners or login failures into models', () => {
   expect(parseNativeModelText('cursor', 'Available models\n\nauto - Auto (current, default)\n')).toEqual([{ id: 'auto', label: 'Auto' }])
-  expect(parseNativeModelText('grok', 'Default model: grok-4.6\n  * grok-4.6 (default)\n  - grok-4.5')).toHaveLength(2)
   expect(parseNativeModelText('agy', 'Fetching available models...\ngemini-high\tGemini High')).toEqual([{ id: 'gemini-high', label: 'Gemini High' }])
   expect(() => parseNativeModelText('cursor', 'Please login')).toThrow()
 })
 it('queries a protocol without sending a prompt and cleans up a persistent child', async () => {
   const script = `process.stdin.on('data', raw => { const frame=JSON.parse(raw); if(frame.type !== 'get_available_models' || process.env.PWD !== process.cwd())process.exit(2);process.stdout.write(JSON.stringify({models:[]})+'\\n'); }); setInterval(()=>{}, 1000)`
-  expect(await queryNativeModels({ argv: [process.execPath, '-e', script], cwd: process.cwd(), initial: { type: 'get_available_models' }, onFrame: (frame) => parseNativeModels('pi', frame.models) })).toEqual([])
+  expect(await queryNativeModels({ argv: [process.execPath, '-e', script], cwd: process.cwd(), initial: { type: 'get_available_models' }, onFrame: (frame) => parseNativeModels('omp', frame.models) })).toEqual([])
 })
 it('redacts child failures and rejects malformed output', async () => {
   await expect(queryNativeModels({ argv: [process.execPath, '-e', "console.error('secret');process.exit(1)"], cwd: process.cwd(), parse: () => [] })).rejects.toThrow('Could not load native models')

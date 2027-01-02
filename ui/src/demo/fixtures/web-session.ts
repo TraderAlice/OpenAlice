@@ -19,13 +19,12 @@ import {
  * does. Antigravity has no structured protocol and therefore stays TUI-only.
  */
 export const demoWebCapabilities: Readonly<Record<string, WebSurfaceCapability>> = {
-  claude: { wire: 'claude-stream-json', permissionPrompts: true, freshSession: true },
-  codex: { wire: 'codex-app-server', permissionPrompts: true, freshSession: true },
+  claude: { wire: 'acp', permissionPrompts: true, freshSession: true },
+  codex: { wire: 'acp', permissionPrompts: true, freshSession: true },
   cursor: { wire: 'acp', permissionPrompts: true, freshSession: true },
-  grok: { wire: 'acp', permissionPrompts: true, freshSession: true },
+  agy: { wire: 'acp', permissionPrompts: true, freshSession: true },
   omp: { wire: 'pi-rpc', permissionPrompts: false, freshSession: true },
   opencode: { wire: 'acp', permissionPrompts: true, freshSession: true },
-  pi: { wire: 'pi-rpc', permissionPrompts: false, freshSession: true },
 }
 
 export function demoWebWire(agent: string): WebSessionWire {
@@ -206,12 +205,12 @@ const semiconductorMessages: readonly WebConversationMessage[] = [
 
 export const demoWebSeeds: readonly DemoWebSeed[] = [
   { wsId: DEMO_CHAT_WORKSPACE_ID, sessionId: POWER_SESSION_ID, resumeId: POWER_RESUME_ID,
-    agent: 'pi', startedAt: Date.now() - 3 * 60_000, messages: powerMessages },
+    agent: 'omp', startedAt: Date.now() - 3 * 60_000, messages: powerMessages },
   {
     wsId: DEMO_WORKSPACE_ID,
     sessionId: DEMO_SESSION_ID,
     resumeId: 'demo-resume-main',
-    agent: 'pi',
+    agent: 'omp',
     startedAt: Date.now() - 8 * 60_000,
     messages: aaplResearchMessages,
   },
@@ -219,7 +218,7 @@ export const demoWebSeeds: readonly DemoWebSeed[] = [
     wsId: DEMO_CHAT_WORKSPACE_ID,
     sessionId: DEMO_CHAT_SESSION_ID,
     resumeId: 'demo-resume-chat',
-    agent: 'pi',
+    agent: 'omp',
     startedAt: Date.now() - 4 * 60_000,
     messages: semiconductorMessages,
   },
@@ -257,7 +256,7 @@ export function demoWebPermissionRequest(agent: string, requestId: string): WebP
   return {
     id: requestId,
     kind: 'permission',
-    title: `Allow ${wire === 'codex-app-server' ? 'reading' : 'read access to'} ${DEMO_REQUEST_FILE}?`,
+    title: `Allow read access to ${DEMO_REQUEST_FILE}?`,
     description: 'The agent wants to check the desk notes before answering. Recorded demo: no file is read.',
     tool: { name: 'read', input: { path: DEMO_REQUEST_FILE } },
     options: wire === 'acp'
@@ -354,10 +353,9 @@ function demoRuntimeLabel(agent: string): string {
     case 'claude': return 'Claude Code'
     case 'codex': return 'Codex'
     case 'cursor': return 'Cursor Agent'
-    case 'grok': return 'Grok Build'
+    case 'agy': return 'Antigravity'
     case 'omp': return 'Oh My Pi'
     case 'opencode': return 'opencode'
-    case 'pi': return 'Pi'
     default: return agent
   }
 }

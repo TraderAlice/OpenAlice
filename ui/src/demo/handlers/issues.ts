@@ -129,7 +129,7 @@ export const issuesHandlers = [
         return HttpResponse.json({ error: 'invalid_agent' }, { status: 400 })
       } else {
         const agent = body.agent.trim()
-        if (!['claude', 'codex', 'cursor', 'agy', 'grok', 'omp', 'opencode', 'pi'].includes(agent)) {
+        if (!['claude', 'codex', 'cursor', 'agy', 'omp', 'opencode'].includes(agent)) {
           return HttpResponse.json({ error: 'invalid_agent' }, { status: 400 })
         }
         patch.agent = agent

@@ -162,8 +162,6 @@ const BASE_EXPORTS: Record<string, CliExport> = {
       headless: 'Inspect background headless runs and their structured logs',
       schedule: 'Inspect scheduled Workspace Issues and their next due times',
       track: 'Maintain the shared index of durable assets and topics',
-      harness: 'Review and update Project-provided Skill files while respecting Workspace preferences',
-      template: 'Preview or apply managed Workspace-template updates',
       datafeed: 'Verify, register, bind, and reload custom Workspace TS/Python K-line scrapers',
       newsfeed: 'Verify, register, fork, restore, and pull custom or official Newsfeed hot scrapers',
       broker: 'Verify, install, register, fork, and restore pluggable UTA Broker Plugins (TS/Python/native binary)',
@@ -256,12 +254,6 @@ const BASE_EXPORTS: Record<string, CliExport> = {
       track: {
         add: 'entity_upsert',
         search: 'entity_search',
-      },
-      // Current-Workspace managed template reconciliation. Preview is the
-      // default; `--apply` explicitly performs the reviewed safe operation.
-      harness: { upgrade: 'alice_harness_upgrade' },
-      template: {
-        upgrade: 'workspace_template_upgrade',
       },
       datafeed: {
         verify: 'datafeed_verify',

@@ -23,7 +23,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
-import { runtimeProfileFromEnv } from '@/core/runtime-profile.js';
+import { resolveOmpExecutableSync } from './managed-omp.js';
 
 export interface AgentAvailability {
   /** True iff the binary resolved to a real file on PATH. */
@@ -44,20 +44,11 @@ export function detectAgentBinary(
   opts: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv } = {},
 ): AgentAvailability {
   const env = opts.env ?? process.env;
-  const profile = id === 'pi' ? runtimeProfileFromEnv(env) : null;
-  const managed = profile?.managedPiPath ?? null;
-  const managedNode = profile?.managedPiNodePath ?? null;
-  if (managed && isFile(managed)) {
-    if (managedNode && !isFile(managedNode)) return detectBinary(binary, opts);
-    const availability = availabilityForPath(managed);
-    if (availability.installed && managedNode) {
-      const nodeAvailability = availabilityForPath(managedNode);
-      return {
-        ...availability,
-        fingerprint: `${availability.fingerprint ?? ''}|node:${nodeAvailability.fingerprint ?? ''}`,
-      };
+  if (id === 'omp') {
+    const resolved = resolveOmpExecutableSync(env, { platform: opts.platform });
+    if (resolved && isFile(resolved.path)) {
+      return availabilityForPath(resolved.path);
     }
-    return availability;
   }
   return detectBinary(binary, opts);
 }

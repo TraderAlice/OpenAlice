@@ -5,8 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { Credential } from '../core/config.js'
-import { claudeAdapter } from '../workspaces/adapters/claude.js'
-import { codexAdapter } from '../workspaces/adapters/codex.js'
+import { BUILTIN_ACP_ADAPTERS } from '../workspaces/adapters/index.js'
 import { shellAdapter } from '../workspaces/adapters/shell.js'
 import {
   AUTO_QUANT_WORKSPACE_TEMPLATE,
@@ -29,6 +28,9 @@ async function makeTempDir(): Promise<string> {
   tempDirs.push(dir)
   return dir
 }
+
+const claudeAdapter = BUILTIN_ACP_ADAPTERS.find((a) => a.id === 'claude')!
+const codexAdapter = BUILTIN_ACP_ADAPTERS.find((a) => a.id === 'codex')!
 
 const interactiveOnlyAdapter: CliAdapter = {
   ...claudeAdapter,

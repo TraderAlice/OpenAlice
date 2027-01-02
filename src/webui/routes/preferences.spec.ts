@@ -51,15 +51,15 @@ describe('preferences routes', () => {
     const response = await app.request('/quick-chat', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ agent: 'pi', credentialSlug: 'minimax-1' }),
+      body: JSON.stringify({ agent: 'omp', credentialSlug: 'minimax-1' }),
     })
     expect(response.status).toBe(200)
-    expect(remember).toHaveBeenCalledWith('pi', 'minimax-1')
+    expect(remember).toHaveBeenCalledWith('omp', 'minimax-1')
   })
 
   it('persists the complete recent launch tuple for Quick Start', async () => {
     const remember = vi.fn(async (launch) => ({
-      lastCredentialByAgent: { pi: launch.credentialSlug! },
+      lastCredentialByAgent: { omp: launch.credentialSlug! },
       recentChatWorkspaceId: null,
       recentLaunch: launch,
     }))
@@ -72,7 +72,7 @@ describe('preferences routes', () => {
       saveWorkspaceShellPreference: unusedShellSave,
     })
     const legacyLaunch = {
-      agent: 'pi',
+      agent: 'omp',
       credentialSlug: 'deepseek-1',
       model: 'deepseek-v4-flash',
       reasoningEffort: 'high',
@@ -290,14 +290,14 @@ describe('preferences routes', () => {
   })
 
   it('reads and persists an ordered agent-runtime quick-access list', async () => {
-    const read = vi.fn(async () => ({ quickAccessIds: ['pi', 'codex'], recentAgentIds: ['grok'] }))
+    const read = vi.fn(async () => ({ quickAccessIds: ['omp', 'codex'], recentAgentIds: ['agy'] }))
     const save = vi.fn(async (next: { quickAccessIds: readonly string[] }) => ({
       quickAccessIds: [...next.quickAccessIds],
-      recentAgentIds: ['grok'],
+      recentAgentIds: ['agy'],
     }))
     const rememberUse = vi.fn(async (agentId: string) => ({
-      quickAccessIds: ['grok', 'opencode', 'pi'],
-      recentAgentIds: [agentId, 'grok'],
+      quickAccessIds: ['agy', 'opencode', 'omp'],
+      recentAgentIds: [agentId, 'agy'],
     }))
     const app = createPreferencesRoutes({
       readQuickChatPreferences: vi.fn(),
@@ -311,20 +311,20 @@ describe('preferences routes', () => {
     })
 
     expect(await (await app.request('/agent-runtimes')).json()).toEqual({
-      quickAccessIds: ['pi', 'codex'],
-      recentAgentIds: ['grok'],
+      quickAccessIds: ['omp', 'codex'],
+      recentAgentIds: ['agy'],
     })
     const response = await app.request('/agent-runtimes', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ quickAccessIds: ['grok', 'opencode', 'pi'] }),
+      body: JSON.stringify({ quickAccessIds: ['agy', 'opencode', 'omp'] }),
     })
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({
-      quickAccessIds: ['grok', 'opencode', 'pi'],
-      recentAgentIds: ['grok'],
+      quickAccessIds: ['agy', 'opencode', 'omp'],
+      recentAgentIds: ['agy'],
     })
-    expect(save).toHaveBeenCalledWith({ quickAccessIds: ['grok', 'opencode', 'pi'] })
+    expect(save).toHaveBeenCalledWith({ quickAccessIds: ['agy', 'opencode', 'omp'] })
 
     const recentResponse = await app.request('/agent-runtimes/recent', {
       method: 'PUT',
@@ -333,8 +333,8 @@ describe('preferences routes', () => {
     })
     expect(recentResponse.status).toBe(200)
     expect(await recentResponse.json()).toEqual({
-      quickAccessIds: ['grok', 'opencode', 'pi'],
-      recentAgentIds: ['claude', 'grok'],
+      quickAccessIds: ['agy', 'opencode', 'omp'],
+      recentAgentIds: ['claude', 'agy'],
     })
     expect(rememberUse).toHaveBeenCalledWith('claude')
   })
@@ -353,8 +353,8 @@ describe('preferences routes', () => {
     for (const quickAccessIds of [
       ['shell'],
       ['ghost'],
-      ['pi', 'pi'],
-      ['pi', 'codex', 'opencode', 'grok', 'claude'],
+      ['omp', 'omp'],
+      ['omp', 'codex', 'opencode', 'agy', 'claude'],
       [''],
     ]) {
       const response = await app.request('/agent-runtimes', {

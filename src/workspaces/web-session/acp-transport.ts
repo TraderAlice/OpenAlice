@@ -6,6 +6,10 @@
  * advertises no filesystem or terminal capabilities, so agents keep using
  * their own tools, and only permission requests round-trip to the browser.
  */
+import { join } from 'node:path'
+
+import { cliBinPath } from '../../core/paths.js'
+import { resolveManagedNodeRunner } from '../managed-acp-bridges.js'
 import { JsonRpcPeer, type JsonRpcError } from './json-rpc.js'
 import {
   isJsonObject,
@@ -52,7 +56,13 @@ export class AcpTransport implements WebSessionTransport {
     })
     const capabilities = isJsonObject(init) && isJsonObject(init['agentCapabilities']) ? init['agentCapabilities'] : {}
     const canLoad = capabilities['loadSession'] === true
-    const params = { cwd: this.ctx.input.cwd, mcpServers: [] }
+    const mcpCaps = isJsonObject(capabilities['mcpCapabilities']) ? capabilities['mcpCapabilities'] : {}
+    const mcpServers = buildAcpMcpServers({
+      env: this.ctx.input.env,
+      wsId: this.ctx.input.wsId,
+      supportsHttp: mcpCaps['http'] === true,
+    })
+    const params = { cwd: this.ctx.input.cwd, mcpServers }
     try {
       if (this.sessionId && canLoad) {
         await this.peer.request('session/load', { sessionId: this.sessionId, ...params }, SESSION_LOAD_TIMEOUT_MS)
@@ -66,6 +76,12 @@ export class AcpTransport implements WebSessionTransport {
         const id = isJsonObject(created) ? stringOrNull(created['sessionId']) : null
         if (!id) throw new Error('ACP session/new returned no sessionId')
         this.sessionId = id
+      }
+      if (this.ctx.input.model) {
+        await this.peer.request('session/set_model', {
+          sessionId: this.sessionId,
+          modelId: this.ctx.input.model,
+        }).catch(() => undefined)
       }
     } catch (error) {
       throw describeAcpFailure(error, this.ctx.input.agent)
@@ -283,6 +299,35 @@ function diffPreview(oldText: string | null, newText: string): string {
   const removed = oldText ? oldText.split('\n').map((line) => `- ${line}`) : []
   const added = newText.split('\n').map((line) => `+ ${line}`)
   return [...removed, ...added].join('\n')
+}
+
+export function buildAcpMcpServers(opts: {
+  readonly env: Readonly<Record<string, string>>
+  readonly wsId: string
+  readonly supportsHttp: boolean
+}): readonly Record<string, unknown>[] {
+  const mcpBase = opts.env['OPENALICE_MCP_URL']?.trim()
+  if (!mcpBase) return []
+  const globalUrl = mcpBase.replace(/\/+$/, '')
+  const effectiveWsId = opts.wsId.trim() || opts.env['AQ_WS_ID']?.trim() || ''
+  const workspaceUrl = effectiveWsId ? `${globalUrl}/${encodeURIComponent(effectiveWsId)}` : null
+
+  if (opts.supportsHttp) {
+    return [
+      { type: 'http', name: 'openalice', url: globalUrl, headers: [] },
+      ...(workspaceUrl ? [{ type: 'http', name: 'openalice-workspace', url: workspaceUrl, headers: [] }] : []),
+    ]
+  }
+
+  const runner = resolveManagedNodeRunner(opts.env as NodeJS.ProcessEnv)
+  const bridgeScript = join(cliBinPath(), 'openalice-mcp-stdio.mjs')
+  const envEntries = Object.entries(runner.env).map(([name, value]) => ({ name, value }))
+  return [
+    { name: 'openalice', command: runner.nodeExec, args: [bridgeScript, globalUrl], env: envEntries },
+    ...(workspaceUrl
+      ? [{ name: 'openalice-workspace', command: runner.nodeExec, args: [bridgeScript, workspaceUrl], env: envEntries }]
+      : []),
+  ]
 }
 
 function describeAcpFailure(error: unknown, agent: string): Error {

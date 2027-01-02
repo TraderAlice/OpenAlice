@@ -33,7 +33,7 @@ const agents: readonly AgentInfo[] = [
   {
     id: 'claude',
     displayName: 'Claude Code',
-    capabilities: { parallelPerCwd: true, resumeLast: false, resumeById: true, transcriptDiscovery: 'fs-watch', web: { wire: 'claude-stream-json', permissionPrompts: true, freshSession: true } },
+    capabilities: { parallelPerCwd: true, resumeLast: false, resumeById: true, transcriptDiscovery: 'none', web: { wire: 'acp', permissionPrompts: true, freshSession: true } },
   },
 ]
 
@@ -179,7 +179,7 @@ describe('Web composer keyboard submission', () => {
 
 describe('WebSessionView runtime identity', () => {
   it('labels the composer and stop action after the Session runtime, not Pi', async () => {
-    mocks.getWebSession.mockResolvedValue(snapshot('working', { agent: 'claude', wire: 'claude-stream-json' }))
+    mocks.getWebSession.mockResolvedValue(snapshot('working', { agent: 'claude', wire: 'acp' }))
     render(
       <WebSessionView wsId="ws-1" sessionId="c1" agent="claude" agents={agents} onSessionLost={vi.fn()} />,
     )
@@ -232,7 +232,7 @@ describe('WebSessionView compaction state', () => {
 describe('WebSessionView permission requests', () => {
   const awaiting = () => snapshot('awaiting-input', {
     agent: 'claude',
-    wire: 'claude-stream-json',
+    wire: 'acp',
     messages: [{ role: 'user', content: 'check the notes' }],
     streamingMessage: {
       role: 'assistant',
@@ -268,7 +268,7 @@ describe('WebSessionView permission requests', () => {
 
   it('answers with the chosen option id and adopts the returned snapshot', async () => {
     mocks.getWebSession.mockResolvedValue(awaiting())
-    mocks.respondWebSession.mockResolvedValue(snapshot('working', { agent: 'claude', wire: 'claude-stream-json', revision: 2 }))
+    mocks.respondWebSession.mockResolvedValue(snapshot('working', { agent: 'claude', wire: 'acp', revision: 2 }))
     render(<WebSessionView wsId="ws-1" sessionId="c1" agents={agents} onSessionLost={vi.fn()} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Deny' }))
@@ -304,7 +304,7 @@ describe('WebSessionView permission requests', () => {
 
 it('submits a free-text question answer through the conversation hook', async () => {
   mocks.getWebSession.mockResolvedValue(snapshot('awaiting-input', {
-    agent: 'codex', wire: 'codex-app-server',
+    agent: 'codex', wire: 'acp',
     requests: [{ id: 'q1', kind: 'question', title: 'Project name', options: [], allowText: true, createdAt: 1 }],
   }))
   render(<WebSessionView wsId="commander" sessionId="p1" onSessionLost={() => {}} />)

@@ -57,7 +57,7 @@ describe('injectWorkspaceContext — no MCP injection (CLI-only)', () => {
 });
 
 describe('injectWorkspaceContext — instructions', () => {
-  it('copies template instructions into CLAUDE.md and AGENTS.md', async () => {
+  it('copies template instructions into AGENTS.md without duplicating CLAUDE.md', async () => {
     const instruction = await readFile(join(CHAT_FILES, 'instruction.md'), 'utf8');
 
     await injectWorkspaceContext({
@@ -66,7 +66,7 @@ describe('injectWorkspaceContext — instructions', () => {
       dir,
     });
 
-    expect(await read('CLAUDE.md')).toBe(instruction);
+    expect(existsSync(join(dir, 'CLAUDE.md'))).toBe(false);
     expect(await read('AGENTS.md')).toBe(instruction);
     expect(instruction).toContain('You are Alice, an autonomous agent from the OpenAlice project.');
   });
@@ -91,33 +91,31 @@ describe('injectWorkspaceContext — instructions', () => {
 });
 
 describe('injectWorkspaceContext — skills', () => {
-  it('copies a bundled skill into the canonical shared discovery paths', async () => {
+  it('copies a bundled skill into canonical .agents/skills without duplicate mirrors', async () => {
     await injectWorkspaceContext({
       template: makeTemplate({ bundledSkills: ['scan-value-chain'] }),
       wsId: 'ws-abc',
       dir,
     });
     const expected = await readFile(defaultPath('skills', 'scan-value-chain', 'SKILL.md'), 'utf8');
-    expect(await read('.claude/skills/scan-value-chain/SKILL.md')).toBe(expected);  // Claude Code
-    expect(await read('.agents/skills/scan-value-chain/SKILL.md')).toBe(expected);  // Codex + Pi
-    expect(existsSync(join(dir, '.pi/skills'))).toBe(false);                        // no Pi collision copy
+    expect(existsSync(join(dir, '.claude/skills'))).toBe(false);
+    expect(await read('.agents/skills/scan-value-chain/SKILL.md')).toBe(expected);
+    expect(existsSync(join(dir, '.pi/skills'))).toBe(false);
   });
 
-  it('copies the Chat AutoQuant delegation contract into both discovery paths', async () => {
+  it('copies the Chat AutoQuant delegation contract into .agents/skills', async () => {
     await injectWorkspaceContext({
       template: makeTemplate({ bundledSkills: ['delegate-autoquant'] }),
       wsId: 'ws-chat',
       dir,
     });
-    for (const root of ['.claude/skills', '.agents/skills']) {
-      const skill = await read(`${root}/delegate-autoquant/SKILL.md`);
-      expect(skill).toContain('alice orchestration worker-start --harness autoquant');
-      expect(skill).toContain('alice orchestration worker-done');
-      expect(skill).toContain('alice conversation create --harness autoquant');
-      expect(skill).toContain('does not automatically publish either artifact to the');
-      expect(skill).toContain('Primary deliverable directory: <absolute path>');
-      expect(skill).toContain('Do not rerun the research.');
-    }
+    const skill = await read('.agents/skills/delegate-autoquant/SKILL.md');
+    expect(skill).toContain('alice orchestration worker-start --harness autoquant');
+    expect(skill).toContain('alice orchestration worker-done');
+    expect(skill).toContain('alice conversation create --harness autoquant');
+    expect(skill).toContain('does not automatically publish either artifact to the');
+    expect(skill).toContain('Primary deliverable directory: <absolute path>');
+    expect(skill).toContain('Do not rerun the research.');
   });
 
   it('injects the per-CLI playbooks (alice* + traderhub) for a tool-bearing template', async () => {
@@ -127,9 +125,9 @@ describe('injectWorkspaceContext — skills', () => {
       dir,
     });
     for (const name of ['alice', 'alice-analysis', 'alice-uta', 'traderhub', 'trading-canvas', 'file-delivery', 'orchestration', 'scan-value-chain']) {
-      expect(existsSync(join(dir, '.claude/skills', name, 'SKILL.md')), name).toBe(true);
       expect(existsSync(join(dir, '.agents/skills', name, 'SKILL.md')), name).toBe(true);
     }
+    expect(existsSync(join(dir, '.claude/skills'))).toBe(false);
     expect(existsSync(join(dir, '.pi/skills'))).toBe(false);
   });
 
@@ -154,13 +152,11 @@ describe('injectWorkspaceContext — skills', () => {
       wsId: 'ws-abc',
       dir,
     });
-    for (const root of ['.claude/skills', '.agents/skills']) {
-      const skill = await read(`${root}/alice-uta/SKILL.md`);
-      expect(skill).toContain('alice-uta account portfolio --source <account-id>');
-      expect(skill).toContain('alice-uta contract search --source <account-id> --pattern AAPL');
-      expect(skill).toContain("alice-uta contract quote --alice-id '<alice-id-from-search>'");
-      expect(skill).toContain('`--symbols` flag');
-    }
+    const skill = await read('.agents/skills/alice-uta/SKILL.md');
+    expect(skill).toContain('alice-uta account portfolio --source <account-id>');
+    expect(skill).toContain('alice-uta contract search --source <account-id> --pattern AAPL');
+    expect(skill).toContain("alice-uta contract quote --alice-id '<alice-id-from-search>'");
+    expect(skill).toContain('`--symbols` flag');
   });
 
   it('does not inject CLI playbooks when the template is not tool-bearing', async () => {
@@ -169,8 +165,8 @@ describe('injectWorkspaceContext — skills', () => {
       wsId: 'ws-abc',
       dir,
     });
-    expect(existsSync(join(dir, '.claude/skills/alice-uta/SKILL.md'))).toBe(false);
-    expect(existsSync(join(dir, '.claude/skills/scan-value-chain/SKILL.md'))).toBe(true);
+    expect(existsSync(join(dir, '.agents/skills/alice-uta/SKILL.md'))).toBe(false);
+    expect(existsSync(join(dir, '.agents/skills/scan-value-chain/SKILL.md'))).toBe(true);
   });
 
   it('injects the self-scheduling skill into every workspace, even an untooled one', async () => {
@@ -179,7 +175,7 @@ describe('injectWorkspaceContext — skills', () => {
       wsId: 'ws-abc',
       dir,
     });
-    expect(existsSync(join(dir, '.claude/skills/self-scheduling/SKILL.md'))).toBe(true);
+    expect(existsSync(join(dir, '.claude/skills/self-scheduling/SKILL.md'))).toBe(false);
     expect(existsSync(join(dir, '.agents/skills/self-scheduling/SKILL.md'))).toBe(true);
     expect(existsSync(join(dir, '.pi/skills/self-scheduling/SKILL.md'))).toBe(false);
   });

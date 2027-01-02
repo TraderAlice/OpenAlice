@@ -29,14 +29,23 @@ export const DEFAULT_HARNESS_PREFERENCES: HarnessPreferences = {
   showUnverifiedHarnessReleases: false,
 }
 
+export interface CustomAcpAgentPreference {
+  readonly id: string
+  readonly displayName: string
+  readonly command: string
+  readonly args: readonly string[]
+}
+
 export interface AgentRuntimesPreferences {
   readonly quickAccessIds: readonly string[]
   readonly recentAgentIds: readonly string[]
+  readonly customAcpAgents?: readonly CustomAcpAgentPreference[]
 }
 
 export const DEFAULT_AGENT_RUNTIMES_PREFERENCES: AgentRuntimesPreferences = {
   quickAccessIds: [],
   recentAgentIds: [],
+  customAcpAgents: [],
 }
 
 export interface PersistedExperimentEntry {
@@ -158,7 +167,10 @@ export const preferencesApi = {
     return fetchJson('/api/preferences/agent-runtimes')
   },
 
-  saveAgentRuntimes(next: Pick<AgentRuntimesPreferences, 'quickAccessIds'>): Promise<AgentRuntimesPreferences> {
+  saveAgentRuntimes(next: {
+    quickAccessIds: readonly string[]
+    customAcpAgents?: readonly CustomAcpAgentPreference[]
+  }): Promise<AgentRuntimesPreferences> {
     return fetchJson('/api/preferences/agent-runtimes', {
       method: 'PUT',
       headers,

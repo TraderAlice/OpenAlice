@@ -1,46 +1,39 @@
 /**
- * Clean, deterministic synchronizer for OpenAlice-owned built-in Skills
- * (`alice-harness`: `.agents/skills/<builtin>/` and `.claude/skills/<builtin>/`).
+ * Zero-Git, single-root synchronizer and catalog manager for OpenAlice-owned
+ * built-in Skills (`alice-harness`: `.agents/skills/<builtin>/`).
  *
  * Design principles:
- * - OpenAlice owns built-in Skill files (`ALICE_HARNESS_SKILLS`); user-created
- *   Skills outside `LEGACY_ALICE_HARNESS_SKILLS` are never touched.
+ * - Single canonical skill root: `.agents/skills/<builtin>/`.
+ * - User-created skills outside `LEGACY_ALICE_HARNESS_SKILLS` are never touched.
  * - Strictly respects `.alice/alice-harness-config.json` enable/disable choices.
- * - Removes legacy `.pi/skills/<builtin>/` duplicates and disabled built-in Skills.
- * - Commits ONLY the changed managed Skill paths so `git status` stays clean for
- *   `HarnessSourceUpgradeManager` without touching unstaged user files.
- * - Defers quietly (`status: 'deferred'`) when the Workspace is locked or has
- *   staged Git changes — never throws noisy errors on transient activity.
+ * - Automatically removes legacy `.claude/skills/<builtin>/` and `.pi/skills/<builtin>/`
+ *   duplicates as well as retired `.alice/template-upgrade` / `.alice/alice-harness-upgrade` state.
+ * - Zero Git mutations: never runs `git add` or `git commit`, and never defers on `staged_changes`.
  */
 
-import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { promisify } from 'node:util'
-import { gzip } from 'node:zlib'
+import { dirname, join, normalize, resolve, sep } from 'node:path'
 
+import { CLI_EXPORTS } from '../server/cli-commands.js'
 import { aliceHarnessSkillCatalog, aliceHarnessSourceVersion } from './alice-harness-assets.js'
 import {
+  ALICE_HARNESS_CONFIG_PATH,
   ALICE_HARNESS_SKILLS,
   ALICE_HARNESS_VERSION_PATH,
   LEGACY_ALICE_HARNESS_SKILLS,
+  parseAliceHarnessConfig,
   readAliceHarnessConfig,
 } from './alice-harness-policy.js'
-import { exec as gitExec } from './git-execution.js'
 import type { Logger } from './logger.js'
-import type { TemplateMeta } from './template-registry.js'
-import type { WorkspaceOperationGuard } from './workspace-operation-guard.js'
-import type { WorkspaceMeta } from './workspace-registry.js'
+import type { TemplateMeta, TemplateRegistry } from './template-registry.js'
+import { WorkspaceOperationGuard } from './workspace-operation-guard.js'
+import type { WorkspaceMeta, WorkspaceRegistry } from './workspace-registry.js'
+import type { WorkspaceRuntimeActivity } from './workspace-runtime-activity.js'
 
-const gzipAsync = promisify(gzip)
-
-const SKILL_ROOTS = ['.agents/skills', '.claude/skills'] as const
+const CANONICAL_SKILL_ROOT = '.agents/skills' as const
 const LEGACY_SKILL_ROOTS = ['.agents/skills', '.claude/skills', '.pi/skills'] as const
-const UPGRADE_DIR = '.alice/alice-harness-upgrade'
-const BASELINE_REL = `${UPGRADE_DIR}/baseline.json.gz`
-const GIT_TIMEOUT_MS = 15_000
-const MAX_GIT_BUFFER = 8 * 1024 * 1024
+const MAX_PREVIEW_CHARS = 24_000
 
 export type AliceHarnessSyncResult =
   | { readonly status: 'current'; readonly version: string }
@@ -49,9 +42,23 @@ export type AliceHarnessSyncResult =
       readonly fromVersion: string | null
       readonly toVersion: string
       readonly changedPaths: readonly string[]
-      readonly commit?: string
     }
-  | { readonly status: 'deferred'; readonly reason: 'busy' | 'staged_changes'; readonly version: string }
+  | { readonly status: 'deferred'; readonly reason: 'busy'; readonly version: string }
+
+export interface SkillProjectionRequest {
+  readonly skill: typeof ALICE_HARNESS_SKILLS[number]
+  readonly action: 'install' | 'update' | 'remove' | 'restore'
+}
+
+export class AliceHarnessError extends Error {
+  constructor(
+    public readonly code: 'not_found' | 'busy' | 'bad_request',
+    message: string,
+  ) {
+    super(message)
+    this.name = 'AliceHarnessError'
+  }
+}
 
 export interface SyncAliceHarnessOptions {
   readonly workspace: WorkspaceMeta
@@ -69,29 +76,88 @@ interface StoredVersionFile {
   appliedVersion: string
   appliedAt: string
   skillVersions: Record<string, { version: string; appliedAt: string }>
-  source: 'upgrade'
-  commit?: string
-}
-
-function sha256(content: string): string {
-  return createHash('sha256').update(content, 'utf8').digest('hex')
+  source: 'creation' | 'upgrade'
 }
 
 function isENOENT(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: string }).code === 'ENOENT'
 }
 
-async function readVersionFile(workspaceDir: string): Promise<string | null> {
+async function readVersionRecord(workspaceDir: string): Promise<StoredVersionFile | null> {
   try {
-    const parsed = JSON.parse(await readFile(join(workspaceDir, ALICE_HARNESS_VERSION_PATH), 'utf8')) as Partial<StoredVersionFile>
-    if (parsed?.schemaVersion === 1 && parsed.template === 'alice-harness' && typeof parsed.appliedVersion === 'string') {
-      return parsed.appliedVersion
+    const parsed = JSON.parse(
+      (await readFile(join(workspaceDir, ALICE_HARNESS_VERSION_PATH), 'utf8')).replace(/^\uFEFF/, ''),
+    ) as Partial<StoredVersionFile>
+    if (
+      parsed?.schemaVersion === 1
+      && parsed.template === 'alice-harness'
+      && typeof parsed.appliedVersion === 'string'
+    ) {
+      return {
+        schemaVersion: 1,
+        template: 'alice-harness',
+        appliedVersion: parsed.appliedVersion,
+        appliedAt: typeof parsed.appliedAt === 'string' ? parsed.appliedAt : new Date().toISOString(),
+        skillVersions: parsed.skillVersions && typeof parsed.skillVersions === 'object' ? parsed.skillVersions : {},
+        source: parsed.source === 'creation' ? 'creation' : 'upgrade',
+      }
     }
     return null
   } catch (err) {
     if (isENOENT(err)) return null
     return null
   }
+}
+
+async function atomicWriteFile(absPath: string, content: string | Buffer): Promise<void> {
+  await mkdir(dirname(absPath), { recursive: true })
+  const temp = `${absPath}.${process.pid}.tmp`
+  await writeFile(temp, content)
+  await rename(temp, absPath)
+}
+
+async function ensureMetadataExcluded(workspaceDir: string): Promise<void> {
+  if (!existsSync(join(workspaceDir, '.git'))) return
+  const excludePath = join(workspaceDir, '.git', 'info', 'exclude')
+  await mkdir(dirname(excludePath), { recursive: true })
+  let current = ''
+  try {
+    current = await readFile(excludePath, 'utf8')
+  } catch (err) {
+    if (!isENOENT(err)) throw err
+  }
+  const required = [`/${ALICE_HARNESS_VERSION_PATH}`]
+  const lines = new Set(current.split(/\r?\n/))
+  const missing = required.filter((line) => !lines.has(line))
+  if (!missing.length) return
+  const sepChars = current.length === 0 || current.endsWith('\n') ? '' : '\n'
+  await writeFile(excludePath, `${current}${sepChars}${missing.join('\n')}\n`, 'utf8')
+}
+
+export async function recordInitialAliceHarnessVersion(
+  workspace: WorkspaceMeta,
+  template: TemplateMeta,
+): Promise<void> {
+  const version = await aliceHarnessSourceVersion()
+  const appliedAt = new Date().toISOString()
+  const config = await readAliceHarnessConfig(workspace.dir)
+  const skillVersions: Record<string, { version: string; appliedAt: string }> = {}
+  for (const skill of ALICE_HARNESS_SKILLS) {
+    const enabled = config.skills?.[skill] ?? (template.injectTools || skill === 'self-scheduling')
+    if (enabled) {
+      skillVersions[skill] = { version, appliedAt }
+    }
+  }
+  await ensureMetadataExcluded(workspace.dir)
+  const record: StoredVersionFile = {
+    schemaVersion: 1,
+    template: 'alice-harness',
+    appliedVersion: version,
+    appliedAt,
+    skillVersions,
+    source: 'creation',
+  }
+  await atomicWriteFile(join(workspace.dir, ALICE_HARNESS_VERSION_PATH), `${JSON.stringify(record, null, 2)}\n`)
 }
 
 async function listManagedSkillFilesOnDisk(workspaceDir: string): Promise<Map<string, Buffer>> {
@@ -169,79 +235,10 @@ async function removeEmptyManagedDirs(workspaceDir: string): Promise<void> {
       if (existsSync(target)) await pruneDir(target)
     }
   }
-}
-
-async function ensureExcludes(workspaceDir: string): Promise<void> {
-  const excludePath = join(workspaceDir, '.git', 'info', 'exclude')
-  if (!existsSync(join(workspaceDir, '.git'))) return
-  await mkdir(dirname(excludePath), { recursive: true })
-  let current = ''
-  try {
-    current = await readFile(excludePath, 'utf8')
-  } catch (err) {
-    if (!isENOENT(err)) throw err
+  for (const legacyRoot of ['.claude/skills', '.pi/skills', '.claude', '.pi']) {
+    const target = join(workspaceDir, legacyRoot)
+    if (existsSync(target)) await pruneDir(target)
   }
-  const required = [`/${UPGRADE_DIR}/`, `/${ALICE_HARNESS_VERSION_PATH}`]
-  const lines = new Set(current.split(/\r?\n/))
-  const missing = required.filter((line) => !lines.has(line))
-  if (!missing.length) return
-  const sep = current.length === 0 || current.endsWith('\n') ? '' : '\n'
-  await writeFile(excludePath, `${current}${sep}${missing.join('\n')}\n`, 'utf8')
-}
-
-async function isGitRepo(workspaceDir: string): Promise<boolean> {
-  if (!existsSync(join(workspaceDir, '.git'))) return false
-  const res = await gitExec(['rev-parse', '--is-inside-work-tree'], workspaceDir, {
-    maxBuffer: MAX_GIT_BUFFER,
-    signal: AbortSignal.timeout(GIT_TIMEOUT_MS),
-  })
-  return res.exitCode === 0 && String(res.stdout).trim() === 'true'
-}
-
-async function hasStagedChanges(workspaceDir: string): Promise<boolean> {
-  const res = await gitExec(['diff', '--cached', '--name-only'], workspaceDir, {
-    maxBuffer: MAX_GIT_BUFFER,
-    signal: AbortSignal.timeout(GIT_TIMEOUT_MS),
-  })
-  return res.exitCode === 0 && String(res.stdout).trim().length > 0
-}
-
-async function commitManagedPaths(
-  workspaceDir: string,
-  changedPaths: readonly string[],
-  version: string,
-): Promise<string | undefined> {
-  if (changedPaths.length === 0) return undefined
-  const gitOpts = { maxBuffer: MAX_GIT_BUFFER, signal: AbortSignal.timeout(GIT_TIMEOUT_MS) }
-
-  const addRes = await gitExec(['add', '-A', '--', ...changedPaths], workspaceDir, gitOpts)
-  if (addRes.exitCode !== 0) {
-    throw new Error(`git add failed (${addRes.exitCode}): ${String(addRes.stderr).slice(0, 400)}`)
-  }
-
-  // Only commit if staging actually produced a Git diff (e.g. files might be gitignored).
-  const stagedAfter = await gitExec(['diff', '--cached', '--name-only'], workspaceDir, gitOpts)
-  if (stagedAfter.exitCode !== 0 || String(stagedAfter.stdout).trim().length === 0) {
-    return undefined
-  }
-
-  const commitRes = await gitExec([
-    '-c', 'user.email=launcher@local',
-    '-c', 'user.name=OpenAlice',
-    'commit', '-q', '-m', `alice-harness: sync built-in skills -> ${version}`,
-  ], workspaceDir, gitOpts)
-  if (commitRes.exitCode !== 0) {
-    throw new Error(`git commit failed (${commitRes.exitCode}): ${String(commitRes.stderr).slice(0, 400)}`)
-  }
-  const headRes = await gitExec(['rev-parse', 'HEAD'], workspaceDir, gitOpts)
-  return headRes.exitCode === 0 ? String(headRes.stdout).trim() : undefined
-}
-
-async function atomicWriteFile(absPath: string, content: string | Buffer): Promise<void> {
-  await mkdir(dirname(absPath), { recursive: true })
-  const temp = `${absPath}.${process.pid}.tmp`
-  await writeFile(temp, content)
-  await rename(temp, absPath)
 }
 
 export async function syncWorkspaceAliceHarness(opts: SyncAliceHarnessOptions): Promise<AliceHarnessSyncResult> {
@@ -251,7 +248,8 @@ export async function syncWorkspaceAliceHarness(opts: SyncAliceHarnessOptions): 
   }
 
   const availableVersion = await (opts.sourceVersion ? opts.sourceVersion() : aliceHarnessSourceVersion())
-  const installedVersion = await readVersionFile(workspace.dir)
+  const storedRecord = await readVersionRecord(workspace.dir)
+  const installedVersion = storedRecord?.appliedVersion ?? null
   const config = await readAliceHarnessConfig(workspace.dir)
   const injectTools = template?.injectTools === true
   const catalog = await (opts.catalog ? opts.catalog() : aliceHarnessSkillCatalog())
@@ -260,14 +258,12 @@ export async function syncWorkspaceAliceHarness(opts: SyncAliceHarnessOptions): 
     ALICE_HARNESS_SKILLS.filter((skill) => config.skills?.[skill] ?? (injectTools || skill === 'self-scheduling')),
   )
 
-  // Desired file map for enabled built-in skills across canonical roots.
+  // Desired file map for enabled built-in skills under the single canonical `.agents/skills` root.
   const desired = new Map<string, string>()
   for (const skill of catalog) {
     if (!enabledSkills.has(skill.name)) continue
-    for (const root of SKILL_ROOTS) {
-      for (const file of skill.files) {
-        desired.set(`${root}/${skill.name}/${file.path}`, file.content)
-      }
+    for (const file of skill.files) {
+      desired.set(`${CANONICAL_SKILL_ROOT}/${skill.name}/${file.path}`, file.content)
     }
   }
 
@@ -287,8 +283,12 @@ export async function syncWorkspaceAliceHarness(opts: SyncAliceHarnessOptions): 
     }
   }
 
+  const hasLegacyUpgradeDirs =
+    existsSync(join(workspace.dir, '.alice/alice-harness-upgrade'))
+    || existsSync(join(workspace.dir, '.alice/template-upgrade'))
+
   const changedPaths = [...toWrite.map((item) => item.rel), ...toDelete].sort()
-  if (changedPaths.length === 0 && installedVersion === availableVersion) {
+  if (changedPaths.length === 0 && !hasLegacyUpgradeDirs && installedVersion === availableVersion) {
     return { status: 'current', version: availableVersion }
   }
 
@@ -298,15 +298,8 @@ export async function syncWorkspaceAliceHarness(opts: SyncAliceHarnessOptions): 
   }
 
   try {
-    const gitRepo = await isGitRepo(workspace.dir)
-    if (gitRepo && changedPaths.length > 0 && await hasStagedChanges(workspace.dir)) {
-      return { status: 'deferred', reason: 'staged_changes', version: availableVersion }
-    }
-
-    // Apply file additions / updates.
     for (const item of toWrite) {
       const abs = join(workspace.dir, item.rel)
-      // Replace symlinks cleanly instead of writing through them.
       try {
         const st = await lstat(abs)
         if (st.isSymbolicLink()) await rm(abs, { force: true })
@@ -316,7 +309,6 @@ export async function syncWorkspaceAliceHarness(opts: SyncAliceHarnessOptions): 
       await atomicWriteFile(abs, item.content)
     }
 
-    // Apply removals (disabled built-in skills, stale files, legacy .pi/skills/<builtin>).
     for (const rel of toDelete) {
       await rm(join(workspace.dir, rel), { force: true })
     }
@@ -324,16 +316,13 @@ export async function syncWorkspaceAliceHarness(opts: SyncAliceHarnessOptions): 
       await removeEmptyManagedDirs(workspace.dir)
     }
 
-    // Ensure metadata stays excluded from Git before writing metadata or committing.
-    if (gitRepo) {
-      await ensureExcludes(workspace.dir)
+    if (hasLegacyUpgradeDirs) {
+      await rm(join(workspace.dir, '.alice/alice-harness-upgrade'), { recursive: true, force: true }).catch(() => undefined)
+      await rm(join(workspace.dir, '.alice/template-upgrade'), { recursive: true, force: true }).catch(() => undefined)
     }
 
-    const commit = gitRepo && changedPaths.length > 0
-      ? await commitManagedPaths(workspace.dir, changedPaths, availableVersion)
-      : undefined
+    await ensureMetadataExcluded(workspace.dir)
 
-    // Persist state + baseline compatible with TemplateUpgradeManager & ProjectUpdateCoordinator.
     const appliedAt = new Date().toISOString()
     const skillVersions: Record<string, { version: string; appliedAt: string }> = {}
     for (const skill of ALICE_HARNESS_SKILLS) {
@@ -342,15 +331,6 @@ export async function syncWorkspaceAliceHarness(opts: SyncAliceHarnessOptions): 
       }
     }
 
-    const baselineFiles: Record<string, { kind: 'file'; content: string; fingerprint: string }> = {}
-    for (const [rel, content] of desired) {
-      baselineFiles[rel] = { kind: 'file', content, fingerprint: sha256(content) }
-    }
-    await atomicWriteFile(
-      join(workspace.dir, BASELINE_REL),
-      await gzipAsync(Buffer.from(JSON.stringify({ schemaVersion: 1, files: baselineFiles }))),
-    )
-
     const versionRecord: StoredVersionFile = {
       schemaVersion: 1,
       template: 'alice-harness',
@@ -358,7 +338,6 @@ export async function syncWorkspaceAliceHarness(opts: SyncAliceHarnessOptions): 
       appliedAt,
       skillVersions,
       source: 'upgrade',
-      ...(commit ? { commit } : {}),
     }
     await atomicWriteFile(
       join(workspace.dir, ALICE_HARNESS_VERSION_PATH),
@@ -370,7 +349,6 @@ export async function syncWorkspaceAliceHarness(opts: SyncAliceHarnessOptions): 
       fromVersion: installedVersion,
       toVersion: availableVersion,
       changedCount: changedPaths.length,
-      ...(commit ? { commit } : {}),
     })
 
     return {
@@ -378,9 +356,273 @@ export async function syncWorkspaceAliceHarness(opts: SyncAliceHarnessOptions): 
       fromVersion: installedVersion,
       toVersion: availableVersion,
       changedPaths,
-      ...(commit ? { commit } : {}),
     }
   } finally {
     lease.release()
+  }
+}
+
+function safeWorkspacePath(workspaceDir: string, relPath: string): string {
+  const clean = normalize(relPath)
+  if (clean === '..' || clean.startsWith(`..${sep}`)) throw new Error(`unsafe path: ${relPath}`)
+  const root = resolve(workspaceDir)
+  const abs = resolve(root, clean)
+  if (abs !== root && !abs.startsWith(`${root}${sep}`)) throw new Error(`unsafe path: ${relPath}`)
+  return abs
+}
+
+async function parentPathIssue(workspaceDir: string, relPath: string): Promise<string | null> {
+  const parts = relPath.replaceAll('\\', '/').split('/').slice(0, -1)
+  let current = workspaceDir
+  const traversed: string[] = []
+  for (const part of parts) {
+    current = join(current, part)
+    traversed.push(part)
+    try {
+      const stat = await lstat(current)
+      if (stat.isSymbolicLink()) return `${traversed.join('/')} is a symlink`
+      if (!stat.isDirectory()) return `${traversed.join('/')} is not a directory`
+    } catch (err) {
+      if (isENOENT(err)) return null
+      throw err
+    }
+  }
+  return null
+}
+
+function truncatePreview(content: string | null): { value: string | null; truncated: boolean } {
+  if (content === null) return { value: null, truncated: false }
+  return {
+    value: content.length > MAX_PREVIEW_CHARS ? content.slice(0, MAX_PREVIEW_CHARS) : content,
+    truncated: content.length > MAX_PREVIEW_CHARS,
+  }
+}
+
+export interface AliceHarnessManagerOptions {
+  readonly registry: WorkspaceRegistry
+  readonly templates: TemplateRegistry
+  readonly workspaceRuntimeActivity?: (workspaceId: string) => WorkspaceRuntimeActivity
+  readonly operationGuard?: WorkspaceOperationGuard
+  readonly logger: Logger
+}
+
+export class AliceHarnessManager {
+  private readonly operationGuard: WorkspaceOperationGuard
+
+  constructor(private readonly opts: AliceHarnessManagerOptions) {
+    this.operationGuard = opts.operationGuard ?? new WorkspaceOperationGuard()
+  }
+
+  async currentVersion(workspace: WorkspaceMeta): Promise<string | undefined> {
+    const record = await readVersionRecord(workspace.dir)
+    return record?.appliedVersion
+  }
+
+  async projectHarnessCatalog() {
+    const version = await aliceHarnessSourceVersion()
+    const skills = await aliceHarnessSkillCatalog()
+    const workspaces = []
+    for (const workspace of this.opts.registry.list()) {
+      try {
+        const appliedVersion = (await this.currentVersion(workspace)) ?? null
+        const projections = await this.skillProjections(workspace, skills, version, false)
+        workspaces.push({
+          id: workspace.id,
+          name: workspace.tag,
+          template: workspace.template ?? 'custom',
+          appliedVersion,
+          availableVersion: version,
+          projections,
+        })
+      } catch (error) {
+        workspaces.push({
+          id: workspace.id,
+          name: workspace.tag,
+          template: workspace.template ?? 'custom',
+          error: (error as Error).message,
+        })
+      }
+    }
+    const commands = Object.fromEntries(
+      Object.values(CLI_EXPORTS)
+        .filter((exp) => exp.binary !== 'alice-workspace')
+        .map((exp) => [
+          exp.binary,
+          Object.fromEntries(Object.entries(exp.commands).map(([group, verbs]) => [group, Object.keys(verbs)])),
+        ]),
+    )
+    return { version, skills, workspaces, commands }
+  }
+
+  async skillProjection(workspaceId: string, skill: string) {
+    const workspace = this.opts.registry.get(workspaceId)
+    if (!workspace) throw new AliceHarnessError('not_found', 'Workspace not found')
+    const version = await aliceHarnessSourceVersion()
+    const sources = (await aliceHarnessSkillCatalog()).filter((source) => source.name === skill)
+    if (!sources.length) throw new AliceHarnessError('not_found', 'Project Skill not found')
+    return (await this.skillProjections(workspace, sources, version, true))[0]!
+  }
+
+  async harnessStatus(workspaceId: string) {
+    const workspace = this.opts.registry.get(workspaceId)
+    if (!workspace) throw new AliceHarnessError('not_found', 'Workspace not found')
+    return {
+      appliedVersion: (await this.currentVersion(workspace)) ?? null,
+      availableVersion: await aliceHarnessSourceVersion(),
+      runtimeAuthority: 'alice-project' as const,
+      skillDefaults: Object.fromEntries(
+        ALICE_HARNESS_SKILLS.map((name) => [
+          name,
+          this.opts.templates.get(workspace.template ?? '')?.injectTools === true || name === 'self-scheduling',
+        ]),
+      ),
+      managedSkillNames: [...LEGACY_ALICE_HARNESS_SKILLS],
+      config: await readAliceHarnessConfig(workspace.dir),
+      commands: Object.fromEntries(
+        Object.values(CLI_EXPORTS)
+          .filter((exp) => exp.binary !== 'alice-workspace')
+          .map((exp) => [exp.binary, Object.keys(exp.commands)]),
+      ),
+    }
+  }
+
+  async configureHarness(workspaceId: string, value: unknown): Promise<void> {
+    const config = parseAliceHarnessConfig(value)
+    const workspace = this.opts.registry.get(workspaceId)
+    if (!workspace) throw new AliceHarnessError('not_found', 'Workspace not found')
+    if (this.opts.workspaceRuntimeActivity?.(workspaceId).busy) {
+      throw new AliceHarnessError('busy', 'Pause Workspace Sessions before changing CLI configuration')
+    }
+    const lease = this.operationGuard.acquire(workspaceId, 'alice-harness-config')
+    if (!lease) throw new AliceHarnessError('busy', 'Workspace has another directory operation')
+    try {
+      const unsafeParent = await parentPathIssue(workspace.dir, ALICE_HARNESS_CONFIG_PATH)
+      if (unsafeParent) throw new Error(`Unsafe config path: ${unsafeParent}`)
+      await atomicWriteFile(join(workspace.dir, ALICE_HARNESS_CONFIG_PATH), `${JSON.stringify(config, null, 2)}\n`)
+    } finally {
+      lease.release()
+    }
+    const template = workspace.template ? this.opts.templates.get(workspace.template) : undefined
+    const res = await syncWorkspaceAliceHarness({
+      workspace,
+      template,
+      operationGuard: this.operationGuard,
+      logger: this.opts.logger,
+    })
+    if (res.status === 'deferred') {
+      throw new AliceHarnessError('busy', 'Workspace is busy with another directory operation')
+    }
+  }
+
+  async syncWorkspace(workspaceId: string, projection?: SkillProjectionRequest): Promise<AliceHarnessSyncResult> {
+    const workspace = this.opts.registry.get(workspaceId)
+    if (!workspace) throw new AliceHarnessError('not_found', 'Workspace not found')
+    if (projection) {
+      const lease = this.operationGuard.acquire(workspaceId, 'alice-harness-config')
+      if (!lease) throw new AliceHarnessError('busy', 'Workspace has another directory operation')
+      try {
+        const unsafeParent = await parentPathIssue(workspace.dir, ALICE_HARNESS_CONFIG_PATH)
+        if (unsafeParent) throw new Error(`Unsafe config path: ${unsafeParent}`)
+        const currentConfig = await readAliceHarnessConfig(workspace.dir)
+        const nextEnabled = projection.action !== 'remove'
+        const nextConfig = {
+          ...currentConfig,
+          skills: {
+            ...(currentConfig.skills ?? {}),
+            [projection.skill]: nextEnabled,
+          },
+        }
+        await atomicWriteFile(join(workspace.dir, ALICE_HARNESS_CONFIG_PATH), `${JSON.stringify(nextConfig, null, 2)}\n`)
+      } finally {
+        lease.release()
+      }
+    }
+
+    const template = workspace.template ? this.opts.templates.get(workspace.template) : undefined
+    const result = await syncWorkspaceAliceHarness({
+      workspace,
+      template,
+      operationGuard: this.operationGuard,
+      logger: this.opts.logger,
+    })
+    if (result.status === 'deferred') {
+      throw new AliceHarnessError('busy', 'Workspace is busy with another directory operation')
+    }
+    return result
+  }
+
+  private async skillProjections(
+    workspace: WorkspaceMeta,
+    sources: Awaited<ReturnType<typeof aliceHarnessSkillCatalog>>,
+    availableVersion: string,
+    includeContent: boolean,
+  ) {
+    const state = await readVersionRecord(workspace.dir)
+    const config = await readAliceHarnessConfig(workspace.dir)
+    const defaults = this.opts.templates.get(workspace.template ?? '')?.injectTools === true
+    const onDisk = await listManagedSkillFilesOnDisk(workspace.dir)
+
+    return Promise.all(
+      sources.map(async (source) => {
+        const prototype = new Map(source.files.map((f) => [`${CANONICAL_SKILL_ROOT}/${source.name}/${f.path}`, f.content]))
+        const diskPathsForSkill = [...onDisk.keys()].filter((rel) =>
+          LEGACY_SKILL_ROOTS.some((root) => rel.startsWith(`${root}/${source.name}/`)),
+        )
+        const allPaths = [...new Set([...prototype.keys(), ...diskPathsForSkill])].sort()
+
+        const files = await Promise.all(
+          allPaths.map(async (relPath) => {
+            const abs = safeWorkspacePath(workspace.dir, relPath)
+            const issue = await parentPathIssue(workspace.dir, relPath)
+            let localText: string | null = null
+            let unverified = Boolean(issue)
+            if (!issue) {
+              try {
+                const st = await lstat(abs)
+                if (st.isSymbolicLink() || !st.isFile()) {
+                  unverified = true
+                } else {
+                  localText = await readFile(abs, 'utf8')
+                }
+              } catch (err) {
+                if (!isENOENT(err)) throw err
+              }
+            }
+            const protoText = prototype.get(relPath) ?? null
+            const differs = unverified || localText !== protoText
+            const localPrev = truncatePreview(localText)
+            const protoPrev = truncatePreview(protoText)
+            return {
+              path: relPath,
+              ...(includeContent ? { currentPreview: localPrev.value, sourcePreview: protoPrev.value } : {}),
+              truncated: localPrev.truncated || protoPrev.truncated,
+              differs,
+              unverified,
+            }
+          }),
+        )
+
+        const canonicalPresent = diskPathsForSkill.some((rel) => rel.startsWith(`${CANONICAL_SKILL_ROOT}/${source.name}/`))
+        const legacyMirrorPresent = diskPathsForSkill.some(
+          (rel) => rel.startsWith(`.claude/skills/${source.name}/`) || rel.startsWith(`.pi/skills/${source.name}/`),
+        )
+        const injectedVersion = state?.skillVersions?.[source.name]?.version ?? null
+        const injectedAt = state?.skillVersions?.[source.name]?.appliedAt ?? null
+        const hasDiff = files.some((f) => f.differs)
+
+        return {
+          name: source.name,
+          injectedVersion,
+          injectedAt,
+          enabled: config.skills?.[source.name] ?? (defaults || source.name === 'self-scheduling'),
+          installed: diskPathsForSkill.length > 0,
+          canonicalPresent,
+          mirrorDiverged: legacyMirrorPresent,
+          customized: hasDiff && injectedVersion === availableVersion,
+          sourceChanged: injectedVersion !== availableVersion,
+          files,
+        }
+      }),
+    )
   }
 }

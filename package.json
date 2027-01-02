@@ -192,8 +192,7 @@
           "!**/node_modules/**/*.d.ts",
           "!**/node_modules/**/*.d.ts.map",
           "!**/node_modules/**/*.map",
-          "!**/node_modules/**/_types/**",
-          "!vendor/pi/package-lock.json"
+          "!**/node_modules/**/_types/**"
         ]
       }
     ],

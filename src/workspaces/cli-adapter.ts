@@ -86,7 +86,7 @@ export interface AgentProviderVendorPolicy {
 }
 
 /** Alice-side transport that projects a runtime's live protocol onto the Web surface. */
-export type WebSessionWire = 'pi-rpc' | 'acp' | 'claude-stream-json' | 'codex-app-server';
+export type WebSessionWire = 'pi-rpc' | 'acp';
 
 export interface WebSurfaceCapability {
   readonly wire: WebSessionWire;
@@ -510,6 +510,11 @@ export class AdapterRegistry {
     }
     this.adapters.set(adapter.id, adapter);
     if (opts.default || this.defaultId === null) this.defaultId = adapter.id;
+  }
+
+  unregister(id: string): boolean {
+    if (id === this.defaultId) return false;
+    return this.adapters.delete(id);
   }
 
   get(id: string): CliAdapter | undefined {

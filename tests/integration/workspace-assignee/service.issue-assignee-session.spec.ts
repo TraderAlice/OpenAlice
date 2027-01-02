@@ -175,8 +175,8 @@ it('hands a fresh-owner comment to the configured runtime and persists the new o
   await service!.catalog.recordCreated(service!.registry.get('ws-1')!)
   const adapter = service!.adapters.get('codex')!
   const command = vi.spyOn(adapter, 'composeHeadlessCommand').mockReturnValue(fakeHeadlessCommand(
-    { type: 'thread.started', thread_id: 'native-handoff' },
-    { type: 'item.completed', item: { type: 'agent_message', text: 'HANDOFF_OK' } },
+    { type: 'session', id: 'native-handoff' },
+    { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'HANDOFF_OK' }] } },
   ))
   try {
     const created = await createIssue(wsDir, { id: 'handoff', title: 'Handoff',
@@ -218,7 +218,7 @@ it.each(['terminal', 'webpi'] as const)('hands %s ownership to an Issue turn and
   })
   const adapter = service!.adapters.get('codex')!
   const command = vi.spyOn(adapter, 'composeHeadlessCommand').mockReturnValue(fakeHeadlessCommand(
-    { type: 'item.completed', item: { type: 'agent_message', text: 'TAKEOVER_OK' } },
+    { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'TAKEOVER_OK' }] } },
   ))
   let release!: () => void
   const stopped = new Promise<void>((resolve) => { release = resolve })

@@ -1,12 +1,10 @@
 /**
- * Launcher-owned context injection, run after a template's bootstrap.sh and
- * before the initial commit. Replaces what the per-template bootstrap scripts
- * used to do via `_common.sh` helpers plus the chat skill-copy stopgap — so the
- * launcher, not each script, owns *what* gets injected. Gated per template by
- * the manifest flags (`injectTools` / `injectInstructions` / `bundledSkills`).
+ * Launcher-owned context injection, run after a template's bootstrap.mjs and
+ * before the initial commit.
  *
- * The workspace-creation golden spec owns the resulting file contract; the
- * launcher, rather than bootstrap shell, owns these durable files.
+ * Canonical workspace layout:
+ * - Single root instructions file: `AGENTS.md` (no duplicate `CLAUDE.md`)
+ * - Single shared skill root: `.agents/skills/<skill>` (no duplicate `.claude/skills`)
  */
 
 import { cp, mkdir, readFile } from 'node:fs/promises';
@@ -29,13 +27,7 @@ export async function injectWorkspaceContext(opts: {
   const { template, dir } = opts;
 
   if (template.injectInstructions) {
-    // One template-owned instruction source, written byte-identically to both
-    // native filenames. Alice's baseline identity is intentionally frozen in
-    // the Chat template instead of coming from a mutable global brain file.
-    // Existing Workspaces keep their durable files; future edits belong to the
-    // Workspace/template upgrade boundary rather than a hidden global prompt.
     const instruction = await readFile(join(template.filesDir, 'instruction.md'), 'utf8');
-    await writeWorkspaceFile(dir, 'CLAUDE.md', instruction);
     await writeWorkspaceFile(dir, 'AGENTS.md', instruction);
   }
 
@@ -52,18 +44,9 @@ export async function injectWorkspaceContext(opts: {
   }
 
   if (skills.length > 0) {
-    // Claude Code reads `.claude/skills`; Codex and current Pi both read the
-    // shared `.agents/skills` path. Do not also copy into `.pi/skills`: Pi
-    // discovers both locations and reports every duplicate as a startup
-    // collision, which can bury the first user prompt. Existing workspaces are
-    // intentionally left alone; this only defines the canonical layout for new
-    // workspaces. (OpenCode reads `.claude/skills` + `.agents/skills` through
-    // its Claude-Code compatibility layer, so no `.opencode` copy is needed.)
-    await mkdir(join(dir, '.claude/skills'), { recursive: true });
     await mkdir(join(dir, '.agents/skills'), { recursive: true });
     for (const name of skills) {
       const src = defaultPath('skills', name);
-      await cp(src, join(dir, '.claude/skills', name), { recursive: true });
       await cp(src, join(dir, '.agents/skills', name), { recursive: true });
     }
   }

@@ -5,9 +5,11 @@ import { Hono } from 'hono'
 import { expect, it, vi } from 'vitest'
 import { ResumeRegistry } from '../../../src/workspaces/resume-registry.js'
 import { WorkspaceSessionRuntimeStore } from '../../../src/workspaces/session-runtime-store.js'
-import { codexAdapter } from '../../../src/workspaces/adapters/codex.js'
+import { BUILTIN_ACP_ADAPTERS } from '../../../src/workspaces/adapters/index.js'
 import { createNativeSessionRuntimeBinding, resolveSessionRuntimeBinding } from '../../../src/workspaces/session-runtime-binding.js'
 import { registerConnectorModelRoutes } from '../../../src/server/connector-model.js'
+
+const codexAdapter = BUILTIN_ACP_ADAPTERS.find((a) => a.id === 'codex')!
 vi.mock('../../../src/core/config.js', async original => ({ ...await original<typeof import('../../../src/core/config.js')>(), readCredentials: async () => ({}) }))
 
 it('persists model controls to the Session dossier, survives reload and leaves the captured run unchanged', async () => {

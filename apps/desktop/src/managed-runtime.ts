@@ -38,28 +38,11 @@ export function resolveManagedRuntimeEnv(opts: ManagedRuntimeEnvOptions): Record
     OPENALICE_RUNTIME_PROFILE: opts.launcherMode,
   }
 
-  const managedPiCli = existingFile(join(
-    opts.appHome,
-    'vendor',
-    'pi',
-    'node_modules',
-    '@earendil-works',
-    'pi-coding-agent',
-    'dist',
-    'cli.js',
-  ))
-  const managedPiBinary = existingFile(join(
-    opts.appHome,
-    'vendor',
-    'pi',
-    platformArch,
-    platform === 'win32' ? 'pi.exe' : 'pi',
-  ))
-  if (managedPiCli) {
-    out.OPENALICE_MANAGED_PI_PATH = managedPiCli
-    out.OPENALICE_MANAGED_PI_NODE_PATH = opts.execPath ?? process.execPath
-  } else if (managedPiBinary) {
-    out.OPENALICE_MANAGED_PI_PATH = managedPiBinary
+  const nodeExec = existingFile(opts.execPath ?? process.execPath)
+  if (nodeExec) {
+    out.OPENALICE_MANAGED_NODE_PATH = nodeExec
+    // Legacy alias read by existing workspace CLI shims (`alice-uta`, `alice-workspace`).
+    out.OPENALICE_MANAGED_PI_NODE_PATH = nodeExec
   }
 
   const toolchainPaths: string[] = []

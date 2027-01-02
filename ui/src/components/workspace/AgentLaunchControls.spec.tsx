@@ -42,14 +42,14 @@ const agents: AgentInfo[] = [
     },
   },
   {
-    id: 'pi',
-    displayName: 'Pi',
+    id: 'omp',
+    displayName: 'Oh My Pi',
     installed: true,
     capabilities: {
       parallelPerCwd: true,
       resumeLast: true,
       resumeById: true,
-      transcriptDiscovery: 'fs-watch',
+      transcriptDiscovery: 'subprocess',
     },
   },
 ]
@@ -150,18 +150,18 @@ describe('AgentLaunchSelectors keyboard menus', () => {
     await user.keyboard('{ArrowDown}')
 
     const openCode = screen.getByRole('menuitem', { name: /OpenCode/ })
-    const pi = screen.getByRole('menuitem', { name: /^Pi/ })
+    const omp = screen.getByRole('menuitem', { name: /^Oh My Pi/ })
     const others = screen.getByRole('menuitem', { name: i18n.t('chatLanding.otherRuntimes') })
-    expect(document.activeElement).toBe(pi)
+    expect(document.activeElement).toBe(omp)
 
     await user.keyboard('{ArrowDown}')
     expect(document.activeElement).toBe(openCode)
     await user.keyboard('{Home}')
-    expect(document.activeElement).toBe(pi)
+    expect(document.activeElement).toBe(omp)
     await user.keyboard('{End}')
     expect(document.activeElement).toBe(others)
     await user.keyboard('{Home}')
-    expect(document.activeElement).toBe(pi)
+    expect(document.activeElement).toBe(omp)
     await user.keyboard('{ArrowDown}')
     expect(document.activeElement).toBe(openCode)
 
@@ -183,11 +183,11 @@ describe('AgentLaunchSelectors keyboard menus', () => {
     const trigger = screen.getByRole('button', { name: i18n.t('chatLanding.selectAgent') })
     trigger.focus()
     await user.keyboard('{ArrowDown}')
-    const pi = await screen.findByRole('menuitem', { name: /^Pi/ })
-    pi.focus()
+    const omp = await screen.findByRole('menuitem', { name: /^Oh My Pi/ })
+    omp.focus()
     await user.keyboard('{Enter}')
 
-    expect(selectAgent).toHaveBeenCalledWith('pi')
+    expect(selectAgent).toHaveBeenCalledWith('omp')
     expect(screen.queryByRole('menu')).toBeNull()
     expect(document.activeElement).toBe(trigger)
   })

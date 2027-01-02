@@ -17,15 +17,15 @@ beforeAll(async () => { await i18n.changeLanguage('en') })
 beforeEach(async () => {
   mocks.generation = 0; mocks.setup = null
   const workspacePlans = new WorkspacePlanStore()
-  await workspacePlans.replace({ kind: 'template', workspaceId: 'chat', targetVersion: '2' }, { workspaceId: 'chat', template: 'chat', strategy: 'managed-context', update: { status: 'available', reason: 'newer-release' }, fromVersion: '1', toVersion: '2', planDigest: 'exact', blocked: false, blockers: [], files: [], summary: { ready: 1, conflicts: 0, unchanged: 0, preserved: 0 } } as any)
+  await workspacePlans.replace({ kind: 'source', workspaceId: 'aq', targetVersion: '2' }, { workspaceId: 'aq', template: 'auto-quant-v2', strategy: 'source-merge', fromVersion: '1', fromCommit: 'a', toVersion: '2', toCommit: 'b', verified: true, protocolCompatible: true, manifestVersion: 1, planDigest: 'exact', blocked: false, blockers: [], activity: { busy: false, sessions: [], headless: [] }, changedPaths: ['README.md'], conflictedPaths: [] })
   mocks.updates = {
     machines: { status: { target: { machine: 'cloud', machineName: 'Railway Linux', project: 'main-cloud' } }, plan: null, operation: null, probe: mocks.probe, applying: false },
     client: { kind: 'cli', currentVersion: '0.94.1', discovery: { value: { status: 'current', channel: 'stable' } } },
     versionInfo: { current: '0.93.1', latest: '0.94.1', hasUpdate: true, channel: 'stable', updateAuthority: 'cli' },
-    workspacePlans, workspaceStates: [{ workspaceId: 'chat', template: 'chat', phase: 'available', fromVersion: '1', toVersion: '2' }],
-    projectWorkspaces: [{ kind: 'chat', label: 'Chat', loaded: true, workspace: { id: 'chat', tag: 'my-chat', template: 'chat', currentVersion: '1' } }, { kind: 'auto-quant', label: 'Quant', loaded: true, workspace: null }, { kind: 'auto-prediction', label: 'Prediction', loaded: true, workspace: null }],
+    workspacePlans, workspaceStates: [{ workspaceId: 'aq', template: 'auto-quant-v2', phase: 'available', fromVersion: '1', toVersion: '2' }],
+    projectWorkspaces: [{ kind: 'chat', label: 'Chat', loaded: true, workspace: { id: 'chat', tag: 'my-chat', template: 'chat', currentVersion: '1' } }, { kind: 'auto-quant', label: 'Quant', loaded: true, workspace: { id: 'aq', tag: 'my-aq', template: 'auto-quant-v2', currentVersion: '1', harnessSource: { schemaVersion: 1, template: 'auto-quant-v2', repository: 'https://github.com/TraderAlice/Auto-Quant-V2.git', version: '1', commit: 'a' } } }, { kind: 'auto-prediction', label: 'Prediction', loaded: true, workspace: null }],
     installClient: mocks.install, refresh: vi.fn(async () => {}), openClientRelease: vi.fn(async () => {}),
-    review: vi.fn(async () => ({ id: 'project-review', proposals: [{ unit: { id: 'template:chat', desired: { version: '2' } }, fingerprint: 'exact' }], steps: [], blockers: [], fingerprint: 'exact' })),
+    review: vi.fn(async () => ({ id: 'project-review', proposals: [{ unit: { id: 'source:aq', desired: { version: '2' } }, fingerprint: 'exact' }], steps: [], blockers: [], fingerprint: 'exact' })),
     approve: vi.fn(async () => {}), resume: vi.fn(async () => {}), abandon: vi.fn(async () => {}),
   }
 })
@@ -48,7 +48,7 @@ it('prepares the project directly, then requires one explicit update action', as
   render(<VersionOverviewSection />)
   fireEvent.click(screen.getByRole('button', { name: 'Version details' }))
   fireEvent.click(within(document.getElementById('settings-version-project')!).getByRole('button', { name: 'View update' }))
-  await waitFor(() => expect(mocks.updates.review).toHaveBeenCalledWith({ client: false, backend: false, projectUnits: ['template:chat'] }))
+  await waitFor(() => expect(mocks.updates.review).toHaveBeenCalledWith({ client: false, backend: false, projectUnits: ['source:aq'] }))
   const apply = await screen.findByRole('button', { name: 'Update Alice Project' })
   await waitFor(() => expect(apply.hasAttribute('disabled')).toBe(false))
   expect(mocks.updates.approve).not.toHaveBeenCalled()
@@ -62,7 +62,7 @@ it('keeps a stale review response from approving a changed default', async () =>
   const { rerender } = render(<VersionOverviewSection />)
   fireEvent.click(screen.getByRole('button', { name: 'Version details' }))
   fireEvent.click(within(document.getElementById('settings-version-project')!).getByRole('button', { name: 'View update' }))
-  mocks.updates.projectWorkspaces[0] = { ...mocks.updates.projectWorkspaces[0], workspace: null }
+  mocks.updates.projectWorkspaces[1] = { ...mocks.updates.projectWorkspaces[1], workspace: null }
   rerender(<VersionOverviewSection />)
   finish({ blockers: [], fingerprint: 'stale' })
   await waitFor(() => expect(screen.getByRole('button', { name: 'Update Alice Project' }).hasAttribute('disabled')).toBe(true))
@@ -104,8 +104,8 @@ it('keeps recovery reachable even when no new update is available', () => {
 })
 
 it('renders successful current discovery even if an old plan cache contains a failure', async () => {
-  mocks.updates.workspaceStates = [{ workspaceId: 'chat', template: 'chat', phase: 'current', fromVersion: '2' }]
-  await mocks.updates.workspacePlans.resource({ kind: 'template', workspaceId: 'chat' }).check(async () => { throw new Error('old preview failure') })
+  mocks.updates.workspaceStates = [{ workspaceId: 'chat', template: 'chat', phase: 'current', fromVersion: '1' }, { workspaceId: 'aq', template: 'auto-quant-v2', phase: 'current', fromVersion: '2' }]
+  await mocks.updates.workspacePlans.resource({ kind: 'source', workspaceId: 'aq' }).check(async () => { throw new Error('old preview failure') })
   render(<VersionOverviewSection />)
   fireEvent.click(screen.getByRole('button', { name: 'Version details' }))
   const project = within(document.getElementById('settings-version-project')!)

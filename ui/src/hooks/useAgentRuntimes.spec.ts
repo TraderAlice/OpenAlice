@@ -137,7 +137,7 @@ describe('useAgentRuntimes', () => {
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.catalog.map((item) => item.id)).not.toContain('shell')
     expect(result.current.agents.map((item) => item.id)).toContain('shell')
-    expect(result.current.primary.map((item) => item.id)).toEqual(['opencode', 'pi', 'grok', 'claude'])
+    expect(result.current.primary.map((item) => item.id)).toEqual(['opencode', 'pi', 'grok', 'omp'])
     expect(result.current.notInstalled.map((item) => item.id)).toEqual(['codex'])
     expect(result.current.readiness).toEqual(readiness)
     expect(result.current.quickAccessIds).toEqual(['pi', 'grok'])
@@ -567,7 +567,7 @@ describe('useAgentRuntimes', () => {
     })
     expect(result.current.quickAccessIds).toEqual(['pi', 'grok'])
     expect(result.current.error).toBe('write failed')
-    expect(result.current.primary.map((item) => item.id)).toEqual(['opencode', 'pi', 'grok', 'claude'])
+    expect(result.current.primary.map((item) => item.id)).toEqual(['opencode', 'pi', 'grok', 'omp'])
   })
 
   it('keeps a successful stale save as confirmed when the later intent fails', async () => {
@@ -620,7 +620,7 @@ describe('useAgentRuntimes', () => {
     const runtimes = renderHook(() => useAgentRuntimes())
     await waitFor(() => expect(runtimes.result.current.loading).toBe(false))
     expect(runtimes.result.current.recentAgentIds).toEqual(['opencode'])
-    expect(runtimes.result.current.primary.map((item) => item.id)).toEqual(['opencode', 'pi', 'grok', 'claude'])
+    expect(runtimes.result.current.primary.map((item) => item.id)).toEqual(['opencode', 'pi', 'grok', 'omp'])
 
     await act(async () => {
       await runtimes.result.current.recordSuccessfulUse('cursor')

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { create } from 'zustand'
 
-import { preferencesApi } from '../api/preferences'
+import { preferencesApi, type CustomAcpAgentPreference } from '../api/preferences'
 import { useBackendRecoverySignal } from '../auth/AuthContext'
 import {
   getAgentRuntimeReadiness,
@@ -22,6 +22,7 @@ export interface AgentRuntimesState extends AgentRuntimeQuickAccessProjection {
   readonly readiness: AgentRuntimeReadinessSnapshot | null
   readonly quickAccessIds: readonly string[]
   readonly recentAgentIds: readonly string[]
+  readonly customAcpAgents: readonly CustomAcpAgentPreference[]
   readonly loading: boolean
   readonly refreshing: boolean
   readonly error: string | null
@@ -29,6 +30,7 @@ export interface AgentRuntimesState extends AgentRuntimeQuickAccessProjection {
   rediscover(): Promise<void>
   refresh(agent?: string): Promise<void>
   saveQuickAccess(ids: readonly string[]): Promise<void>
+  saveCustomAcpAgents(next: readonly CustomAcpAgentPreference[], quickAccessIdsOverride?: readonly string[]): Promise<void>
   recordSuccessfulUse(agentId: string): Promise<void>
 }
 
@@ -39,6 +41,8 @@ interface AgentRuntimesStore {
   confirmedQuickAccessIds: readonly string[]
   recentAgentIds: readonly string[]
   confirmedRecentAgentIds: readonly string[]
+  customAcpAgents: readonly CustomAcpAgentPreference[]
+  confirmedCustomAcpAgents: readonly CustomAcpAgentPreference[]
   loading: boolean
   refreshing: boolean
   error: string | null
@@ -59,6 +63,7 @@ interface AgentRuntimesStore {
   recoverAfterBackend(generation: number): Promise<void>
   refresh(agent?: string): Promise<void>
   saveQuickAccess(ids: readonly string[]): Promise<void>
+  saveCustomAcpAgents(next: readonly CustomAcpAgentPreference[], quickAccessIdsOverride?: readonly string[]): Promise<void>
   recordSuccessfulUse(agentId: string): Promise<void>
 }
 
@@ -86,6 +91,8 @@ const emptyStoreSlice = {
   confirmedQuickAccessIds: [] as readonly string[],
   recentAgentIds: [] as readonly string[],
   confirmedRecentAgentIds: [] as readonly string[],
+  customAcpAgents: [] as readonly CustomAcpAgentPreference[],
+  confirmedCustomAcpAgents: [] as readonly CustomAcpAgentPreference[],
   loading: true,
   refreshing: false,
   error: null as string | null,
@@ -141,6 +148,9 @@ export const useAgentRuntimesStore = create<AgentRuntimesStore>((set, get) => ({
       const recentAgentIds = preferences.status === 'fulfilled'
         ? normalizeAgentRuntimeQuickAccessIds(preferences.value?.recentAgentIds ?? [])
         : get().recentAgentIds
+      const customAcpAgents = preferences.status === 'fulfilled'
+        ? preferences.value?.customAcpAgents ?? []
+        : get().customAcpAgents
       const failed = [listed, snapshot].find((result) => result.status === 'rejected')
       set({
         agents,
@@ -149,6 +159,8 @@ export const useAgentRuntimesStore = create<AgentRuntimesStore>((set, get) => ({
         confirmedQuickAccessIds: quickAccessIds,
         recentAgentIds,
         confirmedRecentAgentIds: recentAgentIds,
+        customAcpAgents,
+        confirmedCustomAcpAgents: customAcpAgents,
         error: failed && failed.status === 'rejected' ? errorMessage(failed.reason) : null,
         loading: false,
         loaded: true,
@@ -327,6 +339,48 @@ export const useAgentRuntimesStore = create<AgentRuntimesStore>((set, get) => ({
     return operation
   },
 
+  async saveCustomAcpAgents(
+    nextCustom: readonly CustomAcpAgentPreference[],
+    quickAccessIdsOverride?: readonly string[],
+  ) {
+    const nextIds = normalizeAgentRuntimeQuickAccessIds(quickAccessIdsOverride ?? get().quickAccessIds)
+    const generation = get().saveGeneration + 1
+    set({
+      saveGeneration: generation,
+      customAcpAgents: nextCustom,
+      quickAccessIds: nextIds,
+      error: null,
+    })
+    const operation = get().saveQueue.catch(() => undefined).then(async () => {
+      if (get().saveGeneration !== generation) return
+      try {
+        const saved = await preferencesApi.saveAgentRuntimes({
+          quickAccessIds: nextIds,
+          customAcpAgents: nextCustom,
+        })
+        const confirmedIds = normalizeAgentRuntimeQuickAccessIds(saved.quickAccessIds)
+        const confirmedCustom = saved.customAcpAgents ?? nextCustom
+        const latest = get().saveGeneration === generation
+        set({
+          confirmedQuickAccessIds: confirmedIds,
+          confirmedCustomAcpAgents: confirmedCustom,
+          ...(latest ? { quickAccessIds: confirmedIds, customAcpAgents: confirmedCustom, error: null } : {}),
+        })
+        await get().rediscover({ supersedePending: true })
+      } catch (cause) {
+        if (get().saveGeneration !== generation) return
+        set({
+          quickAccessIds: get().confirmedQuickAccessIds,
+          customAcpAgents: get().confirmedCustomAcpAgents,
+          error: errorMessage(cause),
+        })
+        throw cause
+      }
+    })
+    set({ saveQueue: operation })
+    return operation
+  },
+
   async recordSuccessfulUse(agentId: string) {
     const normalizedAgentId = agentId.trim()
     if (!normalizedAgentId) return
@@ -382,6 +436,7 @@ export function useAgentRuntimes(): AgentRuntimesState {
   const readiness = useAgentRuntimesStore((state) => state.readiness)
   const quickAccessIds = useAgentRuntimesStore((state) => state.quickAccessIds)
   const recentAgentIds = useAgentRuntimesStore((state) => state.recentAgentIds)
+  const customAcpAgents = useAgentRuntimesStore((state) => state.customAcpAgents)
   const loading = useAgentRuntimesStore((state) => state.loading)
   const refreshing = useAgentRuntimesStore((state) => state.refreshing)
   const error = useAgentRuntimesStore((state) => state.error)
@@ -390,6 +445,7 @@ export function useAgentRuntimes(): AgentRuntimesState {
   const recoverAfterBackendStore = useAgentRuntimesStore((state) => state.recoverAfterBackend)
   const refreshStore = useAgentRuntimesStore((state) => state.refresh)
   const saveStore = useAgentRuntimesStore((state) => state.saveQuickAccess)
+  const saveCustomStore = useAgentRuntimesStore((state) => state.saveCustomAcpAgents)
   const recordSuccessfulUseStore = useAgentRuntimesStore((state) => state.recordSuccessfulUse)
 
   useEffect(() => {
@@ -428,6 +484,7 @@ export function useAgentRuntimes(): AgentRuntimesState {
     readiness,
     quickAccessIds,
     recentAgentIds,
+    customAcpAgents,
     loading,
     refreshing,
     error,
@@ -436,6 +493,11 @@ export function useAgentRuntimes(): AgentRuntimesState {
     saveQuickAccess: useCallback(
       (ids: readonly string[]) => saveStore(ids),
       [saveStore],
+    ),
+    saveCustomAcpAgents: useCallback(
+      (next: readonly CustomAcpAgentPreference[], idsOverride?: readonly string[]) =>
+        saveCustomStore(next, idsOverride),
+      [saveCustomStore],
     ),
     recordSuccessfulUse: useCallback(
       (agentId: string) => recordSuccessfulUseStore(agentId),

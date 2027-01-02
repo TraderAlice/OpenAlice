@@ -10,7 +10,6 @@ describe('installHintFor', () => {
   it('hides pipe-to-shell install commands on Windows', () => {
     expect(installHintFor('cursor', 'Win32')).toEqual({ url: AGENT_INSTALL.cursor!.url })
     expect(installHintFor('agy', 'Windows')).toEqual({ url: AGENT_INSTALL.agy!.url })
-    expect(installHintFor('grok', 'Win32')).toEqual({ url: AGENT_INSTALL.grok!.url })
     expect(installHintFor('omp', 'Win32')).toEqual({ url: AGENT_INSTALL.omp!.url })
   })
 

@@ -43,9 +43,8 @@ import { useWorkspaces } from '../../contexts/workspaces-context'
 import { useWorkspace } from '../../tabs/store'
 import { notifyWorkspaceAgentConfigChanged } from '../../lib/workspaceAiEvents'
 import { AgentRuntimeIcon } from '../../lib/agentRuntimeIcon'
-import { WorkspaceTemplateUpgradePanel } from './WorkspaceTemplateUpgradePanel'
 import { WorkspaceSourceUpgradePanel } from './WorkspaceSourceUpgradePanel'
-import { workspacePlanRequest } from '../../lib/updates/workspacePlans'
+import { isSourceUpgradableWorkspace } from '../../lib/updates/workspacePlans'
 import { WorkspaceAbsorbPanel } from './WorkspaceAbsorbPanel'
 import { WorkspaceLaunchConfigurationPanel } from './WorkspaceLaunchConfigurationPanel'
 import { WorkspaceAIPreferencesPanel } from './WorkspaceAIPreferencesPanel'
@@ -740,22 +739,24 @@ export function WorkspaceAIConfigModal({
               <BrainCircuit size={15} />
               <span>{t('workspaceSettings.section.preferences')}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setSection('template')}
-              aria-current={section === 'template' ? 'page' : undefined}
-              className={`flex min-h-11 min-w-max flex-none items-center gap-2 rounded-md px-2.5 py-2 text-left text-[12px] leading-[18px] font-medium transition-colors sm:mt-1 sm:h-8 sm:min-h-8 sm:w-full ${
-                section === 'template'
-                  ? 'bg-muted text-foreground'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              <Layers3 size={15} />
-              <span>{t('workspaceSettings.section.template')}</span>
-              {workspace?.upgradeAvailable && (
-                <ArrowUpCircle className="ml-auto size-3.5 shrink-0 text-primary" aria-label="Update available" />
-              )}
-            </button>
+            {workspace && isSourceUpgradableWorkspace(workspace) && (
+              <button
+                type="button"
+                onClick={() => setSection('template')}
+                aria-current={section === 'template' ? 'page' : undefined}
+                className={`flex min-h-11 min-w-max flex-none items-center gap-2 rounded-md px-2.5 py-2 text-left text-[12px] leading-[18px] font-medium transition-colors sm:mt-1 sm:h-8 sm:min-h-8 sm:w-full ${
+                  section === 'template'
+                    ? 'bg-muted text-foreground'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                }`}
+              >
+                <Layers3 size={15} />
+                <span>{t('workspaceSettings.section.template')}</span>
+                {workspace?.upgradeAvailable && (
+                  <ArrowUpCircle className="ml-auto size-3.5 shrink-0 text-primary" aria-label="Update available" />
+                )}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSection('absorb')}
@@ -1395,14 +1396,8 @@ export function WorkspaceAIConfigModal({
               />
             )}
 
-            {section === 'template' && (
-              workspace && workspacePlanRequest(workspace).kind === 'source'
-                ? <WorkspaceSourceUpgradePanel wsId={wsId} onWorkspaceChanged={refresh} />
-                : <WorkspaceTemplateUpgradePanel
-                    wsId={wsId}
-                    onWorkspaceChanged={refresh}
-                    onClose={onClose}
-                  />
+            {section === 'template' && workspace && isSourceUpgradableWorkspace(workspace) && (
+              <WorkspaceSourceUpgradePanel wsId={wsId} onWorkspaceChanged={refresh} />
             )}
 
             {section === 'absorb' && workspace && (
