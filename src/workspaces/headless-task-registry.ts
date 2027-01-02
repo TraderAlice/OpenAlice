@@ -17,7 +17,7 @@ import { dispatchCommunicationSchema, type DispatchCommunication } from './dispa
 import type { OwnerChatMessage } from '@traderalice/connector-protocol'
 
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 import type { ModelReasoningEffort } from '../ai-providers/model-semantics.js'
@@ -162,59 +162,150 @@ export function headlessLogPaths(
   }
 }
 
+/** Companion append-only journal path next to the snapshot file. */
+export function headlessTaskJournalPath(snapshotPath: string): string {
+  return snapshotPath.endsWith('.json')
+    ? `${snapshotPath.slice(0, -'.json'.length)}.journal.jsonl`
+    : `${snapshotPath}.journal.jsonl`
+}
+
+export interface HeadlessTaskRegistryOptions {
+  /** Minimum journal size before folding back into the base snapshot (default: 1 MiB). */
+  readonly compactMinBytes?: number
+}
+
+const DEFAULT_COMPACT_MIN_BYTES = 1024 * 1024
+
+type JournalEntry =
+  | { readonly op: 'create'; readonly task: HeadlessTaskRecord }
+  | { readonly op: 'patch'; readonly taskId: string; readonly patch: Partial<HeadlessTaskRecord> }
+
+function stripEphemeralProgress(task: HeadlessTaskRecord): HeadlessTaskRecord {
+  if (!('progress' in task) || task.progress === undefined) return task
+  const { progress: _ephemeral, ...durable } = task
+  return durable
+}
+
 export class HeadlessTaskRegistry {
   private tasks: HeadlessTaskRecord[] = [] // newest-last in memory
-  /** Mutations may finish concurrently; serialize tmp→rename writes. */
-  private flushChain: Promise<void> = Promise.resolve()
+  private readonly journalPath: string
+  private readonly compactMinBytes: number
+  private snapshotBytes = 0
+  private journalBytes = 0
+  private dirEnsured = false
+  /** Mutations may finish concurrently; serialize journal appends & compactions. */
+  private writeChain: Promise<void> = Promise.resolve()
 
   private constructor(
     private readonly path: string,
     private readonly logger: Logger,
-  ) {}
+    opts?: HeadlessTaskRegistryOptions,
+  ) {
+    this.journalPath = headlessTaskJournalPath(path)
+    this.compactMinBytes = Math.max(1, opts?.compactMinBytes ?? DEFAULT_COMPACT_MIN_BYTES)
+  }
 
   static async load(
     path: string,
     logger: Logger,
+    opts?: HeadlessTaskRegistryOptions,
   ): Promise<HeadlessTaskRegistry> {
-    const reg = new HeadlessTaskRegistry(path, logger)
+    const reg = new HeadlessTaskRegistry(path, logger, opts)
     await reg.read()
     await reg.reconcile()
     return reg
   }
 
-  private async read(): Promise<void> {
-    try {
-      const parsed = JSON.parse(await readFile(this.path, 'utf8')) as {
-        tasks?: HeadlessTaskRecord[]
-      }
-      this.tasks = (Array.isArray(parsed.tasks) ? parsed.tasks : []).map(task => {
-        if (!task.communication) return task
-        const checked = dispatchCommunicationSchema.safeParse(task.communication)
-        if (checked.success && checked.data.target.workspaceId === task.wsId
-          && checked.data.target.resumeId === task.resumeId && checked.data.target.agent === task.agent) {
-          return { ...task, communication: checked.data }
-        }
-        this.logger.warn('headless.communication_invalid', { taskId: task.taskId })
-        const { communication: _invalid, terminalDelivery: _delivery, ...historical } = task
-        return historical
-      })
-    } catch {
-      this.tasks = [] // missing or corrupt → start clean
+  private normalizeTask(task: HeadlessTaskRecord): HeadlessTaskRecord {
+    if (!task.communication) return task
+    const checked = dispatchCommunicationSchema.safeParse(task.communication)
+    if (checked.success && checked.data.target.workspaceId === task.wsId
+      && checked.data.target.resumeId === task.resumeId && checked.data.target.agent === task.agent) {
+      return { ...task, communication: checked.data }
     }
+    this.logger.warn('headless.communication_invalid', { taskId: task.taskId })
+    const { communication: _invalid, terminalDelivery: _delivery, ...historical } = task
+    return historical
+  }
+
+  private async read(): Promise<void> {
+    const byId = new Map<string, HeadlessTaskRecord>()
+    const ordered: HeadlessTaskRecord[] = []
+
+    try {
+      const raw = await readFile(this.path, 'utf8')
+      this.snapshotBytes = Buffer.byteLength(raw, 'utf8')
+      const parsed = JSON.parse(raw) as { tasks?: HeadlessTaskRecord[] }
+      for (const rawTask of Array.isArray(parsed.tasks) ? parsed.tasks : []) {
+        const task = this.normalizeTask(rawTask)
+        byId.set(task.taskId, task)
+        ordered.push(task)
+      }
+    } catch {
+      this.snapshotBytes = 0 // missing or corrupt → start clean
+    }
+
+    try {
+      const rawJournal = await readFile(this.journalPath, 'utf8')
+      this.journalBytes = Buffer.byteLength(rawJournal, 'utf8')
+      const lines = rawJournal.split('\n')
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i]?.trim()
+        if (!line) continue
+        let entry: unknown
+        try {
+          entry = JSON.parse(line)
+        } catch {
+          this.logger.warn('headless_registry.journal_line_corrupt', { lineNumber: i + 1 })
+          continue
+        }
+        if (!entry || typeof entry !== 'object') {
+          this.logger.warn('headless_registry.journal_line_corrupt', { lineNumber: i + 1 })
+          continue
+        }
+        const rec = entry as Partial<JournalEntry>
+        if (rec.op === 'create' && rec.task && typeof rec.task === 'object' && typeof rec.task.taskId === 'string') {
+          const normalized = this.normalizeTask(rec.task)
+          const existing = byId.get(normalized.taskId)
+          if (existing) {
+            Object.assign(existing, normalized)
+          } else {
+            byId.set(normalized.taskId, normalized)
+            ordered.push(normalized)
+          }
+        } else if (rec.op === 'patch' && typeof rec.taskId === 'string' && rec.patch && typeof rec.patch === 'object') {
+          const existing = byId.get(rec.taskId)
+          if (existing) {
+            Object.assign(existing, rec.patch)
+            if (existing.status !== 'running') delete existing.progress
+          }
+        } else {
+          this.logger.warn('headless_registry.journal_line_corrupt', { lineNumber: i + 1 })
+        }
+      }
+    } catch {
+      this.journalBytes = 0 // no companion journal yet
+    }
+
+    this.tasks = ordered
   }
 
   /** Boot fixup: a leftover `running` task is a zombie from a dead Alice (v1 in-process). */
   private async reconcile(): Promise<void> {
-    let changed = false
+    const patches: JournalEntry[] = []
     for (const t of this.tasks) {
       if (t.status === 'running') {
         t.status = 'interrupted'
         t.finishedAt = t.finishedAt ?? t.startedAt
         delete t.progress
-        changed = true
+        patches.push({
+          op: 'patch',
+          taskId: t.taskId,
+          patch: { status: 'interrupted', finishedAt: t.finishedAt },
+        })
       }
     }
-    if (changed) await this.flush()
+    if (patches.length > 0) await this.persistEntries(patches)
   }
 
   async create(input: {
@@ -260,7 +351,7 @@ export class HeadlessTaskRegistry {
           : {}),
     }
     this.tasks.push(rec)
-    await this.flush()
+    await this.persistEntries([{ op: 'create', task: { ...rec } }])
     return rec
   }
 
@@ -287,22 +378,23 @@ export class HeadlessTaskRegistry {
     if (!rec) return
     Object.assign(rec, patch)
     if (rec.status !== 'running') delete rec.progress
-    await this.flush()
+    await this.persistEntries([{ op: 'patch', taskId, patch: { ...patch } }])
   }
 
   async setTerminalDelivery(taskId: string, delivery: NonNullable<HeadlessTaskRecord['terminalDelivery']>): Promise<void> {
     const rec = this.get(taskId)
     if (!rec) return
     rec.terminalDelivery = delivery
-    await this.flush()
+    await this.persistEntries([{ op: 'patch', taskId, patch: { terminalDelivery: delivery } }])
   }
 
-  /** Compact live timeline for comment/inquiry consumers. */
+  /** Compact live timeline for comment/inquiry consumers. Ephemeral in-memory
+   * only: cleared on completion and boot reconcile, so persisting it on every
+   * 1s debounce tick only amplifies disk writes without changing recovery. */
   async setProgress(taskId: string, progress: HeadlessTurnProgress): Promise<void> {
     const rec = this.tasks.find((t) => t.taskId === taskId)
     if (!rec || !progressChanged(rec.progress, progress)) return
     rec.progress = progress
-    await this.flush()
   }
 
   /** Record the agent's own session id, captured from stdout while running. */
@@ -310,7 +402,7 @@ export class HeadlessTaskRegistry {
     const rec = this.tasks.find((t) => t.taskId === taskId)
     if (!rec || rec.agentSessionId === agentSessionId) return
     rec.agentSessionId = agentSessionId
-    await this.flush()
+    await this.persistEntries([{ op: 'patch', taskId, patch: { agentSessionId } }])
   }
 
   get(taskId: string): HeadlessTaskRecord | null {
@@ -385,21 +477,41 @@ export class HeadlessTaskRegistry {
     return this.tasks.reduce((n, t) => (t.status === 'running' ? n + 1 : n), 0)
   }
 
-  private async flush(): Promise<void> {
-    const next = this.flushChain.then(() => this.flushNow())
-    this.flushChain = next.catch(() => undefined)
+  private async persistEntries(entries: readonly JournalEntry[]): Promise<void> {
+    const next = this.writeChain.then(() => this.appendAndMaybeCompact(entries))
+    this.writeChain = next.catch(() => undefined)
     await next
   }
 
-  private async flushNow(): Promise<void> {
+  private async appendAndMaybeCompact(entries: readonly JournalEntry[]): Promise<void> {
     try {
-      await mkdir(dirname(this.path), { recursive: true })
-      const tmp = `${this.path}.tmp`
-      await writeFile(tmp, JSON.stringify({ version: 3, tasks: this.tasks }, null, 2), 'utf8')
-      await rename(tmp, this.path)
+      if (!this.dirEnsured) {
+        await mkdir(dirname(this.journalPath), { recursive: true })
+        this.dirEnsured = true
+      }
+      const chunk = entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n'
+      await appendFile(this.journalPath, chunk, 'utf8')
+      this.journalBytes += Buffer.byteLength(chunk, 'utf8')
+      if (this.journalBytes >= Math.max(this.compactMinBytes, this.snapshotBytes)) {
+        await this.compactNow()
+      }
     } catch (err) {
       this.logger.warn('headless_registry.flush_failed', { err })
     }
+  }
+
+  private async compactNow(): Promise<void> {
+    const tmp = `${this.path}.tmp`
+    const payload = JSON.stringify(
+      { version: 3, tasks: this.tasks.map(stripEphemeralProgress) },
+      null,
+      2,
+    )
+    await writeFile(tmp, payload, 'utf8')
+    await rename(tmp, this.path)
+    this.snapshotBytes = Buffer.byteLength(payload, 'utf8')
+    await unlink(this.journalPath).catch(() => undefined)
+    this.journalBytes = 0
   }
 }
 

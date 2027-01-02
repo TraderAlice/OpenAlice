@@ -1,11 +1,15 @@
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { HeadlessTaskRegistry, headlessLogPaths } from './headless-task-registry.js'
+import {
+  HeadlessTaskRegistry,
+  headlessLogPaths,
+  headlessTaskJournalPath,
+} from './headless-task-registry.js'
 import type { Logger } from './logger.js'
 
 const noopLogger = {
@@ -314,5 +318,107 @@ describe('HeadlessTaskRegistry', () => {
     expect(second.resumeId).toBe(first.resumeId)
     expect(second.parentTaskId).toBe(first.taskId)
     expect(reg.latestForResumeId(first.resumeId)?.taskId).toBe(second.taskId)
+  })
+
+  it('setProgress updates in-memory progress without writing to disk', async () => {
+    const reg = await HeadlessTaskRegistry.load(path, noopLogger)
+    const task = await createTask(reg, { wsId: 'w1', agent: 'pi', prompt: 'work', startedAt: 1 })
+    const journalPath = headlessTaskJournalPath(path)
+    const beforeSize = existsSync(journalPath) ? (await stat(journalPath)).size : 0
+    const beforeSnap = existsSync(path) ? (await stat(path)).size : 0
+
+    for (let i = 1; i <= 5; i++) {
+      await reg.setProgress(task.taskId, {
+        updatedAt: i * 1000,
+        assistantText: `step ${i}`,
+        blocks: [{ type: 'text', text: `step ${i}` }],
+        metrics: { textBlocks: i, toolCalls: i - 1, toolFailures: 0 },
+      })
+    }
+
+    expect(reg.get(task.taskId)?.progress?.assistantText).toBe('step 5')
+    const afterSize = existsSync(journalPath) ? (await stat(journalPath)).size : 0
+    const afterSnap = existsSync(path) ? (await stat(path)).size : 0
+    expect(afterSize).toBe(beforeSize)
+    expect(afterSnap).toBe(beforeSnap)
+  })
+
+  it('appends steady-state mutations to companion journal instead of rewriting a large snapshot', async () => {
+    const seedTasks = Array.from({ length: 80 }, (_, index) => ({
+      taskId: `run-seed${String(index).padStart(4, '0')}`,
+      resumeId: `resume-seed-${index}`,
+      wsId: 'w1',
+      agent: 'pi',
+      prompt: `prompt-${index}-${'x'.repeat(2048)}`,
+      status: 'done',
+      startedAt: index + 1,
+      finishedAt: index + 2,
+    }))
+    await writeFile(path, JSON.stringify({ version: 3, tasks: seedTasks }, null, 2), 'utf8')
+    const snapBefore = await stat(path)
+    expect(snapBefore.size).toBeGreaterThan(150_000)
+
+    const reg = await HeadlessTaskRegistry.load(path, noopLogger)
+    const created = await createTask(reg, { wsId: 'w1', agent: 'pi', prompt: 'small update', startedAt: 1000 })
+    await reg.setAgentSessionId(created.taskId, 'sess-123')
+    await reg.complete(created.taskId, {
+      status: 'done',
+      finishedAt: 1010,
+      durationMs: 10,
+      exitCode: 0,
+      output: { hasAssistantReply: true, assistantPreview: 'ok', blockCount: 1, toolCalls: 0, toolFailures: 0 },
+    })
+
+    const snapAfter = await stat(path)
+    const journalStat = await stat(headlessTaskJournalPath(path))
+    expect(snapAfter.ino).toBe(snapBefore.ino)
+    expect(snapAfter.mtimeMs).toBe(snapBefore.mtimeMs)
+    expect(journalStat.size).toBeLessThan(4096)
+
+    const reloaded = await HeadlessTaskRegistry.load(path, noopLogger)
+    expect(reloaded.count()).toBe(81)
+    expect(reloaded.get(created.taskId)).toMatchObject({
+      agentSessionId: 'sess-123',
+      status: 'done',
+      exitCode: 0,
+      output: { assistantPreview: 'ok' },
+    })
+  })
+
+  it('ignores a truncated trailing journal line without losing prior records', async () => {
+    const reg = await HeadlessTaskRegistry.load(path, noopLogger)
+    const task = await createTask(reg, { wsId: 'w1', agent: 'codex', prompt: 'keep me', startedAt: 1 })
+    await reg.complete(task.taskId, { status: 'done', finishedAt: 2 })
+    await appendFile(headlessTaskJournalPath(path), '{"op":"create","task":{"taskId":"run-broken', 'utf8')
+
+    const warnings: string[] = []
+    const warnLogger = {
+      ...noopLogger,
+      warn(msg: string) { warnings.push(msg) },
+    } as unknown as Logger
+    const reloaded = await HeadlessTaskRegistry.load(path, warnLogger)
+    expect(reloaded.get(task.taskId)?.status).toBe('done')
+    expect(reloaded.count()).toBe(1)
+    expect(warnings).toContain('headless_registry.journal_line_corrupt')
+  })
+
+  it('compacts companion journal into snapshot once journal exceeds threshold', async () => {
+    const reg = await HeadlessTaskRegistry.load(path, noopLogger, { compactMinBytes: 700 })
+    const t1 = await createTask(reg, { wsId: 'w1', agent: 'pi', prompt: 'a'.repeat(300), startedAt: 1 })
+    await reg.complete(t1.taskId, { status: 'done', finishedAt: 2 })
+    expect(existsSync(path)).toBe(false)
+    expect(existsSync(headlessTaskJournalPath(path))).toBe(true)
+
+    const t2 = await createTask(reg, { wsId: 'w1', agent: 'pi', prompt: 'b'.repeat(300), startedAt: 3 })
+    expect(existsSync(path)).toBe(true)
+    expect(existsSync(headlessTaskJournalPath(path))).toBe(false)
+    const rawSnapshot = JSON.parse(await readFile(path, 'utf8')) as { version: number; tasks: unknown[] }
+    expect(rawSnapshot.version).toBe(3)
+    expect(rawSnapshot.tasks).toHaveLength(2)
+
+    await reg.complete(t2.taskId, { status: 'done', finishedAt: 4 })
+    const reloaded = await HeadlessTaskRegistry.load(path, noopLogger)
+    expect(reloaded.get(t1.taskId)?.status).toBe('done')
+    expect(reloaded.get(t2.taskId)?.status).toBe('done')
   })
 })
