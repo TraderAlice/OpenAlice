@@ -18,7 +18,7 @@ interface BunPtySubprocess {
   kill(signal?: NodeJS.Signals): void;
 }
 
-interface BunPtyRuntime {
+export interface BunPtyRuntime {
   spawn(
     command: string[],
     options: {

@@ -1,8 +1,17 @@
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { describe, expect, it, vi } from 'vitest'
+import {
+  createDeterministicTarGz,
+  generateBundleSigningKeyPair,
+  HotBundleStore,
+  sha256Hex,
+  signBundleManifest,
+} from '@traderalice/update-lifecycle/node'
 
 import {
   checkForUpdate,
@@ -628,3 +637,118 @@ function devManifestFetch({
     }),
   }))
 }
+
+describe('Standalone CLI signed hot-bundle fast-lane updates', () => {
+  function sampleHotBundle(version, kp, overrides = {}) {
+    const archive = createDeterministicTarGz([
+      {
+        path: 'package.json',
+        data: Buffer.from(JSON.stringify({ name: 'open-alice', version }), 'utf8'),
+      },
+      {
+        path: 'dist/bundle-main.mjs',
+        data: Buffer.from('export async function runAliceEntrypoint() {}\n', 'utf8'),
+      },
+      {
+        path: 'services/connector/dist/connector.cjs',
+        data: Buffer.from('module.exports = {};\n', 'utf8'),
+      },
+      {
+        path: 'ui/dist/index.html',
+        data: Buffer.from('<!doctype html><div id="root"></div>', 'utf8'),
+      },
+    ])
+    const manifest = signBundleManifest(
+      {
+        schemaVersion: 1,
+        version,
+        channel: 'stable',
+        commit: '1f1f0da405a2bbb5613903fe98f36abed85d06b9',
+        builtAt: '2027-01-03T00:00:00.000Z',
+        shellApiVersion: 1,
+        minShellVersion: '0.90.0',
+        archiveFile: `openalice-bundle-${version}.tar.gz`,
+        archiveSha256: sha256Hex(archive),
+        archiveSize: archive.byteLength,
+        ...overrides,
+      },
+      kp,
+    )
+    return { archive, manifest }
+  }
+
+  it('stages an Ed25519-signed hot bundle directly without downloading the full native binary installer', async () => {
+    const bundlesDir = mkdtempSync(join(tmpdir(), 'openalice-cli-hot-bundle-'))
+    try {
+      const kp = generateBundleSigningKeyPair('cli-2027-01')
+      const { archive, manifest } = sampleHotBundle(newerStableVersion, kp)
+      const fetchImpl = vi.fn(async (url) => {
+        if (String(url).endsWith('/bundles/stable/manifest.json')) {
+          return new Response(JSON.stringify(manifest), { status: 200 })
+        }
+        if (String(url).endsWith(manifest.archiveFile)) {
+          return new Response(archive, { status: 200 })
+        }
+        throw new Error(`Unexpected URL: ${String(url)}`)
+      })
+      let out = ''
+      const exitCode = await runUpdateCommand([], {
+        stdout: { write: (chunk) => { out += chunk } },
+        readInstallSourceImpl: async () => stableSource,
+        fetchImpl,
+        trustedPublicKeys: { [kp.keyId]: kp.publicKeyPem },
+        env: {
+          OPENALICE_ENABLE_HOT_BUNDLE: '1',
+          OPENALICE_BUNDLES_DIR: bundlesDir,
+        },
+      })
+      expect(exitCode).toBe(0)
+      expect(out).toContain(`OpenAlice ${newerStableVersion} verified (Ed25519 + SHA-256) and staged`)
+      const store = new HotBundleStore(bundlesDir)
+      const peeked = await store.peekEffectiveBundle({
+        shellVersion: currentCliVersion,
+        trustedPublicKeys: { [kp.keyId]: kp.publicKeyPem },
+      })
+      expect(peeked?.version).toBe(newerStableVersion)
+    } finally {
+      rmSync(bundlesDir, { recursive: true, force: true })
+    }
+  })
+
+  it('falls back seamlessly to the native CLI update channel when shellApiVersion bumps', async () => {
+    const bundlesDir = mkdtempSync(join(tmpdir(), 'openalice-cli-hot-fallback-'))
+    try {
+      const kp = generateBundleSigningKeyPair('cli-2027-01')
+      const { manifest: incompatibleBundle } = sampleHotBundle(newerStableVersion, kp, {
+        shellApiVersion: 2,
+      })
+      const nativeFetch = manifestFetch(newerStableVersion)
+      const fetchImpl = vi.fn(async (url, init) => {
+        if (String(url).endsWith('/bundles/stable/manifest.json')) {
+          return new Response(JSON.stringify(incompatibleBundle), { status: 200 })
+        }
+        return nativeFetch(url, init)
+      })
+      let out = ''
+      const exitCode = await runUpdateCommand(['--check', '--json'], {
+        stdout: { write: (chunk) => { out += chunk } },
+        readInstallSourceImpl: async () => stableSource,
+        fetchImpl,
+        trustedPublicKeys: { [kp.keyId]: kp.publicKeyPem },
+        env: {
+          OPENALICE_ENABLE_HOT_BUNDLE: '1',
+          OPENALICE_BUNDLES_DIR: bundlesDir,
+        },
+      })
+      expect(exitCode).toBe(0)
+      expect(JSON.parse(out)).toMatchObject({
+        status: 'available',
+        latestVersion: newerStableVersion,
+        channel: 'stable',
+      })
+      expect(nativeFetch).toHaveBeenCalled()
+    } finally {
+      rmSync(bundlesDir, { recursive: true, force: true })
+    }
+  })
+})

@@ -329,6 +329,10 @@ export const ja: Resources = {
     expandRail: 'アクティビティバーを展開',
     goBack: '戻る',
     goForward: '進む',
+    hotBundleReady: 'v{{version}} 準備完了 · 高速更新',
+    hotBundleApplying: 'v{{version}} を反映中…',
+    hotBundleReadyHint:
+      '署名済みアップデートをバックグラウンドで検証しました。クリックするとウィンドウを閉じずに約1秒で再読み込みします（次回起動時にも自動適用されます）。',
   },
   demoBanner: {
     badge: 'デモ',

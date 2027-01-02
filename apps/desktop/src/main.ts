@@ -59,6 +59,7 @@ import {
 } from './data-home-desktop.js'
 import { existingOwnerSmokeMode, resolveExistingOwnerStartup } from './existing-owner-startup.js'
 import { DesktopUpdateLifecycle } from './update-lifecycle.js'
+import { DesktopHotBundleController, isHotBundleRuntimeEnabled } from './hot-bundle-updater.js'
 import { inspectPreviousUpdateAttempt, recordUpdateAttempt } from './update-attempt.js'
 import { childIsRunning, stopChild } from './child-shutdown.js'
 import { exitDesktopProcess } from './app-exit.js'
@@ -89,6 +90,7 @@ let guardianRuntimeLock: RuntimeProcessLock | null = null
 let desktopDiagnostics: DesktopDiagnostics | null = null
 let aliceStderrTail = new BoundedTextTail()
 let aliceBecameReady = false
+let supervisingAliceBoot = false
 let fatalDesktopErrorShown = false
 let localRuntimeSuspended = false
 let desktopRelay: WebRelay | null = null
@@ -307,6 +309,9 @@ async function claimPort(
 async function waitForAliceReady(timeoutMs = READY_TIMEOUT_MS): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
+    if (alice && (alice.exitCode !== null || alice.signalCode !== null)) {
+      throw new Error(`Alice exited during startup (code=${alice.exitCode}, signal=${alice.signalCode})`)
+    }
     try {
       // 5xx still means the app is reachable; only transport errors mean not-ready.
       const res = await fetchAliceWebRequest(new Request('app://openalice/api/version'), alice, 1_000)
@@ -433,14 +438,19 @@ async function runRendererPtySmoke(win: BrowserWindow): Promise<void> {
 }
 
 
-function configureDesktopUpdates(win: BrowserWindow, updateAttemptPath: string): ClientUpdateService {
+function configureDesktopUpdates(
+  win: BrowserWindow,
+  updateAttemptPath: string,
+  hotBundles?: DesktopHotBundleController,
+): ClientUpdateService {
   const lifecycle = new DesktopUpdateLifecycle(app.getPath('userData'), () => CLI_VERSION)
   const ready = async () => {
     if (win.isDestroyed()) return false
     if (!await win.webContents.executeJavaScript(`Boolean(window.openAlice?.updater && document.querySelector('[data-testid="activity-bar"]'))`, true)) return false
     if (win.webContents.getURL().startsWith('app://')) {
+      const expectedVersion = hotBundles?.currentTarget().version ?? CLI_VERSION
       const response = await fetchAliceWebRequest(new Request('app://openalice/api/version?currentOnly=1'), alice)
-      return response.ok && (await response.json()).current === CLI_VERSION
+      return response.ok && (await response.json()).current === expectedVersion
     }
     return true
   }
@@ -520,10 +530,86 @@ function configureDesktopUpdates(win: BrowserWindow, updateAttemptPath: string):
     path: join(app.getPath('userData'), 'client-updates.json'),
     discover: (_currentVersion, prefs) => nativeUpdates.discover(prefs.channel),
   })
+  ipcMain.removeHandler('openalice:client-updates:status')
+  ipcMain.removeHandler('openalice:client-updates:check')
+  ipcMain.removeHandler('openalice:client-updates:activate')
+  ipcMain.removeHandler('openalice:client-updates:preferences')
   ipcMain.handle('openalice:client-updates:status', () => clientUpdates.snapshot())
-  ipcMain.handle('openalice:client-updates:check', () => clientUpdates.check())
+  ipcMain.handle('openalice:client-updates:check', async () => {
+    const snap = await clientUpdates.check()
+    if (hotBundles) {
+      void hotBundles.check({
+        channel: snap.preferences.channel,
+        onRequiresNativeUpdate: () => { void clientUpdates.check().catch(() => {}) },
+      }).catch(() => {})
+    }
+    return snap
+  })
   ipcMain.handle('openalice:client-updates:activate', () => { clientUpdates.activate(); resume() })
   ipcMain.handle('openalice:client-updates:preferences', (_event, input: unknown) => clientUpdates.savePreferences(input))
+
+  ipcMain.removeHandler('openalice:hot-bundle:status')
+  ipcMain.removeHandler('openalice:hot-bundle:check')
+  ipcMain.removeHandler('openalice:hot-bundle:apply')
+  ipcMain.handle('openalice:hot-bundle:status', () =>
+    hotBundles
+      ? hotBundles.getStatus()
+      : {
+          phase: 'idle',
+          shellVersion: CLI_VERSION,
+          shellApiVersion: 1,
+          runningVersion: CLI_VERSION,
+          activeBundleVersion: null,
+          stagedVersion: null,
+        },
+  )
+  ipcMain.handle('openalice:hot-bundle:check', async (_event, channel?: unknown) => {
+    if (!hotBundles) return {
+      phase: 'idle',
+      shellVersion: CLI_VERSION,
+      shellApiVersion: 1,
+      runningVersion: CLI_VERSION,
+      activeBundleVersion: null,
+      stagedVersion: null,
+    }
+    const snap = await clientUpdates.snapshot().catch(() => null)
+    const targetChannel =
+      channel === 'stable' || channel === 'beta'
+        ? channel
+        : snap?.preferences.channel
+    return hotBundles.check({
+      channel: targetChannel,
+      onRequiresNativeUpdate: () => { void clientUpdates.check().catch(() => {}) },
+    })
+  })
+  ipcMain.handle('openalice:hot-bundle:apply', async () => {
+    if (!hotBundles) throw new Error('Hot-bundle updates are unavailable.')
+    return hotBundles.apply()
+  })
+
+  if (hotBundles) {
+    const unlisten = hotBundles.onStatusChange((status) => {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
+        win.webContents.send('openalice:hot-bundle:changed', status)
+      }
+    })
+    const isSmokeRun = Object.keys(process.env).some(
+      (k) => k.startsWith('OPENALICE_ELECTRON_SMOKE_') && process.env[k] === '1',
+    )
+    if (!isSmokeRun || process.env['OPENALICE_HOT_BUNDLE_AUTO_CHECK'] === '1') {
+      hotBundles.startAutoCheckLoop({
+        getPreferences: async () => {
+          const snap = await clientUpdates.snapshot()
+          return snap.preferences
+        },
+        onRequiresNativeUpdate: () => { void clientUpdates.check().catch(() => {}) },
+      })
+    }
+    win.once('closed', () => {
+      unlisten()
+      hotBundles.stopAutoCheckLoop()
+    })
+  }
   win.once('closed', () => clientUpdates.stop())
   return clientUpdates
 }
@@ -531,11 +617,16 @@ function configureDesktopUpdates(win: BrowserWindow, updateAttemptPath: string):
 /** Before any local home is selected or locked, the desktop can be a client
  * shell. Its launcher uses the same relay as web/TUI, with only native chrome
  * and update IPC. Project-owned file/PT Y capabilities are never registered. */
-async function startDesktopLauncher(repoRoot: string, updateAttemptPath: string, startupError?: unknown): Promise<void> {
+async function startDesktopLauncher(
+  repoRoot: string,
+  updateAttemptPath: string,
+  hotBundles: DesktopHotBundleController,
+  startupError?: unknown,
+): Promise<void> {
   localRuntimeSuspended = true
   const { window: win, companion } = createAppWindow(resolve(__dirname, 'preload.js'))
-  const clientUpdates = configureDesktopUpdates(win, updateAttemptPath)
-  const relay = new WebRelay({ clientUpdates, uiRoot: app.isPackaged ? join(process.resourcesPath, 'runtime', 'ui', 'dist') : join(repoRoot, 'ui', 'dist') })
+  const clientUpdates = configureDesktopUpdates(win, updateAttemptPath, hotBundles)
+  const relay = new WebRelay({ clientUpdates, uiRoot: hotBundles.currentTarget().uiRoot })
   desktopRelay = relay
   await relay.listen()
   createTray(win, companion)
@@ -678,9 +769,22 @@ app.whenReady().then(async () => {
   // source is at apps/desktop/src/ but tsconfig.outDir is ../../dist/electron,
   // so these repo-relative resolves are unchanged from the pre-split layout.
   const repoRoot = resolve(__dirname, '..', '..')
-  const aliceEntry = resolve(__dirname, '..', 'main.js')
+  const factoryAppHome = app.isPackaged ? join(process.resourcesPath, 'runtime') : repoRoot
   const utaEntry = resolve(repoRoot, 'services', 'uta', 'dist', 'uta.js')
-  const connectorEntry = resolve(repoRoot, 'services', 'connector', 'dist', 'connector.cjs')
+  const hotBundles = new DesktopHotBundleController({
+    userDataDir: app.getPath('userData'),
+    shellVersion: CLI_VERSION,
+    enabled: isHotBundleRuntimeEnabled(app.isPackaged),
+    factoryRuntime: {
+      appHome: factoryAppHome,
+      aliceEntry: resolve(__dirname, '..', 'main.js'),
+      connectorEntry: resolve(repoRoot, 'services', 'connector', 'dist', 'connector.cjs'),
+      uiRoot: join(factoryAppHome, 'ui', 'dist'),
+      shellPackageJson: resolve(repoRoot, 'package.json'),
+    },
+    onDiagnostic: (msg) => desktopDiagnostics?.write('hot-bundle', msg),
+  })
+  await hotBundles.selectInitialTarget()
 
   // User state and app resources have independent lifecycles. The desktop
   // resolves Default from the shared client Supervisor registry. The legacy
@@ -704,12 +808,12 @@ app.whenReady().then(async () => {
       if (recent?.machine === 'local') {
         const inventory = await inspectLocalMachine()
         const selected = inventory.machine.projects.find(project => project.key === recent.project)
-        if (!integratedProject && (!selected?.available || selected.runtime.webEndpoint)) { await startDesktopLauncher(repoRoot, updateAttemptPath, !selected?.available ? new Error('The default local AliceProject data folder is unavailable.') : undefined); return }
+        if (!integratedProject && (!selected?.available || selected.runtime.webEndpoint)) { await startDesktopLauncher(repoRoot, updateAttemptPath, hotBundles, !selected?.available ? new Error('The default local AliceProject data folder is unavailable.') : undefined); return }
         explicitUserDataHome = await resolveLocalStartupHome(recent.project)
         localStartupProject = recent.project
       }
-      else { await startDesktopLauncher(repoRoot, updateAttemptPath); return }
-    } catch (error) { await startDesktopLauncher(repoRoot, updateAttemptPath, error); return }
+      else { await startDesktopLauncher(repoRoot, updateAttemptPath, hotBundles); return }
+    } catch (error) { await startDesktopLauncher(repoRoot, updateAttemptPath, hotBundles, error); return }
   }
   const defaultUserDataHome = join(homedir(), '.openalice')
   const preferencePath = join(app.getPath('userData'), DATA_HOME_PREFERENCES_FILE)
@@ -784,24 +888,20 @@ app.whenReady().then(async () => {
       break
     }
 
-    await startDesktopLauncher(repoRoot, updateAttemptPath)
+    await startDesktopLauncher(repoRoot, updateAttemptPath, hotBundles)
     return
   }
 
-  const homeEnv = {
-    ...(localStartupProject ? { OPENALICE_PROJECT_KEY: localStartupProject } : {}),
-    ...(app.isPackaged
-    ? {
-        OPENALICE_HOME: userDataHome,
-        // External tools need real paths. Code and dependencies stay in
-        // app.asar; shipped Workspace assets/toolchains live beside it.
-        OPENALICE_APP_HOME: join(process.resourcesPath, 'runtime'),
-      }
-    : {
-        OPENALICE_HOME: userDataHome,
-        OPENALICE_APP_HOME: repoRoot,
-      }),
+  const currentHomeEnv = () => {
+    const target = hotBundles.currentTarget()
+    return {
+      ...(localStartupProject ? { OPENALICE_PROJECT_KEY: localStartupProject } : {}),
+      OPENALICE_HOME: userDataHome,
+      OPENALICE_APP_HOME: target.appHome,
+      ...(target.isHotBundle ? { OPENALICE_SHELL_PACKAGE_JSON: target.shellPackageJson } : {}),
+    }
   }
+  const homeEnv = currentHomeEnv()
   try {
     guardianRuntimeLock = await acquireGuardianRuntime({
       userDataHome,
@@ -864,10 +964,15 @@ app.whenReady().then(async () => {
   const connectorPort = await claimPort('connector', 'OPENALICE_CONNECTOR_PORT', portsFile.connector, connectorPortFallback)
   const connectorUrl = `http://127.0.0.1:${connectorPort}`
   const launcherMode = app.isPackaged ? 'electron-packaged' : 'electron-dev'
-  const runtimeEnv = resolveManagedRuntimeEnv({
-    appHome: homeEnv.OPENALICE_APP_HOME,
-    launcherMode,
-  })
+  const currentRuntimeEnv = () => {
+    const target = hotBundles.currentTarget()
+    return resolveManagedRuntimeEnv({
+      appHome: target.appHome,
+      factoryAppHome: target.factoryAppHome,
+      launcherMode,
+    })
+  }
+  const runtimeEnv = currentRuntimeEnv()
   const proxyEnv = await resolveChildProxyEnv()
   const managedNodeRuntime = runtimeEnv.OPENALICE_MANAGED_NODE_PATH
     ? `node=${runtimeEnv.OPENALICE_MANAGED_NODE_PATH}`
@@ -907,7 +1012,8 @@ app.whenReady().then(async () => {
   }
 
   const spawnConnector = (): ChildProcess => {
-    const child = spawn(process.execPath, [connectorEntry], {
+    const target = hotBundles.currentTarget()
+    const child = spawn(process.execPath, [target.connectorEntry], {
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: '1',
@@ -918,8 +1024,8 @@ app.whenReady().then(async () => {
         OPENALICE_GUARDIAN_STARTED_AT: String(guardianStartedAt),
         AQ_LAUNCHER_ROOT: launcherRoot,
         ...(takeover && !localRuntimeSuspended ? { OPENALICE_TAKEOVER: '1' } : {}),
-        ...homeEnv,
-        ...runtimeEnv,
+        ...currentHomeEnv(),
+        ...currentRuntimeEnv(),
         ...proxyEnv,
       },
       stdio: 'inherit',
@@ -933,7 +1039,8 @@ app.whenReady().then(async () => {
 
   const spawnAlice = (): ChildProcess => {
     aliceStderrTail = new BoundedTextTail()
-    const child = spawn(process.execPath, [aliceEntry], {
+    const target = hotBundles.currentTarget()
+    const child = spawn(process.execPath, [target.aliceEntry], {
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: '1',
@@ -950,8 +1057,8 @@ app.whenReady().then(async () => {
         OPENALICE_GUARDIAN_STARTED_AT: String(guardianStartedAt),
         AQ_LAUNCHER_ROOT: launcherRoot,
         ...(takeover && !localRuntimeSuspended ? { OPENALICE_TAKEOVER: '1' } : {}),
-        ...homeEnv,
-        ...runtimeEnv,
+        ...currentHomeEnv(),
+        ...currentRuntimeEnv(),
         ...proxyEnv,
       },
       // The fourth fd opens Node child_process IPC. Electron app mode uses it
@@ -973,7 +1080,7 @@ app.whenReady().then(async () => {
     })
     child.once('exit', (code, signal) => {
       cancelOpenAliceWebRequests('The local Alice process exited before its IPC request completed.')
-      if (appQuitting || localRuntimeSuspended) return
+      if (child !== alice || appQuitting || localRuntimeSuspended || supervisingAliceBoot) return
       const message = `Alice exited unexpectedly code=${code} signal=${signal}`
       console.error(`[guardian] ${message}`)
       desktopDiagnostics?.write('guardian', message)
@@ -1017,7 +1124,7 @@ app.whenReady().then(async () => {
   registerOpenAliceIpc({
     mode: launcherMode,
     userDataHome: homeEnv.OPENALICE_HOME,
-    appHome: homeEnv.OPENALICE_APP_HOME,
+    appHome: () => hotBundles.currentTarget().appHome,
     webPort: null,
     mcpPort,
     utaPort,
@@ -1054,10 +1161,37 @@ app.whenReady().then(async () => {
     })
   }
 
-  alice = spawnAlice()
-  console.log(`[guardian] Alice pid=${alice.pid} web=ipc mcpPort=${mcpPort ?? 'disabled'}`)
-  await waitForAliceReady()
-  aliceBecameReady = true
+  const bootLocalAlice = async (): Promise<void> => {
+    await hotBundles.bootWithWatchdog(async (target) => {
+      supervisingAliceBoot = true
+      try {
+        if (alice && childIsRunning(alice)) {
+          const old = alice
+          alice = null
+          await stopChild(old, { graceMs: SIGTERM_GRACE_MS, sendSignal: (s) => killTree(old, s) })
+        }
+        alice = spawnAlice()
+        console.log(
+          `[guardian] Alice pid=${alice.pid} version=${target.version}${target.isHotBundle ? ' (hot-bundle)' : ''} web=ipc mcpPort=${mcpPort ?? 'disabled'}`,
+        )
+        await waitForAliceReady()
+        aliceBecameReady = true
+      } catch (err) {
+        if (alice && childIsRunning(alice)) {
+          const failed = alice
+          alice = null
+          await stopChild(failed, { graceMs: 1_500, sendSignal: (s) => killTree(failed, s) }).catch(() => {})
+        } else {
+          alice = null
+        }
+        throw err
+      } finally {
+        supervisingAliceBoot = false
+      }
+    })
+  }
+
+  await bootLocalAlice()
 
   // Alice migrations can create connector-service.json from the retired
   // Telegram config. Reconcile after readiness so this upgrade starts the
@@ -1145,14 +1279,43 @@ app.whenReady().then(async () => {
       desktopDiagnostics?.write('startup', startupMemoryError)
     }
   }
-  const clientUpdates = configureDesktopUpdates(win, updateAttemptPath)
+  const clientUpdates = configureDesktopUpdates(win, updateAttemptPath, hotBundles)
+  hotBundles.setReloadHandler(async () => {
+    if (localRuntimeSuspended || modeSwitching || appQuitting) {
+      throw new Error('Hot reload requires an active integrated local runtime.')
+    }
+    cancelOpenAliceWebRequests('Applying OpenAlice hot-bundle update...')
+    supervisingAliceBoot = true
+    try {
+      if (alice && childIsRunning(alice)) {
+        const oldAlice = alice
+        alice = null
+        await stopChild(oldAlice, { graceMs: SIGTERM_GRACE_MS, sendSignal: (s) => killTree(oldAlice, s) })
+      }
+      if (connector && childIsRunning(connector)) {
+        restartingConnector = true
+        const oldConn = connector
+        connector = null
+        await stopChild(oldConn, { graceMs: SIGTERM_GRACE_MS, sendSignal: (s) => killTree(oldConn, s) }).finally(() => {
+          restartingConnector = false
+        })
+      }
+    } finally {
+      supervisingAliceBoot = false
+    }
+    await bootLocalAlice()
+    if (await readConnectorServiceEnabled(homeEnv.OPENALICE_HOME)) {
+      await reconcileConnector(true, connectorUrl, spawnConnector)
+    }
+    if (!win.isDestroyed() && win.webContents.getURL().startsWith('app://openalice/')) {
+      win.webContents.reload()
+    }
+  })
   let relayOpening: Promise<WebRelay> | null = null
   const ensureRelay = (): Promise<WebRelay> => {
     if (!relayOpening) {
       relayOpening = (async () => {
-        const uiRoot = app.isPackaged
-          ? join(process.resourcesPath, 'runtime', 'ui', 'dist')
-          : join(repoRoot, 'ui', 'dist')
+        const uiRoot = hotBundles.currentTarget().uiRoot
         const relay = new WebRelay({ uiRoot, clientUpdates })
         await relay.listen()
         desktopRelay = relay
@@ -1165,9 +1328,7 @@ app.whenReady().then(async () => {
     return relayOpening
   }
   const assertSwitchResources = (): void => {
-    const uiRoot = app.isPackaged
-      ? join(process.resourcesPath, 'runtime', 'ui', 'dist')
-      : join(repoRoot, 'ui', 'dist')
+    const uiRoot = hotBundles.currentTarget().uiRoot
     if (!existsSync(resolve(__dirname, 'preload.js')) || !existsSync(join(uiRoot, 'index.html'))) {
       throw new Error('Desktop app files are unavailable. Restart from a complete, persistent OpenAlice installation before changing connections.')
     }
@@ -1322,9 +1483,7 @@ app.whenReady().then(async () => {
       })
       tradingMode = await resolveGuardianTradingMode(process.env, homeEnv.OPENALICE_HOME)
       if (await readConnectorServiceEnabled(homeEnv.OPENALICE_HOME)) connector = spawnConnector()
-      alice = spawnAlice()
-      await waitForAliceReady()
-      aliceBecameReady = true
+      await bootLocalAlice()
       await win.loadURL('app://openalice/settings')
       localRuntimeSuspended = false
       flagWatchAbort = new AbortController()

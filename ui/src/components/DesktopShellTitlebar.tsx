@@ -1,6 +1,7 @@
-import { ArrowLeft, ArrowRight } from 'lucide-react'
+import { ArrowLeft, ArrowRight, RefreshCw, Sparkles } from 'lucide-react'
 import { useEffect, useState, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useHotBundleStatus } from '../hooks/useHotBundleStatus'
 import { PrimaryNavigationToggle } from './PrimaryNavigationToggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 
@@ -38,6 +39,7 @@ export function DesktopShellTitlebar({
 }: DesktopShellTitlebarProps) {
   const { t } = useTranslation()
   const [macFullScreen, setMacFullScreen] = useState(false)
+  const { status: hotBundle, applying: hotBundleApplying, applyHotBundle } = useHotBundleStatus()
 
   useEffect(() => {
     if (!macDesktop) {
@@ -49,6 +51,12 @@ export function DesktopShellTitlebar({
   }, [macDesktop])
 
   const showMacTrafficLightSpacer = macDesktop && !macFullScreen
+  const stagedHotVersion =
+    hotBundle && (hotBundle.phase === 'ready' || hotBundle.phase === 'applying')
+      ? (hotBundle.stagedVersion ?? hotBundle.availableVersion ?? null)
+      : null
+  const showHotBundlePill = Boolean(stagedHotVersion)
+  const hotBundleHint = t('nav.hotBundleReadyHint')
 
   return (
     <header
@@ -79,11 +87,11 @@ export function DesktopShellTitlebar({
                   onClick={onGoBack}
                   disabled={!canGoBack}
                   aria-label={t('nav.goBack')}
-                  className="inline-flex size-6 min-h-6 min-w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:pointer-events-none disabled:opacity-35"
+                  className="inline-flex size-6 min-h-6 min-w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
                 />
               }
             >
-              <ArrowLeft size={13} strokeWidth={1.85} aria-hidden />
+              <ArrowLeft size={13} strokeWidth={1.85} aria-hidden="true" />
             </TooltipTrigger>
             <TooltipContent side="bottom" sideOffset={6}>
               {t('nav.goBack')}
@@ -98,11 +106,11 @@ export function DesktopShellTitlebar({
                   onClick={onGoForward}
                   disabled={!canGoForward}
                   aria-label={t('nav.goForward')}
-                  className="inline-flex size-6 min-h-6 min-w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:pointer-events-none disabled:opacity-35"
+                  className="inline-flex size-6 min-h-6 min-w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35"
                 />
               }
             >
-              <ArrowRight size={13} strokeWidth={1.85} aria-hidden />
+              <ArrowRight size={13} strokeWidth={1.85} aria-hidden="true" />
             </TooltipTrigger>
             <TooltipContent side="bottom" sideOffset={6}>
               {t('nav.goForward')}
@@ -120,8 +128,46 @@ export function DesktopShellTitlebar({
         )}
       </div>
 
-      {rightSlot ? (
-        <div className="oa-shell-titlebar-controls flex min-w-0 items-center gap-1.5">
+      {showHotBundlePill || rightSlot ? (
+        <div className="oa-shell-titlebar-controls flex min-w-0 items-center gap-1.5 pr-1">
+          {showHotBundlePill && stagedHotVersion && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    data-testid="hot-bundle-ready-pill"
+                    aria-disabled={hotBundleApplying || undefined}
+                    {...({ 'aria-description': hotBundleHint } as Record<string, string>)}
+                    onClick={() => {
+                      if (hotBundleApplying) return
+                      void applyHotBundle()
+                    }}
+                    className="inline-flex min-h-6 min-w-6 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 text-[11.5px] font-medium leading-none text-emerald-700 transition-colors hover:bg-emerald-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-disabled:cursor-wait aria-disabled:opacity-75 dark:text-emerald-300"
+                  />
+                }
+              >
+                {hotBundleApplying ? (
+                  <RefreshCw
+                    size={11}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                    className="shrink-0 animate-spin motion-reduce:animate-none"
+                  />
+                ) : (
+                  <Sparkles size={11} strokeWidth={2} aria-hidden="true" className="shrink-0" />
+                )}
+                <span className="truncate">
+                  {hotBundleApplying
+                    ? t('nav.hotBundleApplying', { version: stagedHotVersion })
+                    : t('nav.hotBundleReady', { version: stagedHotVersion })}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" sideOffset={6} className="max-w-xs">
+                {hotBundleHint}
+              </TooltipContent>
+            </Tooltip>
+          )}
           {rightSlot}
         </div>
       ) : null}
