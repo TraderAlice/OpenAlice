@@ -6,6 +6,7 @@ import { acquireRuntimeLock } from '@traderalice/guardian-runtime'
 import { approveUpdate, createUpdatePlan, updateFingerprint, UpdateCoordinator, type UpdateJournal, type UpdateOperation, type UpdateOwner, type UpdatePlan } from './coordinator.js'
 
 export { getProductVersion } from './product-version.js'
+export * from './hot-bundle-node.js'
 
 export class FileUpdateJournal implements UpdateJournal {
   readonly path: string

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { exec as bundledExec } from 'dugite'
+import { createRequire } from 'node:module'
 import type {
   IGitExecutionOptions, IGitStringExecutionOptions, IGitBufferExecutionOptions,
   IGitResult, IGitStringResult, IGitBufferResult,
@@ -7,12 +7,22 @@ import type {
 
 export type { IGitStringExecutionOptions } from 'dugite'
 
+let cachedBundledExec: typeof import('dugite').exec | null = null
+
+function loadBundledGitExec(): typeof import('dugite').exec {
+  if (!cachedBundledExec) {
+    const req = createRequire(process.env.OPENALICE_SHELL_PACKAGE_JSON || import.meta.url)
+    cachedBundledExec = (req('dugite') as typeof import('dugite')).exec
+  }
+  return cachedBundledExec
+}
+
 export function exec(args: string[], cwd: string, options?: IGitStringExecutionOptions): Promise<IGitStringResult>
 export function exec(args: string[], cwd: string, options: IGitBufferExecutionOptions): Promise<IGitBufferResult>
 export function exec(args: string[], cwd: string, options?: IGitExecutionOptions): Promise<IGitResult>
 export function exec(args: string[], cwd: string, options?: IGitExecutionOptions): Promise<IGitResult> {
   if (!(globalThis as { __OPENALICE_BUN_STANDALONE__?: boolean }).__OPENALICE_BUN_STANDALONE__) {
-    return bundledExec(args, cwd, options)
+    return loadBundledGitExec()(args, cwd, options)
   }
   return execSystemGit(args, cwd, options)
 }

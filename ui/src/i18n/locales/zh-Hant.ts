@@ -337,6 +337,9 @@ export const zhHant: Resources = {
     expandRail: '展開活動列',
     goBack: '返回',
     goForward: '前進',
+    hotBundleReady: 'v{{version}} 已就緒 · 秒級更新',
+    hotBundleApplying: '正在熱重載 v{{version}}…',
+    hotBundleReadyHint: '簽章熱更新已在背景驗證就緒。點擊即可 1 秒無損熱重載，或於下次啟動時自動生效。',
   },
   demoBanner: {
     badge: '示範',

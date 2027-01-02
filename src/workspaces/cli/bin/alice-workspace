@@ -30,6 +30,12 @@ case "$launcher" in
   *) launcher_dir=. ;;
 esac
 
+# Standalone Bun CLI exposes its compiled executable when no managed Electron
+# Node binary is present (including on machines without a system `node`).
+if [ -n "${OPENALICE_RUNTIME_EXECUTABLE:-}" ] && [ -z "${OPENALICE_MANAGED_PI_NODE_PATH:-}" ]; then
+  exec "$OPENALICE_RUNTIME_EXECUTABLE" --workspace-cli "$OPENALICE_CLI_BIN" "$@"
+fi
+
 # Packaged Electron exposes its Node-capable executable through the managed Pi
 # runtime. Source/dev keeps the ordinary host-node fallback.
 if [ -n "${OPENALICE_MANAGED_PI_NODE_PATH:-}" ]; then

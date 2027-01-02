@@ -22,9 +22,11 @@ interface PtyListeners {
 }
 
 type UpdaterStatus = import('@traderalice/update-lifecycle').NativeUpdaterStatus
+type HotBundleStatus = import('@traderalice/update-lifecycle').HotBundleStatus
 
 const ptyListeners = new Map<string, PtyListeners>()
 const updaterListeners = new Set<(status: UpdaterStatus) => void>()
+const hotBundleListeners = new Set<(status: HotBundleStatus) => void>()
 
 function randomId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -114,6 +116,13 @@ ipcRenderer.on('openalice:updater:status', (_event, raw: unknown) => {
       })
     }
   }
+})
+
+ipcRenderer.on('openalice:hot-bundle:changed', (_event, raw: unknown) => {
+  if (!raw || typeof raw !== 'object') return
+  const status = raw as HotBundleStatus
+  if (typeof status.phase !== 'string' || typeof status.runningVersion !== 'string') return
+  for (const cb of hotBundleListeners) cb(status)
 })
 
 const api = {
@@ -226,6 +235,16 @@ const api = {
     },
     openRelease: (version?: string) => ipcRenderer.invoke('openalice:updater:open-release', version),
   },
+  hotBundle: {
+    getStatus: (): Promise<HotBundleStatus> => ipcRenderer.invoke('openalice:hot-bundle:status'),
+    check: (channel?: 'stable' | 'beta'): Promise<HotBundleStatus> =>
+      ipcRenderer.invoke('openalice:hot-bundle:check', channel),
+    apply: (): Promise<HotBundleStatus> => ipcRenderer.invoke('openalice:hot-bundle:apply'),
+    onStatus: (cb: (status: HotBundleStatus) => void) => {
+      hotBundleListeners.add(cb)
+      return () => hotBundleListeners.delete(cb)
+    },
+  },
   workspace: {
     listFiles: (input: { id: string; path: string }) =>
       ipcRenderer.invoke('openalice:workspace:list-files', input),
@@ -292,6 +311,7 @@ if (window.location.protocol === 'app:') {
     desktopMachine: api.desktopMachine,
     windowChrome: api.windowChrome,
     updater: api.updater,
+    hotBundle: api.hotBundle,
     clientUpdates: api.clientUpdates,
   })
 }

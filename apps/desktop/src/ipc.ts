@@ -21,7 +21,7 @@ interface FileEntry {
 export interface OpenAliceIpcOptions {
   readonly mode: 'electron-dev' | 'electron-packaged'
   readonly userDataHome: string
-  readonly appHome: string
+  readonly appHome: string | (() => string)
   readonly webPort: number | null
   readonly mcpPort: number | null
   readonly utaPort: number | null
@@ -199,18 +199,22 @@ function isENOENT(err: unknown): boolean {
  * surface intentionally narrower than raw ipcRenderer.
  */
 export function registerOpenAliceIpc(opts: OpenAliceIpcOptions): void {
-  ipcMain.handle('openalice:runtime:info', () => ({
-    mode: opts.mode,
-    transport: 'electron-ipc',
-    ports: { web: opts.webPort, mcp: opts.mcpPort, uta: opts.utaPort },
-    userDataHome: opts.userDataHome,
-    appHome: opts.appHome,
-    aliceProject: resolveAliceProjectIdentity({
-      home: opts.userDataHome,
-      appRoot: opts.appHome,
-      env: process.env,
-    }),
-  }))
+  const resolveAppHome = () => typeof opts.appHome === 'function' ? opts.appHome() : opts.appHome
+  ipcMain.handle('openalice:runtime:info', () => {
+    const currentAppHome = resolveAppHome()
+    return {
+      mode: opts.mode,
+      transport: 'electron-ipc',
+      ports: { web: opts.webPort, mcp: opts.mcpPort, uta: opts.utaPort },
+      userDataHome: opts.userDataHome,
+      appHome: currentAppHome,
+      aliceProject: resolveAliceProjectIdentity({
+        home: opts.userDataHome,
+        appRoot: currentAppHome,
+        env: process.env,
+      }),
+    }
+  })
 
   ipcMain.handle('openalice:keyboard:get-input-source-id', () => readKeyboardInputSourceId())
 

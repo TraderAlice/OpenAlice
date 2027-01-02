@@ -347,6 +347,10 @@ export const en = {
     expandRail: 'Expand activity bar',
     goBack: 'Go back',
     goForward: 'Go forward',
+    hotBundleReady: 'v{{version}} ready · Reload',
+    hotBundleApplying: 'Reloading v{{version}}…',
+    hotBundleReadyHint:
+      'Verified update staged in background. Click for a 1-second runtime reload without closing this window, or let it activate on next launch.',
   },
   demoBanner: {
     badge: 'Demo',

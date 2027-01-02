@@ -3,11 +3,13 @@ import { createRequire } from 'node:module';
 
 import type { PtyBackend, PtyProcess } from './pty-types.js';
 
-const runtimeRequire = createRequire(import.meta.url);
 let cachedNodePty: typeof import('node-pty') | null = null;
 
 function loadNodePty(): typeof import('node-pty') {
-  cachedNodePty ??= runtimeRequire('node-pty') as typeof import('node-pty');
+  if (!cachedNodePty) {
+    const runtimeRequire = createRequire(process.env.OPENALICE_SHELL_PACKAGE_JSON || import.meta.url);
+    cachedNodePty = runtimeRequire('node-pty') as typeof import('node-pty');
+  }
   return cachedNodePty;
 }
 

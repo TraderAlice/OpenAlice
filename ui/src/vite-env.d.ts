@@ -114,6 +114,12 @@ interface Window {
       onStatus(cb: (status: import('@traderalice/update-lifecycle').NativeUpdaterStatus) => void): () => void
       openRelease(version?: string): Promise<unknown>
     }
+    readonly hotBundle?: {
+      getStatus(): Promise<import('@traderalice/update-lifecycle').HotBundleStatus>
+      check(channel?: 'stable' | 'beta'): Promise<import('@traderalice/update-lifecycle').HotBundleStatus>
+      apply(): Promise<import('@traderalice/update-lifecycle').HotBundleStatus>
+      onStatus(cb: (status: import('@traderalice/update-lifecycle').HotBundleStatus) => void): () => void
+    }
     readonly workspace?: {
       listFiles(input: { id: string; path: string }): Promise<{
         path: string

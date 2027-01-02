@@ -333,6 +333,9 @@ export const zh: Resources = {
     expandRail: '展开活动栏',
     goBack: '后退',
     goForward: '前进',
+    hotBundleReady: 'v{{version}} 已就绪 · 秒级更新',
+    hotBundleApplying: '正在热重载 v{{version}}…',
+    hotBundleReadyHint: '签名热更新已在后台校验就绪。点击即可 1 秒无损热重载，或下次启动时自动生效。',
   },
   demoBanner: {
     badge: '演示',

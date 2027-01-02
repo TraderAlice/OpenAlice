@@ -1,0 +1,358 @@
+name: Release Hot Bundle (Fast Lane)
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Build & ship a signed business hot bundle (~90s), promote a verified Beta bundle to Stable (~10s, zero rebuild), or check native-shell eligibility.
+        required: true
+        default: ship
+        type: choice
+        options:
+          - ship
+          - promote
+          - check-eligibility
+      version:
+        description: Target SemVer (e.g. 0.95.1-beta.1 for beta or 0.95.1 for stable). Defaults to root package.json version on ship.
+        required: false
+        type: string
+      channel:
+        description: Target release channel on R2 (`bundles/<channel>/manifest.json`).
+        required: true
+        default: beta
+        type: choice
+        options:
+          - beta
+          - stable
+      baseline-tag:
+        description: Optional native-shell release tag (e.g. v0.95.0) to compare nativeShellFingerprint against and derive minShellVersion. Auto-detected when omitted.
+        required: false
+        type: string
+      min-shell-version:
+        description: Optional explicit minimum Native Shell version required by this bundle (defaults to baseline-tag version).
+        required: false
+        type: string
+      create-github-release:
+        description: Create a lightweight GitHub Release/Tag attaching the signed hot-bundle archive and manifest.
+        required: false
+        default: false
+        type: boolean
+      allow-shell-drift:
+        description: Override the native-shell fingerprint guard (use only when intentional non-runtime desktop docs/comments changed).
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ${{ inputs.operation == 'check-eligibility' && format('hot-bundle-check-{0}-{1}', github.ref, github.run_id) || 'openalice-release-publication' }}
+  cancel-in-progress: false
+
+jobs:
+  hot-bundle-ship:
+    name: Fast-Lane Signed Hot Bundle (${{ inputs.operation }})
+    if: inputs.operation == 'ship' || inputs.operation == 'check-eligibility'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.19.0
+          cache: pnpm
+
+      - name: Install workspace build dependencies
+        run: pnpm install --frozen-lockfile --filter='!@traderalice/desktop' --filter='!@traderalice/landing'
+
+      - name: Build update-lifecycle contract & check Native Shell Fingerprint guard
+        id: guard
+        env:
+          OPERATION: ${{ inputs.operation }}
+          INPUT_VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          INPUT_BASELINE_TAG: ${{ inputs.baseline-tag }}
+          INPUT_MIN_SHELL: ${{ inputs.min-shell-version }}
+          ALLOW_DRIFT: ${{ inputs.allow-shell-drift }}
+          SOURCE_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$OPERATION" = "ship" ] && [ "$SOURCE_REF" != "refs/heads/master" ] && [ "$SOURCE_REF" != "refs/heads/dev" ]; then
+            echo "Hot-bundle publication must be dispatched from master or dev (got $SOURCE_REF)" >&2
+            exit 1
+          fi
+
+          pnpm -F @traderalice/update-lifecycle build
+
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          VERSION="${INPUT_VERSION:-$PKG_VERSION}"
+          VERSION="${VERSION#v}"
+
+          BASELINE_TAG="$INPUT_BASELINE_TAG"
+          if [ -z "$BASELINE_TAG" ]; then
+            git for-each-ref --merged=HEAD --sort=-creatordate --format='%(refname:short)' 'refs/tags/v[0-9]*' > "$RUNNER_TEMP/reachable-tags.txt"
+            if [ "$CHANNEL" = "stable" ]; then
+              BASELINE_TAG=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/reachable-tags.txt" | head -n 1 || true)
+            else
+              BASELINE_TAG=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta(\.[0-9]+)?)?$' "$RUNNER_TEMP/reachable-tags.txt" | head -n 1 || true)
+            fi
+          fi
+
+          if [ -n "$BASELINE_TAG" ]; then
+            node scripts/release/bundle-tool.mjs fingerprint --compare "$BASELINE_TAG" > "$RUNNER_TEMP/fingerprint.json"
+          else
+            node scripts/release/bundle-tool.mjs fingerprint > "$RUNNER_TEMP/fingerprint.json"
+          fi
+          cat "$RUNNER_TEMP/fingerprint.json"
+
+          CHANGED=$(node -p "Boolean(require('$RUNNER_TEMP/fingerprint.json').nativeShellChanged)")
+          if [ "$CHANGED" = "true" ] && [ "$ALLOW_DRIFT" != "true" ] && [ "$OPERATION" = "ship" ]; then
+            echo "::error::Native shell inputs changed since ${BASELINE_TAG}! Use the Slow-Lane Native Release workflow (release.yml) or set allow-shell-drift=true if safe." >&2
+            exit 1
+          fi
+
+          DEFAULT_MIN_SHELL="${BASELINE_TAG#v}"
+          MIN_SHELL="${INPUT_MIN_SHELL:-${DEFAULT_MIN_SHELL:-$PKG_VERSION}}"
+          MIN_SHELL="${MIN_SHELL#v}"
+
+          {
+            echo "## Fast-Lane Hot-Bundle Guard"
+            echo "- **Target Version**: \`${VERSION}\` (\`${CHANNEL}\`)"
+            echo "- **Baseline Native Shell Tag**: \`${BASELINE_TAG:-none}\`"
+            echo "- **Min Shell Version**: \`${MIN_SHELL}\`"
+            echo "- **Native Shell Changed**: \`${CHANGED}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "min_shell=$MIN_SHELL" >> "$GITHUB_OUTPUT"
+          echo "baseline_tag=$BASELINE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Build server, UI, Connector, and Ed25519-signed universal hot bundle
+        if: inputs.operation == 'ship'
+        env:
+          VERSION: ${{ steps.guard.outputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          MIN_SHELL: ${{ steps.guard.outputs.min_shell }}
+          DOWNLOAD_BASE_URL: ${{ secrets.DOWNLOAD_BASE_URL }}
+          OPENALICE_BUNDLE_SIGNING_PRIVATE_KEY: ${{ secrets.OPENALICE_BUNDLE_SIGNING_PRIVATE_KEY }}
+          OPENALICE_BUNDLE_KEY_ID: ${{ vars.OPENALICE_BUNDLE_KEY_ID }}
+        run: |
+          set -euo pipefail
+          BASE_URL="${DOWNLOAD_BASE_URL:-https://download.openalice.ai}"
+          BASE_URL="${BASE_URL%/}"
+
+          pnpm build:server
+          node scripts/release/bundle-tool.mjs build \
+            --out-dir dist/hot-bundle \
+            --version "$VERSION" \
+            --channel "$CHANNEL" \
+            --min-shell-version "$MIN_SHELL" \
+            --archive-base-url "${BASE_URL}/bundles/artifacts" > dist/hot-bundle/build-receipt.json
+          cat dist/hot-bundle/build-receipt.json
+
+          ARCHIVE_PATH=$(node -p "require('./dist/hot-bundle/build-receipt.json').archivePath")
+          node scripts/release/bundle-tool.mjs verify \
+            --manifest dist/hot-bundle/manifest.json \
+            --archive "$ARCHIVE_PATH"
+
+      - name: Install AWS CLI
+        if: inputs.operation == 'ship'
+        run: |
+          python3 -m pip install --user awscli
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Publish immutable bundle archive and swap signed channel manifest on Cloudflare R2
+        if: inputs.operation == 'ship'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: true
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          DOWNLOAD_BASE_URL: ${{ secrets.DOWNLOAD_BASE_URL }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          BASE_URL="${DOWNLOAD_BASE_URL:-https://download.openalice.ai}"
+          BASE_URL="${BASE_URL%/}"
+          ARCHIVE_FILE=$(node -p "require('./dist/hot-bundle/build-receipt.json').archiveFile")
+
+          aws s3 cp "dist/hot-bundle/${ARCHIVE_FILE}" \
+            "s3://${R2_BUCKET}/bundles/artifacts/${ARCHIVE_FILE}" \
+            --cache-control "public, max-age=31536000, immutable" \
+            --content-type "application/gzip" \
+            --endpoint-url "$ENDPOINT"
+
+          aws s3 cp "dist/hot-bundle/${ARCHIVE_FILE}.sha256" \
+            "s3://${R2_BUCKET}/bundles/artifacts/${ARCHIVE_FILE}.sha256" \
+            --cache-control "public, max-age=31536000, immutable" \
+            --content-type "text/plain" \
+            --endpoint-url "$ENDPOINT"
+
+          aws s3 cp dist/hot-bundle/manifest.json \
+            "s3://${R2_BUCKET}/bundles/${CHANNEL}/manifest.json" \
+            --cache-control "no-cache" \
+            --content-type "application/json" \
+            --endpoint-url "$ENDPOINT"
+
+          curl -fsSL "${BASE_URL}/bundles/${CHANNEL}/manifest.json" -o "$RUNNER_TEMP/cdn-manifest.json"
+          curl -fsSL "${BASE_URL}/bundles/artifacts/${ARCHIVE_FILE}" -o "$RUNNER_TEMP/cdn-archive.tar.gz"
+          node scripts/release/bundle-tool.mjs verify \
+            --manifest "$RUNNER_TEMP/cdn-manifest.json" \
+            --archive "$RUNNER_TEMP/cdn-archive.tar.gz"
+
+      - name: Create optional GitHub Release for hot-bundle tag
+        if: inputs.operation == 'ship' && inputs.create-github-release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.guard.outputs.version }}
+          name: v${{ steps.guard.outputs.version }} (Hot Bundle)
+          prerelease: ${{ inputs.channel == 'beta' }}
+          generate_release_notes: true
+          target_commitish: ${{ github.sha }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/hot-bundle/openalice-bundle-*.tar.gz
+            dist/hot-bundle/openalice-bundle-*.tar.gz.sha256
+            dist/hot-bundle/manifest.json
+
+      - name: Preserve signed hot-bundle receipt
+        if: inputs.operation == 'ship'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hot-bundle-${{ steps.guard.outputs.version }}
+          path: |
+            dist/hot-bundle/openalice-bundle-*.tar.gz
+            dist/hot-bundle/openalice-bundle-*.tar.gz.sha256
+            dist/hot-bundle/manifest.json
+            dist/hot-bundle/build-receipt.json
+          if-no-files-found: error
+          retention-days: 30
+
+  hot-bundle-promote:
+    name: Zero-Rebuild Promote Beta Bundle -> Stable
+    if: inputs.operation == 'promote'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.19.0
+          cache: pnpm
+
+      - name: Build update-lifecycle verifier
+        run: |
+          pnpm install --frozen-lockfile --filter @traderalice/update-lifecycle...
+          pnpm -F @traderalice/update-lifecycle build
+
+      - name: Verify existing Beta hot bundle from CDN and promote to Stable without rebuilding
+        id: promote
+        env:
+          TARGET_VERSION: ${{ inputs.version }}
+          DOWNLOAD_BASE_URL: ${{ secrets.DOWNLOAD_BASE_URL }}
+          OPENALICE_BUNDLE_SIGNING_PRIVATE_KEY: ${{ secrets.OPENALICE_BUNDLE_SIGNING_PRIVATE_KEY }}
+          OPENALICE_BUNDLE_KEY_ID: ${{ vars.OPENALICE_BUNDLE_KEY_ID }}
+        run: |
+          set -euo pipefail
+          VERSION="${TARGET_VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            echo "Promote requires inputs.version (e.g. 0.95.1)" >&2
+            exit 1
+          fi
+          BASE_URL="${DOWNLOAD_BASE_URL:-https://download.openalice.ai}"
+          BASE_URL="${BASE_URL%/}"
+
+          curl -fsSL "${BASE_URL}/bundles/beta/manifest.json" -o "$RUNNER_TEMP/beta-manifest.json"
+          BETA_ARCHIVE_FILE=$(node -p "require('$RUNNER_TEMP/beta-manifest.json').archiveFile")
+          curl -fsSL "${BASE_URL}/bundles/artifacts/${BETA_ARCHIVE_FILE}" -o "$RUNNER_TEMP/${BETA_ARCHIVE_FILE}"
+
+          node scripts/release/bundle-tool.mjs promote \
+            --source-manifest "$RUNNER_TEMP/beta-manifest.json" \
+            --archive "$RUNNER_TEMP/${BETA_ARCHIVE_FILE}" \
+            --version "$VERSION" \
+            --channel stable \
+            --out-dir dist/hot-bundle-promoted \
+            --archive-base-url "${BASE_URL}/bundles/artifacts" > dist/hot-bundle-promoted/promote-receipt.json
+          cat dist/hot-bundle-promoted/promote-receipt.json
+
+          PROMOTED_ARCHIVE=$(node -p "require('./dist/hot-bundle-promoted/promote-receipt.json').archivePath")
+          node scripts/release/bundle-tool.mjs verify \
+            --manifest dist/hot-bundle-promoted/manifest.json \
+            --archive "$PROMOTED_ARCHIVE"
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install AWS CLI
+        run: |
+          python3 -m pip install --user awscli
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Upload promoted Stable bundle and swap `bundles/stable/manifest.json` on R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: true
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          DOWNLOAD_BASE_URL: ${{ secrets.DOWNLOAD_BASE_URL }}
+        run: |
+          set -euo pipefail
+          ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          BASE_URL="${DOWNLOAD_BASE_URL:-https://download.openalice.ai}"
+          BASE_URL="${BASE_URL%/}"
+          ARCHIVE_FILE=$(node -p "require('./dist/hot-bundle-promoted/promote-receipt.json').archiveFile")
+
+          aws s3 cp "dist/hot-bundle-promoted/${ARCHIVE_FILE}" \
+            "s3://${R2_BUCKET}/bundles/artifacts/${ARCHIVE_FILE}" \
+            --cache-control "public, max-age=31536000, immutable" \
+            --content-type "application/gzip" \
+            --endpoint-url "$ENDPOINT"
+
+          aws s3 cp "dist/hot-bundle-promoted/${ARCHIVE_FILE}.sha256" \
+            "s3://${R2_BUCKET}/bundles/artifacts/${ARCHIVE_FILE}.sha256" \
+            --cache-control "public, max-age=31536000, immutable" \
+            --content-type "text/plain" \
+            --endpoint-url "$ENDPOINT"
+
+          aws s3 cp dist/hot-bundle-promoted/manifest.json \
+            "s3://${R2_BUCKET}/bundles/stable/manifest.json" \
+            --cache-control "no-cache" \
+            --content-type "application/json" \
+            --endpoint-url "$ENDPOINT"
+
+          curl -fsSL "${BASE_URL}/bundles/stable/manifest.json" -o "$RUNNER_TEMP/cdn-stable-manifest.json"
+          curl -fsSL "${BASE_URL}/bundles/artifacts/${ARCHIVE_FILE}" -o "$RUNNER_TEMP/cdn-stable-archive.tar.gz"
+          node scripts/release/bundle-tool.mjs verify \
+            --manifest "$RUNNER_TEMP/cdn-stable-manifest.json" \
+            --archive "$RUNNER_TEMP/cdn-stable-archive.tar.gz"
+
+      - name: Create optional GitHub Release for promoted Stable tag
+        if: inputs.create-github-release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.promote.outputs.version }}
+          name: v${{ steps.promote.outputs.version }}
+          prerelease: false
+          generate_release_notes: true
+          target_commitish: ${{ github.sha }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/hot-bundle-promoted/openalice-bundle-*.tar.gz
+            dist/hot-bundle-promoted/openalice-bundle-*.tar.gz.sha256
+            dist/hot-bundle-promoted/manifest.json

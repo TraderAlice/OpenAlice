@@ -81,4 +81,82 @@ describe('DesktopShellTitlebar', () => {
     })
     expect(screen.queryByTestId('mac-traffic-lights-spacer')).toBeNull()
   })
+
+  it('surfaces a non-intrusive 1s hot-reload pill when a verified hot bundle is staged and preserves focus with aria-disabled while applying', async () => {
+    await i18n.changeLanguage('en')
+    let pushHotStatus: ((status: Record<string, unknown>) => void) | undefined
+    let resolveApply: ((status: Record<string, unknown>) => void) | undefined
+    const applyMock = vi.fn(
+      () =>
+        new Promise<Record<string, unknown>>((resolve) => {
+          resolveApply = resolve
+        }),
+    )
+
+    Object.defineProperty(window, 'openAlice', {
+      configurable: true,
+      value: {
+        windowChrome: { platform: 'darwin' },
+        hotBundle: {
+          getStatus: async () => ({
+            phase: 'ready',
+            shellVersion: '0.95.0',
+            shellApiVersion: 1,
+            runningVersion: '0.95.0',
+            activeBundleVersion: null,
+            stagedVersion: '0.96.2',
+          }),
+          check: vi.fn(),
+          apply: applyMock,
+          onStatus: (cb: (status: Record<string, unknown>) => void) => {
+            pushHotStatus = cb
+            return () => {
+              pushHotStatus = undefined
+            }
+          },
+        },
+      },
+    })
+
+    render(
+      <DesktopShellTitlebar
+        macDesktop
+        railCollapsed={false}
+        onToggleRail={vi.fn()}
+        canGoBack={false}
+        canGoForward={false}
+        onGoBack={vi.fn()}
+        onGoForward={vi.fn()}
+      />,
+    )
+
+    const pill = (await screen.findByTestId('hot-bundle-ready-pill')) as HTMLButtonElement
+    expect(pill.textContent).toContain('v0.96.2 ready · Reload')
+    expect(pill.disabled).toBe(false)
+
+    fireEvent.click(pill)
+    expect(applyMock).toHaveBeenCalledOnce()
+    expect(pill.getAttribute('aria-disabled')).toBe('true')
+    expect(pill.disabled).toBe(false)
+    expect(pill.textContent).toContain('Reloading v0.96.2…')
+
+    // Duplicate clicks while applying are ignored in JS
+    fireEvent.click(pill)
+    expect(applyMock).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      const doneStatus = {
+        phase: 'current',
+        shellVersion: '0.95.0',
+        shellApiVersion: 1,
+        runningVersion: '0.96.2',
+        activeBundleVersion: '0.96.2',
+        stagedVersion: null,
+      }
+      pushHotStatus?.(doneStatus)
+      resolveApply?.(doneStatus)
+    })
+
+    expect(screen.queryByTestId('hot-bundle-ready-pill')).toBeNull()
+  })
 })

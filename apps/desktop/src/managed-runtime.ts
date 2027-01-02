@@ -3,6 +3,8 @@ import { delimiter, join } from 'node:path'
 
 export interface ManagedRuntimeEnvOptions {
   readonly appHome: string
+  /** Optional shipped factory runtime root used to resolve OS-specific `vendor/` binaries when booting a platform-neutral hot bundle. */
+  readonly factoryAppHome?: string
   readonly launcherMode: 'electron-dev' | 'electron-packaged'
   readonly platform?: NodeJS.Platform
   readonly arch?: NodeJS.Architecture
@@ -46,24 +48,32 @@ export function resolveManagedRuntimeEnv(opts: ManagedRuntimeEnvOptions): Record
   }
 
   const toolchainPaths: string[] = []
-  const searchToolsBin = existingDir(join(
-    opts.appHome,
-    'vendor',
-    'tools',
-    platformArch,
-    'bin',
-  ))
+  const vendorRoots = opts.factoryAppHome && opts.factoryAppHome !== opts.appHome
+    ? [opts.appHome, opts.factoryAppHome]
+    : [opts.appHome]
   const executableSuffix = platform === 'win32' ? '.exe' : ''
-  if (
-    searchToolsBin &&
-    existingFile(join(searchToolsBin, `fd${executableSuffix}`)) &&
-    existingFile(join(searchToolsBin, `rg${executableSuffix}`))
-  ) {
-    toolchainPaths.push(searchToolsBin)
+  for (const root of vendorRoots) {
+    const searchToolsBin = existingDir(join(
+      root,
+      'vendor',
+      'tools',
+      platformArch,
+      'bin',
+    ))
+    if (
+      searchToolsBin &&
+      existingFile(join(searchToolsBin, `fd${executableSuffix}`)) &&
+      existingFile(join(searchToolsBin, `rg${executableSuffix}`))
+    ) {
+      toolchainPaths.push(searchToolsBin)
+      break
+    }
   }
 
   if (platform === 'win32') {
-    const gitDir = existingDir(join(opts.appHome, 'vendor', 'git', platformArch))
+    const gitDir = vendorRoots
+      .map(root => existingDir(join(root, 'vendor', 'git', platformArch)))
+      .find((dir): dir is string => dir !== null) ?? null
     if (gitDir) {
       out.OPENALICE_MANAGED_GIT_DIR = gitDir
       out.LOCAL_GIT_DIRECTORY = gitDir

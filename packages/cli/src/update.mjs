@@ -1,10 +1,24 @@
-import { DiscoveryStore, selectRelease, isVersion, releaseChannelMatchesVersion } from '@traderalice/update-lifecycle'
+import {
+  CURRENT_SHELL_API_VERSION,
+  DiscoveryStore,
+  evaluateHotBundleCandidate,
+  isVersion,
+  releaseChannelForVersion,
+  releaseChannelMatchesVersion,
+  selectRelease,
+} from '@traderalice/update-lifecycle'
+import {
+  HotBundleStore,
+  resolveTrustedBundlePublicKeys,
+  verifySignedBundleManifest,
+} from '@traderalice/update-lifecycle/node'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { isBunStandalone } from './bun-standalone.mjs'
 import { resolveInstalledLayout } from './install-layout.mjs'
 import { cliArchiveName, isCliTarget } from './release-targets.mjs'
 import {
@@ -203,6 +217,18 @@ export async function runUpdateCommand(argv, dependencies = {}) {
     stdout.write('OpenAlice did not modify the package manager\'s files.\n')
     return 0
   }
+
+  if (!manager && !dependencies.applyUpdate) {
+    const hotHandled = await tryRunCliHotBundleUpdate(options, installSource, {
+      ...dependencies,
+      stdout,
+      env,
+    })
+    if (hotHandled !== null) {
+      return hotHandled
+    }
+  }
+
   let result
   try {
     result = await checkForUpdate({ installSource, channel: options.channel }, dependencies)
@@ -707,4 +733,171 @@ function isHttpUrl(value) {
   } catch {
     return false
   }
+}
+
+async function tryRunCliHotBundleUpdate(options, installSource, context) {
+  const env = context.env ?? process.env
+  if (env['OPENALICE_DISABLE_HOT_BUNDLE'] === '1') return null
+  if (!isBunStandalone() && env['OPENALICE_ENABLE_HOT_BUNDLE'] !== '1') return null
+
+  const sourceChannel = normalizeUpdateChannel(installSourceUpdateChannel(installSource))
+  const channel = options.channel === undefined
+    ? sourceChannel
+    : normalizeUpdateChannel(options.channel)
+  if (channel !== 'stable' && channel !== 'beta') return null
+
+  const trustedKeys = resolveTrustedBundlePublicKeys(context.trustedPublicKeys)
+  if (Object.keys(trustedKeys).length === 0) return null
+
+  const fetchImpl = context.fetchImpl ?? fetch
+  const baseUrl = (env['OPENALICE_HOT_BUNDLE_BASE_URL']?.trim() || 'https://download.openalice.ai').replace(/\/+$/, '')
+  const manifestUrl = `${baseUrl}/bundles/${channel}/manifest.json`
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), EXPLICIT_CHECK_TIMEOUT_MS)
+  timeout.unref?.()
+
+  let rawManifest
+  try {
+    const res = await fetchImpl(manifestUrl, {
+      signal: controller.signal,
+      headers: { accept: 'application/json' },
+    })
+    if (res.status === 404) return null
+    if (!res.ok) return null
+    rawManifest = await res.json()
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timeout)
+  }
+
+  const verified = verifySignedBundleManifest(rawManifest, trustedKeys)
+  if (!verified.ok) {
+    if (verified.reason === 'no-trusted-public-keys') return null
+    throw new Error(`Hot-bundle manifest failed Ed25519 verification (${verified.reason})`)
+  }
+  const manifest = verified.manifest
+
+  const bundlesRoot =
+    env['OPENALICE_BUNDLES_DIR']?.trim() ||
+    join(env['HOME'] || env['USERPROFILE'] || homedir(), '.openalice-client', 'bundles')
+  const shellVersion = env['OPENALICE_SHELL_VERSION']?.trim() || CURRENT_VERSION
+  const store = new HotBundleStore(bundlesRoot)
+  const [state, effective] = await Promise.all([
+    store.readState(),
+    store.peekEffectiveBundle({
+      shellVersion,
+      shellApiVersion: CURRENT_SHELL_API_VERSION,
+      trustedPublicKeys: trustedKeys,
+    }),
+  ])
+
+  const runningVersion = effective?.version ?? CURRENT_VERSION
+  const effectiveChannel = effective
+    ? (releaseChannelForVersion(effective.version) ?? sourceChannel)
+    : sourceChannel
+  const intent = options.channel !== undefined ? 'switch-channel' : 'update'
+
+  const eligibility = evaluateHotBundleCandidate(
+    manifest,
+    {
+      currentVersion: runningVersion,
+      currentChannel: effectiveChannel,
+      shellVersion,
+      shellApiVersion: CURRENT_SHELL_API_VERSION,
+      quarantinedSha256s: state.quarantinedSha256s,
+    },
+    channel,
+    intent,
+  )
+
+  if (eligibility.status === 'requires-native-update') {
+    return null
+  }
+  if (eligibility.status === 'current') {
+    if (eligibility.reason !== 'same-release') {
+      // Allow the native manifest check to run in case a newer native shell shipped.
+      return null
+    }
+    if (options.json) {
+      context.stdout.write(
+        `${JSON.stringify({
+          status: 'current',
+          reason: 'same-release',
+          currentVersion: runningVersion,
+          latestVersion: manifest.version,
+          channel,
+          delivery: 'hot-bundle',
+        })}\n`,
+      )
+      return 0
+    }
+    context.stdout.write(`OpenAlice ${runningVersion} is current on ${channel}.\n`)
+    return 0
+  }
+  if (eligibility.status !== 'eligible') {
+    return null
+  }
+
+  if (options.checkOnly) {
+    if (options.json) {
+      context.stdout.write(
+        `${JSON.stringify({
+          status: 'available',
+          reason: eligibility.reason,
+          currentVersion: runningVersion,
+          latestVersion: manifest.version,
+          channel,
+          releaseNotesUrl: manifest.releaseNotesUrl,
+          delivery: 'hot-bundle',
+        })}\n`,
+      )
+      return 0
+    }
+    context.stdout.write(
+      `OpenAlice ${manifest.version} is available on ${channel} (current ${runningVersion}, fast hot-bundle).\n`,
+    )
+    if (manifest.releaseNotesUrl) {
+      context.stdout.write(`Release notes: ${manifest.releaseNotesUrl}\n`)
+    }
+    context.stdout.write('Run "openalice update" to review and install it.\n')
+    return 0
+  }
+
+  const archiveUrl = manifest.archiveUrl
+    ? new URL(manifest.archiveUrl, `${baseUrl}/`).toString()
+    : `${baseUrl}/bundles/artifacts/${manifest.archiveFile}`
+  const archiveController = new AbortController()
+  const archiveTimeout = setTimeout(() => archiveController.abort(), INSTALLER_DOWNLOAD_TIMEOUT_MS)
+  archiveTimeout.unref?.()
+  let archiveBytes
+  try {
+    const archiveRes = await fetchImpl(archiveUrl, { signal: archiveController.signal })
+    if (!archiveRes.ok) {
+      throw new Error(`hot-bundle download returned HTTP ${archiveRes.status}`)
+    }
+    archiveBytes = new Uint8Array(await archiveRes.arrayBuffer())
+  } finally {
+    clearTimeout(archiveTimeout)
+  }
+
+  await store.stageArchive({
+    manifest,
+    archiveBytes,
+    host: {
+      currentVersion: runningVersion,
+      currentChannel: effectiveChannel,
+      shellVersion,
+      shellApiVersion: CURRENT_SHELL_API_VERSION,
+    },
+    requestedChannel: channel,
+    intent,
+    trustedPublicKeys: trustedKeys,
+  })
+
+  context.stdout.write(
+    `OpenAlice ${manifest.version} verified (Ed25519 + SHA-256) and staged (${runningVersion} → ${manifest.version}).\n`,
+  )
+  context.stdout.write(`Restart any running OpenAlice service to activate ${manifest.version}.\n`)
+  return 0
 }

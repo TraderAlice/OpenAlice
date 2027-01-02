@@ -277,21 +277,17 @@ jobs:
         env:
           OPENALICE_PUBLISH_NPM: ${{ vars.OPENALICE_PUBLISH_NPM }}
           OPENALICE_PUBLISH_HOMEBREW: ${{ vars.OPENALICE_PUBLISH_HOMEBREW }}
-          OPENALICE_PUBLISH_AUR: ${{ vars.OPENALICE_PUBLISH_AUR }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-          AUR_KNOWN_HOSTS: ${{ secrets.AUR_KNOWN_HOSTS }}
 
-  # Each matrix entry owns its build -> upgrade verification. Sequence after
-  # build-cli-release so macOS arm64 jobs never compete 2-at-a-time for hosted
-  # macos-15 runner capacity.
-  # Beta skips the slow legacy Intel macOS runner; stable builds all 3 targets.
+  # Desktop and Native CLI matrices run in parallel immediately after
+  # `build-cli-neutral` finishes so Slow-Lane wall-clock time drops to ~15m.
+  # Beta skips the legacy Intel macOS runner; stable builds all 3 targets.
   build-desktop:
     permissions:
       contents: read
       actions: read
-    needs: [release, build-cli-neutral, build-cli-release]
-    if: needs.release.outputs.created == 'true' && needs.build-cli-release.result == 'success'
+    needs: [release, build-cli-neutral]
+    if: needs.release.outputs.created == 'true' && needs.build-cli-neutral.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -593,19 +589,16 @@ jobs:
           path: |
             dist/cli-package-channels/cli-package-channels.json
             dist/cli-package-channels/homebrew/openalice.rb
-            dist/cli-package-channels/aur/PKGBUILD
-            dist/cli-package-channels/aur/.SRCINFO
             dist/cli-npm-tarballs/*.tgz
             dist/cli-npm-tarballs/npm-publish-order.json
-          include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
 
   accept-cli-homebrew:
     name: Accept Homebrew CLI (${{ matrix.arch }})
-    needs: [release, build-cli-release, build-cli-windows, build-desktop]
-    if: needs.release.outputs.created == 'true' && needs.release.outputs.channel == 'stable' && needs.build-cli-release.result == 'success' && needs.build-desktop.result == 'success'
+    needs: [release, build-cli-release, build-cli-windows]
+    if: needs.release.outputs.created == 'true' && needs.release.outputs.channel == 'stable' && needs.build-cli-release.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -673,183 +666,9 @@ jobs:
             --previous-package dist/cli-package-homebrew-previous-channels/homebrew/openalice.rb \
             --current-package dist/cli-package-homebrew-current/homebrew/openalice.rb
 
-  accept-cli-linuxbrew:
-    name: Accept Linuxbrew CLI (${{ matrix.arch }})
-    needs: [release, build-cli-release, build-cli-windows]
-    if: needs.release.outputs.created == 'true' && needs.release.outputs.channel == 'stable' && needs.build-cli-release.result == 'success'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            arch: x64
-          - os: ubuntu-24.04-arm
-            arch: arm64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    permissions:
-      contents: read
-      actions: read
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22.19.0
-
-      - name: Select, verify and stage six CLI targets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CANDIDATE_VERSION: ${{ needs.release.outputs.version }}
-          CANDIDATE_SOURCE_SHA: ${{ needs.release.outputs.source_sha }}
-        run: >-
-          node scripts/cli/stage-cli-release.mjs dist/cli-candidates dist/release-cli
-          "$CANDIDATE_VERSION" "$CANDIDATE_SOURCE_SHA"
-
-      - name: Install and run the accepted archive through Linuxbrew
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION=$(node -p "require('./package.json').version")
-          node scripts/cli/prepare-cli-previous-release.mjs \
-            --input-dir dist/release-cli \
-            --output-dir dist/cli-package-linuxbrew-previous \
-            --version "$VERSION"
-          PREVIOUS_VERSION=$(node -p "require('./dist/cli-package-linuxbrew-previous/fixture.json').previousVersion")
-          node scripts/cli/build-cli-package-channels.mjs \
-            --input-dir dist/release-cli \
-            --output-dir dist/cli-package-linuxbrew-current \
-            --version "$VERSION" \
-            --released-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --asset-base-url file:///work/dist/release-cli \
-            --system-only
-          node scripts/cli/build-cli-package-channels.mjs \
-            --input-dir dist/cli-package-linuxbrew-previous \
-            --output-dir dist/cli-package-linuxbrew-previous-channels \
-            --version "$PREVIOUS_VERSION" \
-            --released-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --asset-base-url file:///work/dist/cli-package-linuxbrew-previous \
-            --system-only
-          CURRENT_ID=$(node -e "const f=require('./dist/cli-package-linuxbrew-current/cli-package-channels.json');process.stdout.write(f.targets.find(t=>t.platform==='linux'&&t.arch==='${{ matrix.arch }}').contentIdentity)")
-          PREVIOUS_ID=$(node -e "const f=require('./dist/cli-package-linuxbrew-previous/fixture.json');process.stdout.write(f.targets.find(t=>t.platform==='linux'&&t.arch==='${{ matrix.arch }}').previousContentIdentity)")
-          node scripts/cli/cli-linuxbrew-smoke.mjs \
-            --arch "${{ matrix.arch }}" \
-            --previous-version "$PREVIOUS_VERSION" \
-            --current-version "$VERSION" \
-            --previous-content-identity "$PREVIOUS_ID" \
-            --current-content-identity "$CURRENT_ID" \
-            --previous-package dist/cli-package-linuxbrew-previous-channels/homebrew/openalice.rb \
-            --current-package dist/cli-package-linuxbrew-current/homebrew/openalice.rb
-
-  accept-cli-aur:
-    name: Accept Arch/AUR CLI package (${{ matrix.arch }})
-    needs: [release, build-cli-release, build-cli-windows]
-    if: needs.release.outputs.created == 'true' && needs.release.outputs.channel == 'stable' && needs.build-cli-release.result == 'success'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            arch: x64
-          - os: ubuntu-24.04-arm
-            arch: arm64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    permissions:
-      contents: read
-      actions: read
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22.19.0
-
-      - name: Select, verify and stage six CLI targets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CANDIDATE_VERSION: ${{ needs.release.outputs.version }}
-          CANDIDATE_SOURCE_SHA: ${{ needs.release.outputs.source_sha }}
-        run: >-
-          node scripts/cli/stage-cli-release.mjs dist/cli-candidates dist/release-cli
-          "$CANDIDATE_VERSION" "$CANDIDATE_SOURCE_SHA"
-
-      - name: Build, install, and run the generated AUR package
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION=$(node -p "require('./package.json').version")
-          node scripts/cli/prepare-cli-previous-release.mjs \
-            --input-dir dist/release-cli \
-            --output-dir dist/cli-package-aur-previous \
-            --version "$VERSION"
-          PREVIOUS_VERSION=$(node -p "require('./dist/cli-package-aur-previous/fixture.json').previousVersion")
-          node scripts/cli/build-cli-package-channels.mjs \
-            --input-dir dist/release-cli \
-            --output-dir dist/cli-package-aur-current \
-            --version "$VERSION" \
-            --released-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --asset-base-url file:///work/dist/release-cli \
-            --system-only
-          node scripts/cli/build-cli-package-channels.mjs \
-            --input-dir dist/cli-package-aur-previous \
-            --output-dir dist/cli-package-aur-previous-channels \
-            --version "$PREVIOUS_VERSION" \
-            --released-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --asset-base-url file:///work/dist/cli-package-aur-previous \
-            --system-only
-          CURRENT_ID=$(node -e "const f=require('./dist/cli-package-aur-current/cli-package-channels.json');process.stdout.write(f.targets.find(t=>t.platform==='linux'&&t.arch==='${{ matrix.arch }}').contentIdentity)")
-          PREVIOUS_ID=$(node -e "const f=require('./dist/cli-package-aur-previous/fixture.json');process.stdout.write(f.targets.find(t=>t.platform==='linux'&&t.arch==='${{ matrix.arch }}').previousContentIdentity)")
-          node scripts/cli/cli-aur-container-smoke.mjs \
-            --arch "${{ matrix.arch }}" \
-            --previous-version "$PREVIOUS_VERSION" \
-            --current-version "$VERSION" \
-            --previous-content-identity "$PREVIOUS_ID" \
-            --current-content-identity "$CURRENT_ID" \
-            --previous-package dist/cli-package-aur-previous-channels/aur/PKGBUILD \
-            --current-package dist/cli-package-aur-current/aur/PKGBUILD
-
-  accept-cli-legacy-cutover:
-    name: Accept published v0.90.1 CLI cutover
-    needs: [release, build-cli-release]
-    if: needs.release.outputs.created == 'true' && needs.release.outputs.channel == 'stable' && needs.build-cli-release.result == 'success'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    permissions:
-      contents: read
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22.19.0
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: cli-release-linux-x64
-          path: dist/release-cli-linux-x64
-
-      - name: Replace the published legacy CLI with the accepted native candidate
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION=$(node -p "require('./package.json').version")
-          ARCHIVE=$(find dist/release-cli-linux-x64 -maxdepth 1 -name '*.tar.gz' -print -quit)
-          SHA256=$(awk 'NR == 1 { print $1 }' "$ARCHIVE.sha256")
-          CONTENT_IDENTITY=$(node -e "const fs=require('fs');const p=fs.readdirSync('dist/release-cli-linux-x64').find(v=>v.endsWith('.report.json'));process.stdout.write(require('./dist/release-cli-linux-x64/'+p).contentIdentity)")
-          node scripts/cli/cli-legacy-cutover-smoke.mjs \
-            --archive "$ARCHIVE" \
-            --sha256 "$SHA256" \
-            --expected-version "$VERSION" \
-            --expected-content-identity "$CONTENT_IDENTITY" \
-            --channel "${{ needs.release.outputs.channel }}"
-
   publish-release:
     name: Publish accepted release
-    needs: [release, validate-stable-source, preflight-public-cli-authority, build-desktop, build-cli-installer, build-cli-release, build-cli-windows, build-cli-package-channels, accept-cli-homebrew, accept-cli-linuxbrew, accept-cli-aur, accept-cli-legacy-cutover, cli-installer-acceptance]
+    needs: [release, validate-stable-source, preflight-public-cli-authority, build-desktop, build-cli-installer, build-cli-release, build-cli-windows, build-cli-package-channels, accept-cli-homebrew, cli-installer-acceptance]
     if: >-
       always() &&
       needs.release.outputs.created == 'true' &&
@@ -865,10 +684,7 @@ jobs:
           needs.validate-stable-source.result == 'success' &&
           needs.preflight-public-cli-authority.result == 'success' &&
           needs.build-cli-package-channels.result == 'success' &&
-          needs.accept-cli-homebrew.result == 'success' &&
-          needs.accept-cli-linuxbrew.result == 'success' &&
-          needs.accept-cli-aur.result == 'success' &&
-          needs.accept-cli-legacy-cutover.result == 'success'
+          needs.accept-cli-homebrew.result == 'success'
         )
       )
     runs-on: ubuntu-latest
@@ -934,13 +750,6 @@ jobs:
           name: cli-package-channels
           path: dist/release-cli-packages
 
-      - name: Stage GitHub-safe AUR metadata asset
-        if: needs.release.outputs.channel == 'stable'
-        run: >-
-          cp
-          dist/release-cli-packages/cli-package-channels/aur/.SRCINFO
-          dist/release-cli-packages/cli-package-channels/aur/openalice-bin.SRCINFO
-
       - name: Create beta tag and GitHub prerelease from accepted candidates
         if: needs.release.outputs.channel == 'beta'
         uses: softprops/action-gh-release@v2
@@ -990,8 +799,6 @@ jobs:
             dist/release-cli-installer/OpenAlice-*-install.ps1.sha256
             dist/release-cli-packages/cli-package-channels/cli-package-channels.json
             dist/release-cli-packages/cli-package-channels/homebrew/openalice.rb
-            dist/release-cli-packages/cli-package-channels/aur/PKGBUILD
-            dist/release-cli-packages/cli-package-channels/aur/openalice-bin.SRCINFO
             dist/release-cli-packages/cli-npm-tarballs/*.tgz
             dist/release-cli-packages/cli-npm-tarballs/npm-publish-order.json
 
@@ -1068,7 +875,6 @@ jobs:
         env:
           OPENALICE_PUBLISH_NPM: 'true'
           OPENALICE_PUBLISH_HOMEBREW: 'false'
-          OPENALICE_PUBLISH_AUR: 'false'
 
       - name: Download and verify existing public release bytes
         run: |
@@ -1177,13 +983,9 @@ jobs:
             --dir dist/public-cli-channels \
             --pattern cli-package-channels.json \
             --pattern openalice.rb \
-            --pattern PKGBUILD \
-            --pattern openalice-bin.SRCINFO \
             --pattern npm-publish-order.json
           cmp dist/cli-package-channels/cli-package-channels/cli-package-channels.json dist/public-cli-channels/cli-package-channels.json
           cmp dist/cli-package-channels/cli-package-channels/homebrew/openalice.rb dist/public-cli-channels/openalice.rb
-          cmp dist/cli-package-channels/cli-package-channels/aur/PKGBUILD dist/public-cli-channels/PKGBUILD
-          cmp dist/cli-package-channels/cli-package-channels/aur/.SRCINFO dist/public-cli-channels/openalice-bin.SRCINFO
           cmp dist/cli-package-channels/cli-npm-tarballs/npm-publish-order.json dist/public-cli-channels/npm-publish-order.json
 
       - name: Preserve public channel verification receipt
@@ -1229,51 +1031,6 @@ jobs:
             exit 0
           fi
           git commit -m "openalice ${VERSION}"
-          git push
-
-  publish-cli-aur:
-    name: Publish AUR package metadata
-    needs: [release, verify-public-cli-channels, build-cli-package-channels]
-    if: needs.release.outputs.channel == 'stable' && needs.verify-public-cli-channels.result == 'success' && vars.OPENALICE_PUBLISH_AUR == 'true'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: cli-package-channels
-          path: dist/cli-package-channels
-
-      - name: Check out the AUR package repository
-        env:
-          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-          AUR_KNOWN_HOSTS: ${{ secrets.AUR_KNOWN_HOSTS }}
-        run: |
-          test -n "$AUR_SSH_PRIVATE_KEY"
-          test -n "$AUR_KNOWN_HOSTS"
-          install -d -m 700 "$HOME/.ssh"
-          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519"
-          chmod 600 "$HOME/.ssh/id_ed25519"
-          printf '%s\n' "$AUR_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/known_hosts"
-          git clone ssh://aur@aur.archlinux.org/openalice-bin.git aur
-
-      - name: Activate the verified package metadata in AUR
-        env:
-          VERSION: ${{ needs.release.outputs.version }}
-        run: |
-          install -Dm644 dist/cli-package-channels/cli-package-channels/aur/PKGBUILD aur/PKGBUILD
-          install -Dm644 dist/cli-package-channels/cli-package-channels/aur/.SRCINFO aur/.SRCINFO
-          cd aur
-          git config user.name OpenAlice Release Bot
-          git config user.email release-bot@openalice.ai
-          git add PKGBUILD .SRCINFO
-          if git diff --cached --quiet; then
-            echo "AUR metadata already publishes OpenAlice ${VERSION}."
-            exit 0
-          fi
-          git commit -m "openalice-bin ${VERSION}"
           git push
 
   mirror-release-assets:

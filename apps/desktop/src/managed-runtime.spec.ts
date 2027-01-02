@@ -80,4 +80,28 @@ describe('resolveManagedRuntimeEnv', () => {
       rmSync(appHome, { recursive: true, force: true })
     }
   })
+
+  it('falls back to factoryAppHome vendor tools when booting a platform-neutral hot bundle', () => {
+    const hotBundleHome = mkdtempSync(join(tmpdir(), 'openalice-hot-bundle-home-'))
+    const factoryHome = mkdtempSync(join(tmpdir(), 'openalice-factory-home-'))
+    try {
+      const toolsBin = join(factoryHome, 'vendor/tools/darwin-arm64/bin')
+      touch(join(toolsBin, 'fd'))
+      touch(join(toolsBin, 'rg'))
+
+      const env = resolveManagedRuntimeEnv({
+        appHome: hotBundleHome,
+        factoryAppHome: factoryHome,
+        launcherMode: 'electron-packaged',
+        platform: 'darwin',
+        arch: 'arm64',
+        execPath: '/Applications/OpenAlice.app/Contents/MacOS/OpenAlice',
+      })
+
+      expect(env.OPENALICE_MANAGED_TOOLCHAIN_PATH).toBe(toolsBin)
+    } finally {
+      rmSync(hotBundleHome, { recursive: true, force: true })
+      rmSync(factoryHome, { recursive: true, force: true })
+    }
+  })
 })
