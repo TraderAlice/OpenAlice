@@ -47,10 +47,15 @@ describe('DesktopShellTitlebar', () => {
     expect(screen.getByTestId('mac-traffic-lights-spacer')).toBeTruthy()
     expect(screen.getByTestId('shell-titlebar-app-name').textContent).toBe('OpenAlice')
 
+    const toggleBtn = screen.getByRole('button', { name: 'Collapse activity bar' })
     const backBtn = screen.getByRole('button', { name: 'Go back' }) as HTMLButtonElement
     const forwardBtn = screen.getByRole('button', { name: 'Go forward' }) as HTMLButtonElement
+    const wordmark = screen.getByTestId('shell-titlebar-app-name')
     expect(backBtn.disabled).toBe(false)
     expect(forwardBtn.disabled).toBe(true)
+    // History controls precede the conditional wordmark so toggling the sidebar never shifts Back/Forward
+    expect(toggleBtn.compareDocumentPosition(backBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(forwardBtn.compareDocumentPosition(wordmark) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     fireEvent.click(backBtn)
     expect(onGoBack).toHaveBeenCalledOnce()
 

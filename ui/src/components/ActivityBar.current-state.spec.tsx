@@ -297,4 +297,32 @@ describe('ActivityBar current destination', () => {
     expect(screen.queryByTestId('compact-badge-dot-inbox')).toBeNull()
     expect(screen.getByText('99+')).toBeTruthy()
   })
+
+  it('locks nav padding, item height, and leading 28px icon box across collapsed and expanded desktop states so icons never jump during transitions', () => {
+    mocks.railCollapsed = true
+    const { rerender } = render(<ActivityBar open onClose={vi.fn()} />)
+    const compactBar = screen.getByTestId('activity-bar')
+    const compactNav = compactBar.querySelector('nav')!
+    const compactQuickStart = screen.getByRole('button', { name: 'Quick Start' })
+    const compactIconBox = compactQuickStart.querySelector('.oa-nav-icon')!
+
+    expect(compactNav.className).toContain('px-1.5')
+    expect(compactNav.className).not.toContain('items-center')
+    expect(compactQuickStart.className).toContain('md:size-7')
+    expect(compactIconBox.className).toContain('size-7')
+
+    mocks.railCollapsed = false
+    rerender(<ActivityBar open onClose={vi.fn()} />)
+    const expandedBar = screen.getByTestId('activity-bar')
+    const expandedNav = expandedBar.querySelector('nav')!
+    const expandedQuickStart = screen.getByRole('button', { name: 'Quick Start' })
+    const expandedIconBox = expandedQuickStart.querySelector('.oa-nav-icon')!
+
+    expect(expandedNav.className).toContain('px-1.5')
+    expect(expandedNav.className).not.toContain('items-center')
+    expect(expandedQuickStart.className).toContain('md:h-7')
+    expect(expandedQuickStart.className).toContain('md:pl-0')
+    expect(expandedIconBox.className).toContain('size-7')
+    expect(expandedBar.className).toContain('md:bottom-[var(--oa-shell-card-inset,6px)]')
+  })
 })

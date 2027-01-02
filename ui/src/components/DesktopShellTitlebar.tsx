@@ -53,14 +53,14 @@ export function DesktopShellTitlebar({
   return (
     <header
       data-testid="desktop-shell-titlebar"
-      className="oa-shell-titlebar hidden h-9 min-h-9 shrink-0 select-none items-center justify-between gap-2 bg-sidebar px-2 text-sidebar-foreground md:flex"
+      className="oa-shell-titlebar hidden h-9 min-h-9 shrink-0 select-none items-center justify-between gap-2 bg-sidebar px-1.5 text-sidebar-foreground md:flex"
     >
       <div className="oa-shell-titlebar-controls flex h-full shrink-0 items-center gap-1">
         {showMacTrafficLightSpacer && (
           <div
             data-testid="mac-traffic-lights-spacer"
             aria-hidden="true"
-            className="w-[72px] shrink-0"
+            className="w-[74px] shrink-0"
           />
         )}
 
@@ -70,16 +70,7 @@ export function DesktopShellTitlebar({
           onToggle={onToggleRail}
         />
 
-        {!railCollapsed && (
-          <span
-            data-testid="shell-titlebar-app-name"
-            className="px-1 text-[13px] font-semibold leading-none tracking-[-0.01em] text-sidebar-foreground/90"
-          >
-            OpenAlice
-          </span>
-        )}
-
-        <div className="ml-0.5 flex items-center gap-0.5">
+        <div className="flex items-center gap-0.5">
           <Tooltip>
             <TooltipTrigger
               render={
@@ -118,6 +109,15 @@ export function DesktopShellTitlebar({
             </TooltipContent>
           </Tooltip>
         </div>
+
+        {!railCollapsed && (
+          <span
+            data-testid="shell-titlebar-app-name"
+            className="ml-0.5 px-1 text-[13px] font-semibold leading-none tracking-[-0.01em] text-sidebar-foreground/90"
+          >
+            OpenAlice
+          </span>
+        )}
       </div>
 
       {rightSlot ? (

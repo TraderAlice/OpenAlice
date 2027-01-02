@@ -30,21 +30,21 @@ export function HarnessNavigationGroup({ title, compact, compactIcon, active, ne
   }
   return (
     <section aria-label={label} className="min-w-0">
-      <div className={`oa-harness-nav-header flex min-h-10 items-center rounded-md md:min-h-8 ${active ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60'}`}>
+      <div className={`oa-harness-nav-header flex min-h-10 items-center rounded-md md:h-7 md:min-h-7 ${active ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60'}`}>
         <button type="button" aria-label={label} aria-current={active ? 'page' : undefined} onClick={onOpen}
-          className={`oa-nav-item flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] leading-[18px] md:min-h-8 ${active ? 'text-foreground' : 'text-sidebar-foreground/75 hover:text-foreground'}`}>
-          <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center">{compactIcon}</span>
+          className={`oa-nav-item flex min-h-10 min-w-0 flex-1 items-center gap-1.5 rounded-md pl-0 pr-2 text-left text-[13px] leading-[18px] md:h-7 md:min-h-7 ${active ? 'text-foreground' : 'text-sidebar-foreground/75 hover:text-foreground'}`}>
+          <span className="oa-nav-icon flex size-7 shrink-0 items-center justify-center">{compactIcon}</span>
           <span className="truncate">{title}</span>
         </button>
-        <div className="oa-harness-nav-actions flex shrink-0 items-center pr-1">
+        <div className="oa-harness-nav-actions flex shrink-0 items-center pr-0.5">
           {menu}
           {showNewAction && <button type="button" aria-label={`${title}: ${newLabel}`} title={newLabel} onClick={onOpen}
-            className="oa-icon-action flex h-8 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground">
+            className="oa-icon-action flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground">
             <Plus size={14} aria-hidden />
           </button>}
         </div>
       </div>
-      <div className="oa-harness-nav-children ml-3 min-w-0 pb-2">{children}</div>
+      <div className="oa-harness-nav-children ml-3.5 min-w-0 pb-1.5 pt-0.5">{children}</div>
     </section>
   )
 }
