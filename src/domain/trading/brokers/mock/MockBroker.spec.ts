@@ -8,7 +8,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import Decimal from 'decimal.js'
-import { Contract, Order, OrderState } from '@traderalice/ibkr'
+import { Contract, Order, OrderState, UNSET_DECIMAL } from '@traderalice/ibkr'
 import { MockBroker, makeContract, makePosition, makeOpenOrder, makePlaceOrderResult } from './index.js'
 import '../../contract-ext.js'
 
@@ -250,6 +250,70 @@ describe('modifyOrder', () => {
     const brokerOrder = await broker.getOrder(placed.orderId!)
     expect(brokerOrder!.order.totalQuantity.toNumber()).toBe(20)
     expect(brokerOrder!.order.lmtPrice.toNumber()).toBe(145)
+  })
+
+  async function placeLimit(action = 'BUY', quantity = new Decimal(10), multiplier = '') {
+    const contract = makeContract()
+    contract.multiplier = multiplier
+    const order = new Order()
+    order.action = action
+    order.orderType = 'LMT'
+    order.totalQuantity = quantity
+    order.lmtPrice = new Decimal(action === 'BUY' ? 80 : 150)
+    return (await broker.placeOrder(contract, order)).orderId!
+  }
+
+  it.each([115, undefined])('fills a market amendment once at the current or default mark (%s)', async (mark) => {
+    if (mark != null) broker.setMarkPrice('AAPL', mark)
+    const orderId = await placeLimit()
+    const result = await broker.modifyOrder(orderId, { orderType: 'MKT', totalQuantity: new Decimal(3) })
+    expect(result).toMatchObject({ success: true, orderId, orderState: { status: 'Filled' } })
+    const filled = (await broker.getOrder(orderId))!
+    expect(filled.orderState.status).toBe('Filled')
+    expect(filled.order.orderType).toBe('MKT')
+    expect(filled.order.lmtPrice.equals(UNSET_DECIMAL)).toBe(true)
+    expect(filled.order.filledQuantity.toFixed()).toBe('3')
+    expect(filled.avgFillPrice).toBe(String(mark ?? 100))
+    expect(await broker.getOpenOrders()).toHaveLength(0)
+    expect(broker.setMarkPrice('AAPL', 75)).toEqual([])
+    expect((await broker.getPositions())[0]?.quantity.toFixed()).toBe('3')
+    expect((await broker.getAccount()).totalCashValue).toBe(String(100_000 - 3 * (mark ?? 100)))
+  })
+
+  it('executes only the remainder when changing the type after a partial fill', async () => {
+    broker.setMarkPrice('AAPL', 105)
+    const orderId = await placeLimit()
+    broker.fillOrder(orderId, { qty: 4, price: 75 })
+    const result = await broker.modifyOrder(orderId, { orderType: 'MKT' })
+    expect(result.orderState?.status).toBe('Filled')
+    const filled = (await broker.getOrder(orderId))!
+    expect(filled.order.filledQuantity.toFixed()).toBe('10')
+    expect(filled.avgFillPrice).toBe('93')
+    expect((await broker.getAccount()).totalCashValue).toBe('99070')
+    expect((await broker.modifyOrder(orderId, { orderType: 'MKT' })).success).toBe(false)
+  })
+
+  it('keeps the original working order when the amended sale is rejected', async () => {
+    const orderId = await placeLimit('SELL', new Decimal(2))
+    const result = await broker.modifyOrder(orderId, { orderType: 'MKT', totalQuantity: new Decimal(3) })
+    expect(result.success).toBe(false)
+    const pending = (await broker.getOrder(orderId))!
+    expect(pending.orderState.status).toBe('Submitted')
+    expect(pending.order.orderType).toBe('LMT')
+    expect(pending.order.totalQuantity.toFixed()).toBe('2')
+    expect(pending.order.lmtPrice.toFixed()).toBe('150')
+    expect((await broker.getAccount()).totalCashValue).toBe('100000')
+    expect(await broker.getPositions()).toHaveLength(0)
+  })
+
+  it.each([
+    [UNSET_DECIMAL, ''], [new Decimal('NaN'), ''], [new Decimal(1), 'invalid'],
+  ] as const)('rejects invalid fill inputs before changing positions (%s, %s)', async (qty, multiplier) => {
+    const orderId = await placeLimit('BUY', qty, multiplier)
+    expect((await broker.modifyOrder(orderId, { orderType: 'MKT' })).success).toBe(false)
+    expect((await broker.getOrder(orderId))?.order.orderType).toBe('LMT')
+    expect(await broker.getPositions()).toHaveLength(0)
+    expect((await broker.getAccount()).totalCashValue).toBe('100000')
   })
 
   it('returns error for unknown order', async () => {

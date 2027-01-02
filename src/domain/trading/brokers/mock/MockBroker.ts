@@ -331,6 +331,10 @@ export class MockBroker implements IBroker {
       return { success: false, error: `Order ${orderId} not found or not pending` }
     }
 
+    // Amend a copy so a rejected market fill leaves the working order intact.
+    const previous = internal.order
+    if (changes.orderType === 'MKT') internal.order = Object.assign(new Order(), previous)
+
     if (changes.totalQuantity != null && !changes.totalQuantity.equals(UNSET_DECIMAL)) {
       internal.order.totalQuantity = changes.totalQuantity
     }
@@ -349,8 +353,22 @@ export class MockBroker implements IBroker {
     if (changes.orderType) internal.order.orderType = changes.orderType
     if (changes.tif) internal.order.tif = changes.tif
 
+    if (changes.orderType === 'MKT') {
+      // Clear the old limit before fillOrder chooses the mark or the market default.
+      internal.order.lmtPrice = UNSET_DECIMAL
+      internal.order.auxPrice = UNSET_DECIMAL
+      internal.order.trailStopPrice = UNSET_DECIMAL
+      internal.order.trailingPercent = UNSET_DECIMAL
+      try {
+        this.fillOrder(orderId)
+      } catch (err) {
+        internal.order = previous
+        return { success: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    }
+
     const orderState = new OrderState()
-    orderState.status = 'Submitted'
+    orderState.status = internal.status
     return { success: true, orderId, orderState }
   }
 
@@ -587,7 +605,9 @@ export class MockBroker implements IBroker {
     const fillQty = opts.qty != null
       ? (opts.qty instanceof Decimal ? opts.qty : new Decimal(opts.qty))
       : internal.order.totalQuantity
-    if (fillQty.lte(0)) throw new Error('fillOrder: qty must be positive')
+    if (!fillQty.isFinite() || fillQty.equals(UNSET_DECIMAL) || fillQty.lte(0)) {
+      throw new Error('fillOrder: qty must be positive and finite')
+    }
     if (fillQty.gt(internal.order.totalQuantity)) {
       throw new Error('fillOrder: qty exceeds order totalQuantity')
     }
@@ -598,8 +618,9 @@ export class MockBroker implements IBroker {
         ?? (!internal.order.lmtPrice.equals(UNSET_DECIMAL) ? internal.order.lmtPrice : new Decimal(100)))
 
     const side = internal.order.action.toUpperCase()
-    this._applyFill(internal.contract, side, fillQty, price)
     const cost = fillQty.mul(price).mul(multiplierOf(internal.contract))
+    if (!cost.isFinite()) throw new Error('fillOrder: cost must be finite')
+    this._applyFill(internal.contract, side, fillQty, price)
     this._cash = side === 'BUY' ? this._cash.minus(cost) : this._cash.plus(cost)
 
     // Track cumulative execution like a real broker: filledQuantity adds up

@@ -4,7 +4,7 @@
  * Same join discipline as cost-basis.ts: orders are introduced by
  * placeOrder / observeExternalOrder / closePosition operations and
  * resolved by either their own push result (immediate fills/rejects),
- * a cancelOrder result, or a later syncOrders result carrying the same
+ * a market amendment, a cancelOrder result, or a syncOrders result with the same
  * orderId. One row per order, lifecycle collapsed.
  *
  * Domain-level on purpose (route-thinness rule): the UI route, MCP tools
@@ -95,6 +95,23 @@ export function projectOrderHistory(commits: GitCommit[], opts: { limit?: number
         }
         if (result?.orderId) byOrderId.set(result.orderId, entry)
         else anonymous.push(entry)
+        continue
+      }
+
+      // A market amendment can fill immediately, leaving no pending ID for sync.
+      if (op.action === 'modifyOrder' && op.changes.orderType === 'MKT' &&
+          result?.success && result.status === 'filled' && result.orderId === op.orderId) {
+        const target = byOrderId.get(op.orderId)
+        if (target?.status === 'submitted') {
+          target.status = 'filled'
+          target.resolvedAt = commit.timestamp
+          target.orderType = 'MKT'
+          target.quantity = decStr(op.changes.totalQuantity) ?? target.quantity
+          delete target.limitPrice
+          delete target.stopPrice
+          if (result.filledQty) target.filledQty = result.filledQty
+          if (result.filledPrice) target.avgFillPrice = result.filledPrice
+        }
         continue
       }
 

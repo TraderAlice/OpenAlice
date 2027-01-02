@@ -70,6 +70,27 @@ describe('projectOrderHistory', () => {
     expect(rows[0].resolvedAt).toBeDefined()
   })
 
+  it('resolves a same-ID market amendment that filled without a later sync', () => {
+    const placed = commit(
+      [{ action: 'placeOrder', contract: contract(), order: limitBuy('10', '80') }],
+      [{ action: 'placeOrder', success: true, orderId: 'o1', status: 'submitted' }],
+    )
+    const amend: Operation = {
+      action: 'modifyOrder', orderId: 'o1', changes: { orderType: 'MKT', totalQuantity: new Decimal(3) },
+    }
+    const failed = commit([amend], [{ action: 'modifyOrder', success: false, status: 'rejected' }])
+    expect(projectOrderHistory([placed, failed])[0]).toMatchObject({
+      status: 'submitted', orderType: 'LMT', quantity: '10', limitPrice: '80',
+    })
+    const filled = commit([amend], [{ action: 'modifyOrder', success: true, orderId: 'o1', status: 'filled' }])
+    const rows = projectOrderHistory([placed, failed, filled])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      orderId: 'o1', status: 'filled', orderType: 'MKT', quantity: '3', resolvedAt: filled.timestamp,
+    })
+    expect(rows[0].limitPrice).toBeUndefined()
+  })
+
   it('external observed orders are flagged and resolvable by cancel', () => {
     const commits = [
       commit(
