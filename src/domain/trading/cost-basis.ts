@@ -24,6 +24,7 @@
  */
 
 import Decimal from 'decimal.js'
+import { hasCancelledFill } from './cancelled-fill.js'
 import type { GitCommit, Operation, OperationResult } from './git/types.js'
 
 export interface CostBasisResult {
@@ -48,6 +49,9 @@ export function recomputeCostBasisFromCommits(
   let avg = new Decimal(0)
   let qty = new Decimal(0)
   let fillCount = 0
+  // Replay the previous quantity rule only between a cancelled fill and
+  // the next wallet adjustment. Sells in both projections floor at zero.
+  let legacyQty: Decimal | undefined
 
   // Pre-pass: orderId → originating operation, so sync results (which carry
   // only orderId + execution data, no contract/side) can be attributed.
@@ -68,7 +72,13 @@ export function recomputeCostBasisFromCommits(
     }
   }
 
-  const applyFill = (fillQty: Decimal, fillPrice: Decimal, direction: 'buy' | 'sell'): void => {
+  const applyFill = (fillQty: Decimal, fillPrice: Decimal, direction: 'buy' | 'sell', cancelled = false): void => {
+    if (cancelled) {
+      legacyQty ??= qty
+    } else if (legacyQty) {
+      legacyQty = direction === 'buy' ? legacyQty.plus(fillQty) : Decimal.max(0, legacyQty.minus(fillQty))
+    }
+
     if (direction === 'buy') {
       // Weighted-average update
       const newQty = qty.plus(fillQty)
@@ -101,14 +111,14 @@ export function recomputeCostBasisFromCommits(
     const isSyncCommit = commit.operations.some((op) => op.action === 'syncOrders')
     if (isSyncCommit) {
       for (const result of commit.results) {
-        if (!result.success || result.status !== 'filled') continue
+        if (!result.success || (result.status !== 'filled' && !hasCancelledFill(result))) continue
         if (!result.orderId || counted.has(result.orderId)) continue
         if (!result.filledQty || !result.filledPrice) continue
         const meta = orderMeta.get(result.orderId)
         if (!meta?.matches) continue
         const fillQty = new Decimal(result.filledQty)
         if (fillQty.isZero()) continue
-        applyFill(fillQty, new Decimal(result.filledPrice), meta.direction)
+        applyFill(fillQty, new Decimal(result.filledPrice), meta.direction, result.status === 'cancelled')
         counted.add(result.orderId)
       }
       continue
@@ -123,6 +133,24 @@ export function recomputeCostBasisFromCommits(
 
       const fillQty = new Decimal(result.filledQty)
       if (fillQty.isZero()) continue
+
+      // Older wallet snapshots may already include a cancelled order's execution
+      // in their synthetic delta. Only adjust it if the stored balance confirms
+      // the overlap. An independent transfer of the same size must still count.
+      if (op.action === 'reconcileBalance' && legacyQty) {
+        const position = commit.stateAfter.positions.find(p =>
+          p.contract.aliceId === aliceId && p.avgCostSource === 'wallet' && p.side === 'long',
+        )
+        const expected = legacyQty.plus(op.quantityDelta)
+        legacyQty = undefined
+        if (position && expected.eq(position.quantity)) {
+          const residual = expected.minus(qty)
+          if (!residual.isZero()) {
+            applyFill(residual.abs(), new Decimal(result.filledPrice), residual.gt(0) ? 'buy' : 'sell')
+          }
+          continue
+        }
+      }
 
       applyFill(fillQty, new Decimal(result.filledPrice), fillDirection(op))
       if (result.orderId) counted.add(result.orderId)

@@ -12,6 +12,7 @@
  */
 
 import Decimal from 'decimal.js'
+import { hasCancelledFill } from './cancelled-fill.js'
 import { Contract, Order, UNSET_DECIMAL, UNSET_DOUBLE } from '@traderalice/ibkr'
 import type {
   GitCommit,
@@ -187,7 +188,7 @@ export function projectTradeHistory(commits: GitCommit[], opts: { limit?: number
     const isSync = commit.operations.some((op) => op.action === 'syncOrders')
     if (isSync) {
       for (const result of commit.results) {
-        if (!result.orderId || result.status !== 'filled') continue
+        if (!result.orderId || (result.status !== 'filled' && !hasCancelledFill(result))) continue
         if (!result.filledQty || !result.filledPrice || counted.has(result.orderId)) continue
         const meta = orderMeta.get(result.orderId)
         if (!meta) continue

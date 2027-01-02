@@ -4,6 +4,7 @@ import { Contract, Order } from '@traderalice/ibkr'
 import { projectOrderHistory, projectTradeHistory } from './order-history.js'
 import type { GitCommit, Operation, OperationResult } from './git/types.js'
 import './contract-ext.js'
+import { recomputeCostBasisFromCommits } from './cost-basis.js'
 
 let n = 0
 function commit(ops: Operation[], results: OperationResult[], message = 'test'): GitCommit {
@@ -136,6 +137,48 @@ describe('projectTradeHistory', () => {
     expect(trades[0]).toMatchObject({
       orderId: 'o1', side: 'BUY', quantity: '0.01', price: '1648.5', value: '16.485', source: 'order',
     })
+  })
+
+  it('records the executed part of a partially filled order when the remainder cancels', () => {
+    const commits = [
+      commit(
+        [{ action: 'placeOrder', contract: contract(), order: limitBuy('10', '100') }],
+        [{ action: 'placeOrder', success: true, orderId: 'o-partial', status: 'submitted' }],
+      ),
+      commit(
+        [{ action: 'syncOrders' }],
+        [{ action: 'syncOrders', success: true, orderId: 'o-partial', status: 'cancelled', filledQty: '4', filledPrice: '95' }],
+      ),
+    ]
+    const replay = [...commits, commit([{ action: 'syncOrders' }], commits[1]!.results)]
+    const trades = projectTradeHistory(replay)
+    expect(recomputeCostBasisFromCommits(replay, 'okx|ETH/USDT')?.fillCount).toBe(1)
+    expect(trades).toHaveLength(1)
+    expect(trades[0]).toMatchObject({
+      orderId: 'o-partial', side: 'BUY', quantity: '4', price: '95', value: '380', source: 'order',
+    })
+    expect(projectOrderHistory(commits)[0]).toMatchObject({
+      orderId: 'o-partial', status: 'cancelled', filledQty: '4', avgFillPrice: '95',
+    })
+  })
+
+  it.each([
+    { status: 'cancelled', success: true, filledQty: '0', filledPrice: '95' },
+    { status: 'cancelled', success: true, filledQty: '4', filledPrice: undefined },
+    { status: 'cancelled', success: true, filledQty: '4', filledPrice: 'NaN' },
+    { status: 'cancelled', success: true, filledQty: 'unknown', filledPrice: '95' },
+    { status: 'cancelled', success: false, filledQty: '4', filledPrice: '95' },
+    { status: 'rejected', success: true, filledQty: '4', filledPrice: '95' },
+  ] as const)('ignores $status sync with success=$success, qty=$filledQty and price=$filledPrice', update => {
+    const commits = [
+      commit(
+        [{ action: 'placeOrder', contract: contract(), order: limitBuy('10', '100') }],
+        [{ action: 'placeOrder', success: true, orderId: 'o1', status: 'submitted' }],
+      ),
+      commit([{ action: 'syncOrders' }], [{ action: 'syncOrders', orderId: 'o1', ...update }]),
+    ]
+    expect(projectTradeHistory(commits)).toEqual([])
+    expect(recomputeCostBasisFromCommits(commits, 'okx|ETH/USDT')).toBeNull()
   })
 
   it('reconcile foldings are labeled, not disguised as fills', () => {
