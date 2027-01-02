@@ -335,6 +335,8 @@ export const zhHant: Resources = {
     appearanceMenu: '外觀：{{mode}}',
     collapseRail: '收合活動列',
     expandRail: '展開活動列',
+    goBack: '返回',
+    goForward: '前進',
   },
   demoBanner: {
     badge: '示範',

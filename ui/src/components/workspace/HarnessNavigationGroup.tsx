@@ -21,10 +21,10 @@ export function HarnessNavigationGroup({ title, compact, compactIcon, active, ne
     return (
       <Tooltip>
         <TooltipTrigger render={<button type="button" aria-label={label} aria-current={active ? 'page' : undefined} onClick={onOpen}
-          className={`oa-nav-item flex h-8 w-8 items-center justify-center rounded-md ${active ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/60'}`} />}>
+          className={`oa-nav-item flex size-7 min-h-7 min-w-7 items-center justify-center rounded-md transition-colors ${active ? 'bg-sidebar-foreground/10 text-sidebar-foreground' : 'text-sidebar-foreground/70 hover:bg-sidebar-foreground/6 hover:text-sidebar-foreground'}`} />}>
           {compactIcon}
         </TooltipTrigger>
-        <TooltipContent side="right">{label}</TooltipContent>
+        <TooltipContent side="right" sideOffset={6}>{label}</TooltipContent>
       </Tooltip>
     )
   }

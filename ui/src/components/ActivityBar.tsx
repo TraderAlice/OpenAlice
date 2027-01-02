@@ -172,9 +172,9 @@ export function ActivityBar({
   const shortRailHeight = useMediaQuery('(max-height: 700px)')
   const isCollapsedSlot = desktopStatic && (collapsed ?? railCollapsed ?? railMode === 'compact')
 
-  // Chrome Vertical-Tabs style Hover Peek state:
-  // Layout slot stays fixed at 50px (`isCollapsedSlot`), while dwelling >= 150ms
-  // expands the rail as an elevated 260px floating overlay without reflowing content.
+  // Orca + Chrome Vertical-Tabs style Hover Peek state:
+  // Layout slot stays fixed at 40px (`isCollapsedSlot`) below the 36px shell titlebar,
+  // while dwelling >= 150ms expands the rail as an elevated 260px floating overlay.
   const [hoverPeekOpen, setHoverPeekOpen] = useState(false)
   const desktopAsideRef = useRef<HTMLElement | null>(null)
   const pointerInsideRef = useRef(false)
@@ -295,27 +295,30 @@ export function ActivityBar({
   }, [dismissHoverPeek, onClose])
   const harnesses = (['chat', 'auto-quant', 'prediction'] as const)
     .filter(mode => mode === 'chat' || ((mode !== 'prediction' || autoPredictionNav) && !layout.hidden.includes(mode)))
+  const showBrandRow = !desktopStatic || (!compactRail && headerAction != null)
   const railContent = (
     <>
-        <div className={`oa-activity-brand ${denseRail ? 'h-10 md:h-8' : 'h-10'} flex shrink-0 items-center ${compactRail ? 'justify-center px-0' : narrowRail ? 'gap-1.5 px-2.5' : 'gap-2.5 px-3.5'}`}>
-              <h1 className={`min-w-0 flex-1 truncate text-[13px] font-semibold leading-[18px] tracking-[-0.01em] text-foreground ${compactRail ? 'md:hidden' : ''}`}>OpenAlice</h1>
-              {!desktopStatic ? (
-                <Button
-                  type="button"
-                  onClick={onClose}
-                  aria-label={t('common.closePanel', { title: t('nav.primaryNavigation') })}
-                  className="-mr-1 shrink-0 text-muted-foreground"
-                  variant="ghost"
-                  size="icon"
-                >
-                  <X size={15} strokeWidth={1.75} aria-hidden />
-                </Button>
-              ) : !compactRail ? headerAction : null}
-        </div>
+        {showBrandRow && (
+          <div className={`oa-activity-brand ${denseRail ? 'h-10 md:h-8' : 'h-10'} flex shrink-0 items-center ${compactRail ? 'justify-center px-0' : narrowRail ? 'gap-1.5 px-2.5' : 'gap-2.5 px-3.5'}`}>
+            <h1 className={`min-w-0 flex-1 truncate text-[13px] font-semibold leading-[18px] tracking-[-0.01em] text-foreground ${compactRail ? 'md:hidden' : ''}`}>OpenAlice</h1>
+            {!desktopStatic ? (
+              <Button
+                type="button"
+                onClick={onClose}
+                aria-label={t('common.closePanel', { title: t('nav.primaryNavigation') })}
+                className="-mr-1 shrink-0 text-muted-foreground"
+                variant="ghost"
+                size="icon"
+              >
+                <X size={15} strokeWidth={1.75} aria-hidden />
+              </Button>
+            ) : !compactRail ? headerAction : null}
+          </div>
+        )}
 
         {/* Navigation */}
         <nav
-          className={`flex flex-1 flex-col overflow-x-hidden overflow-y-auto ${denseRail ? 'pb-3 md:pb-1' : 'pb-3 pt-1'} ${compactRail ? 'px-2 md:items-center' : 'px-2'}`}
+          className={`flex flex-1 flex-col overflow-x-hidden overflow-y-auto ${denseRail ? 'pb-2 md:pb-1' : 'pb-2 pt-1.5'} ${compactRail ? 'px-1.5 md:items-center' : 'px-2'}`}
         >
           {navSections.map((section, si) => {
             const labeled = section.id !== 'primary'
@@ -333,11 +336,11 @@ export function ActivityBar({
                 key={section.id}
                 className={
                   compactRail && si > 0
-                    ? `${denseRail ? 'mt-3 pt-3 md:mt-0.5 md:pt-0.5 md:w-8' : 'mt-3 pt-3 md:w-8'} border-t border-sidebar-border/70`
+                    ? `${denseRail ? 'mt-2 pt-2 md:mt-1 md:pt-1 md:w-7' : 'mt-2.5 pt-2.5 md:w-7'} border-t border-sidebar-border/60`
                     : si > 0
                       ? denseRail ? 'mt-2' : 'mt-3'
                       : compactRail
-                        ? 'md:w-8'
+                        ? 'md:w-7'
                         : ''
                 }
               >
@@ -355,7 +358,14 @@ export function ActivityBar({
                   />
                 )}
                 {showItems && (
-                  <div className={`flex flex-col ${denseRail ? 'gap-1 md:gap-px' : 'gap-px'}`} id={`activity-section-${section.id}`}>
+                  <div
+                    className={`flex flex-col ${
+                      compactRail
+                        ? denseRail ? 'gap-1 md:items-center' : 'gap-1.5 md:items-center'
+                        : denseRail ? 'gap-1 md:gap-px' : 'gap-px'
+                    }`}
+                    id={`activity-section-${section.id}`}
+                  >
                     {section.items.map((item) => {
                       const sec = activitySectionFor(item.page)
                       const isActive = item.page === 'chat'
@@ -364,24 +374,27 @@ export function ActivityBar({
                           ? focusedKind === 'commander' || selectedSidebar === 'commander'
                           : selectedSidebar === sec
                       const Icon = item.icon
-                      let badge: { count: number; label: string; tone: string } | null = null
+                      let badge: { count: number; label: string; tone: string; dotTone: string } | null = null
                       if (item.page === 'commander' && commanderUnreadReports > 0) {
                         badge = {
                           count: commanderUnreadReports,
                           label: t('commander.pendingReports', { count: commanderUnreadReports }),
                           tone: 'bg-primary text-primary-foreground',
+                          dotTone: 'bg-primary',
                         }
                       } else if (item.page === 'inbox' && unreadInbox > 0) {
                         badge = {
                           count: unreadInbox,
                           label: t('nav.unread', { count: unreadInbox }),
                           tone: 'oa-inbox-unread-count',
+                          dotTone: 'oa-inbox-unread-dot',
                         }
                       } else if (item.page === 'portfolio' && pendingPush > 0) {
                         badge = {
                           count: pendingPush,
                           label: t('nav.pendingPush', { count: pendingPush }),
                           tone: 'bg-info text-info-foreground',
+                          dotTone: 'bg-info',
                         }
                       }
                       const handleClick = () => {
@@ -392,42 +405,61 @@ export function ActivityBar({
                       const label = t(item.labelKey)
                       const control = (
                         <button
-                          key={item.page}
+                          key={compactRail ? undefined : item.page}
                           type="button"
                           onClick={handleClick}
                           aria-label={label}
                           aria-current={isActive ? 'page' : undefined}
-                          className={`oa-nav-item relative flex items-center rounded-md text-left ${
+                          className={`oa-nav-item relative flex items-center rounded-md text-left transition-colors ${
                             compactRail
-                              ? denseRail
-                                ? 'md:h-[26px] md:w-8 md:min-h-[26px] md:justify-center md:gap-0 md:px-0 md:py-0'
-                                : 'md:h-8 md:w-8 md:min-h-8 md:justify-center md:gap-0 md:px-0 md:py-0'
+                              ? 'md:size-7 md:min-h-7 md:min-w-7 md:justify-center md:gap-0 md:px-0 md:py-0'
                               : denseRail
                                 ? `min-h-[28px] md:min-h-[26px] ${narrowRail ? 'gap-2 px-2' : 'gap-2.5 px-[7px]'} py-1 text-[12px]`
                                 : 'min-h-10 gap-2.5 px-2.5 md:px-[7px] py-1 text-[13px] leading-[18px] md:min-h-8'
                           } ${
-                            isActive
-                              ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                              : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
+                            compactRail
+                              ? isActive
+                                ? 'bg-sidebar-foreground/10 text-sidebar-foreground'
+                                : 'text-sidebar-foreground/70 hover:bg-sidebar-foreground/6 hover:text-sidebar-foreground'
+                              : isActive
+                                ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                                : 'text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
                           }`}
                         >
-                          {isActive && <SelectionIndicator />}
+                          {isActive && !compactRail && <SelectionIndicator />}
                           <span className={`oa-nav-icon relative flex h-[18px] w-[18px] shrink-0 items-center justify-center ${denseRail ? 'md:h-3.5 md:w-3.5' : ''}`}>
                             <Icon size={denseRail ? 14 : 15} strokeWidth={1.75} />
                           </span>
                           <span className={`flex-1 truncate ${compactRail ? 'md:hidden' : ''}`}>{label}</span>
                           {badge !== null && (
-                            <span
-                              aria-label={badge.label}
-                              className={`flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] leading-[14px] font-semibold tabular-nums ${badge.tone} ${
-                                compactRail ? 'md:absolute md:-right-1 md:-top-1 md:h-4 md:min-w-4 md:px-1 md:text-[9px]' : ''
-                              }`}
-                            >
-                              {badge.count > 99 ? '99+' : badge.count}
-                            </span>
+                            compactRail ? (
+                              <span
+                                role="status"
+                                aria-label={badge.label}
+                                data-testid={`compact-badge-dot-${item.page}`}
+                                className={`pointer-events-none absolute right-[4px] top-[4px] size-[7px] rounded-full ring-2 ring-sidebar ${badge.dotTone}`}
+                              />
+                            ) : (
+                              <span
+                                aria-label={badge.label}
+                                className={`flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] leading-[14px] font-semibold tabular-nums ${badge.tone}`}
+                              >
+                                {badge.count > 99 ? '99+' : badge.count}
+                              </span>
+                            )
                           )}
                         </button>
                       )
+                      if (compactRail) {
+                        return (
+                          <Tooltip key={item.page}>
+                            <TooltipTrigger render={control} />
+                            <TooltipContent side="right" sideOffset={6}>
+                              {badge ? `${label} · ${badge.label}` : label}
+                            </TooltipContent>
+                          </Tooltip>
+                        )
+                      }
                       return control
                     })}
                   </div>
@@ -435,7 +467,7 @@ export function ActivityBar({
               </div>
             )
           })}
-          <div className={compactRail ? 'mt-4 flex flex-col gap-1 border-t border-sidebar-border/70 pt-3 md:w-8 md:items-center' : 'mt-5 space-y-1'}>
+          <div className={compactRail ? 'mt-2.5 flex flex-col gap-1.5 border-t border-sidebar-border/60 pt-2.5 md:w-7 md:items-center' : 'mt-5 space-y-1'}>
             {harnesses.map(mode => (
               <ChatWorkspaceSection key={mode} mode={mode} placement="navigation" compact={compactRail} onNavigate={handleNavigateFromRail} />
             ))}
@@ -443,7 +475,7 @@ export function ActivityBar({
         </nav>
 
         {/* Application controls pinned to the bottom of the rail. */}
-        <div className={`shrink-0 border-t border-border/55 ${compactRail ? `flex justify-center ${denseRail ? 'py-0.5' : 'py-2'}` : 'p-1.5'}`}>
+        <div className={`shrink-0 ${compactRail ? `flex justify-center ${denseRail ? 'py-1' : 'pb-2 pt-1'}` : 'border-t border-border/55 p-1.5'}`}>
           <ActivityBarUtilityMenu
             compactRail={compactRail}
             denseRail={denseRail}
@@ -468,7 +500,7 @@ export function ActivityBar({
   const railLayoutMode = isCollapsedSlot ? 'compact' : narrowRail ? 'narrow' : 'full'
 
   const desktopSlotWidthClass = isCollapsedSlot
-    ? 'md:w-[var(--oa-rail-compact-width,50px)]'
+    ? 'md:w-[var(--oa-rail-compact-width,40px)]'
     : narrowRail
       ? 'md:w-[232px]'
       : 'md:w-[260px]'
@@ -476,7 +508,7 @@ export function ActivityBar({
   const desktopAsideWidthClass = isHoverPeeking
     ? 'md:w-[260px]'
     : compactRail
-      ? 'md:w-[var(--oa-rail-compact-width,50px)]'
+      ? 'md:w-[var(--oa-rail-compact-width,40px)]'
       : narrowRail
         ? 'md:w-[232px]'
         : 'md:w-[260px]'
@@ -513,10 +545,10 @@ export function ActivityBar({
               dismissHoverPeek()
             }
           }}
-          className={`w-[280px] ${desktopAsideWidthClass} md:absolute md:inset-y-0 md:left-0 h-full flex flex-col bg-sidebar border-r ${
+          className={`w-[280px] ${desktopAsideWidthClass} md:absolute md:left-0 flex flex-col bg-sidebar ${
             isHoverPeeking
-              ? 'border-sidebar-border shadow-[14px_0_36px_-8px_rgba(0,0,0,0.45)]'
-              : 'border-sidebar-border/70'
+              ? 'md:top-0 md:bottom-[var(--oa-shell-card-inset,6px)] md:h-auto md:rounded-r-[var(--oa-shell-card-radius,10px)] border border-l-0 border-sidebar-border shadow-[14px_0_36px_-8px_rgba(0,0,0,0.45)]'
+              : 'md:inset-y-0 h-full border-r-0'
           } transition-[width,box-shadow] duration-150 [transition-timing-function:var(--motion-ease-out)] motion-reduce:transition-none`}
         >
           {railContent}
@@ -541,7 +573,7 @@ export function ActivityBar({
         aria-modal="true"
         aria-describedby={undefined}
         showCloseButton={false}
-        style={window.openAlice?.windowChrome?.platform === 'darwin' ? { paddingTop: 44 } : undefined}
+        style={window.openAlice?.windowChrome?.platform === 'darwin' ? { paddingTop: 36 } : undefined}
         className={`${mobileRailClassName} max-w-[85vw] gap-0 overflow-hidden rounded-r-[20px] p-0 motion-reduce:animate-none motion-reduce:transition-none data-[side=left]:w-[280px] data-[side=left]:max-w-[85vw] sm:max-w-[85vw]`}
         initialFocus={() => {
           const drawer = mobileDrawerRef.current

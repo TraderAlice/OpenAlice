@@ -25,8 +25,10 @@ import { getFocusedTab, type ViewSpec } from './tabs/types'
 import { useLocale } from './i18n/useLocale'
 import { useGlobalResourcePrefetch } from './live/prefetch'
 import { useActivityRailState } from './hooks/useActivityRailState'
+import { useShellNavigationHistory } from './hooks/useShellNavigationHistory'
 import { PrimaryNavigationContext } from './contexts/PrimaryNavigationContext'
-import { PrimaryNavigationToggle, useNavigationToggleFocus } from './components/PrimaryNavigationToggle'
+import { useNavigationToggleFocus } from './components/PrimaryNavigationToggle'
+import { DesktopShellTitlebar } from './components/DesktopShellTitlebar'
 
 /**
  * Activity-bar pages — only items that appear as icons in the ActivityBar.
@@ -149,29 +151,18 @@ function AppShellContent() {
   const railMode = !isDesktop ? 'full' : hasFullRail ? 'full' : hasRailText ? 'narrow' : 'compact'
   const location = useLocation()
   const focusedSpec = useWorkspace((state) => getFocusedTab(state)?.spec)
-  const focusedKind = focusedSpec?.kind
-  // Canvas never allows pinning the outer rail open (hover-peek overlay only).
-  const isCanvasSurface = isDesktop && (
-    focusedKind != null
-      ? focusedKind === 'canvas'
-      : location.pathname === '/canvas' || location.pathname.startsWith('/canvas/')
-  )
-  // Pages with their own secondary left sidebar automatically collapse the outer
-  // ActivityBar into the 50px + Hover Peek rail without overwriting the user's
-  // saved pinned preference on single-pane surfaces like Ask Alice.
+  // Pages with their own secondary left sidebar (including Canvas, Market,
+  // Portfolio, Settings, Tracked) automatically default the outer ActivityBar
+  // into the 40px Orca-style collapsed icon rail + Hover Peek without
+  // overwriting the user's saved pinned preference on single-pane surfaces,
+  // while still allowing explicit toggling from the 36px shell titlebar.
   const hasSecondarySidebar = isDesktop && surfaceHasSecondarySidebar(focusedSpec, location.pathname)
-  const { collapsed: baseRailCollapsed, toggle: toggleRail } = useActivityRailState(
+  const { collapsed: railCollapsed, toggle: toggleRail } = useActivityRailState(
     railMode === 'compact',
     hasSecondarySidebar,
   )
-  const railCollapsed = isCanvasSurface || baseRailCollapsed
   const toggleFocus = useNavigationToggleFocus()
-  const railToggle = isDesktop && !isCanvasSurface ? (
-    <PrimaryNavigationToggle ref={toggleFocus.ref} collapsed={railCollapsed} onToggle={() => {
-      toggleFocus.requestFocus()
-      toggleRail()
-    }} />
-  ) : null
+  const shellHistory = useShellNavigationHistory(isDesktop)
   const mobilePageNavigation = useMobilePageNavigation()
 
   // When the rail becomes a static column, drop its mobile drawer state.
@@ -180,7 +171,7 @@ function AppShellContent() {
   }, [isDesktop])
 
   const mainContent = (
-    <main className="flex flex-col min-w-0 min-h-0 bg-background h-full">
+    <main className="flex flex-1 flex-col min-w-0 min-h-0 bg-background h-full">
       {/* Mobile header — visible only below md */}
       <MobileContextBar
         railOpen={sidebarOpen}
@@ -189,7 +180,7 @@ function AppShellContent() {
         openRail={() => setSidebarOpen(true)}
         closeRail={() => setSidebarOpen(false)}
       />
-      {macDesktop && <UpdateBanner />}
+      {!isDesktop && <UpdateBanner />}
 
       <PrimaryNavigationContext.Provider value={null}>
         <TabHost />
@@ -198,25 +189,43 @@ function AppShellContent() {
   )
 
   return (
-    <div className={`flex flex-col h-full ${macDesktop ? 'oa-desktop-mac' : ''}`}>
+    <div
+      data-shell-frame=""
+      className={`flex flex-col h-full bg-background md:bg-sidebar ${macDesktop ? 'oa-desktop-mac' : ''}`}
+    >
       {import.meta.env.VITE_DEMO_MODE && window.location.protocol !== 'app:' && <DemoBanner />}
       {import.meta.env.VITE_DEMO_MODE && window.location.protocol !== 'app:' && <DemoAnalytics />}
-      {!macDesktop && <UpdateBanner />}
+      <DesktopShellTitlebar
+        macDesktop={macDesktop}
+        railCollapsed={railCollapsed}
+        onToggleRail={() => {
+          toggleFocus.requestFocus()
+          toggleRail()
+        }}
+        toggleRef={toggleFocus.ref}
+        canGoBack={shellHistory.canGoBack}
+        canGoForward={shellHistory.canGoForward}
+        onGoBack={shellHistory.goBack}
+        onGoForward={shellHistory.goForward}
+      />
+      {isDesktop && <UpdateBanner />}
       <DesktopUpdatePrompt />
-      <div className="flex flex-1 min-h-0">
+      <div className="flex flex-1 min-h-0 min-w-0">
         <ActivityBar
           open={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
           desktopStatic={isDesktop}
           railMode={railMode}
           collapsed={railCollapsed}
-          headerAction={railToggle}
+          headerAction={null}
           returnFocusRef={mobileRailMenuButtonRef}
         />
         <div
+          data-testid="workspace-shell-card"
+          data-shell-card-content=""
           aria-hidden={!isDesktop && sidebarOpen ? true : undefined}
           inert={!isDesktop && sidebarOpen ? true : undefined}
-          className="flex-1 min-h-0"
+          className="flex flex-1 min-h-0 min-w-0 flex-col bg-background md:mr-[var(--oa-shell-card-inset,6px)] md:mb-[var(--oa-shell-card-inset,6px)] md:overflow-clip md:rounded-[var(--oa-shell-card-radius,10px)] md:border md:border-sidebar-border/80"
         >
           {mainContent}
         </div>

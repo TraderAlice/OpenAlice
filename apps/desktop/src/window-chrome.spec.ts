@@ -9,9 +9,9 @@ beforeEach(() => { vi.clearAllMocks(); electron.nativeTheme.shouldUseDarkColors 
 
 describe('native window chrome', () => {
   it('retains platform-native controls without making a frameless window', () => {
-    expect(windowChromeOptions('win32')).toMatchObject({ titleBarStyle: 'hidden', titleBarOverlay: { height: 44, color: '#faf9f6' } })
+    expect(windowChromeOptions('win32')).toMatchObject({ titleBarStyle: 'hidden', titleBarOverlay: { height: 36, color: '#faf9f6' } })
     expect(windowChromeOptions('win32')).not.toHaveProperty('frame')
-    expect(windowChromeOptions('darwin')).toEqual({ titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 15 } })
+    expect(windowChromeOptions('darwin')).toEqual({ titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 12 } })
     expect(windowChromeOptions('linux')).toEqual({})
     electron.nativeTheme.shouldUseDarkColors = true
     expect(windowChromeOptions('win32')).toMatchObject({ titleBarOverlay: { color: '#181818' } })
@@ -28,15 +28,29 @@ describe('native window chrome', () => {
     handler({ sender: webContents, senderFrame: mainFrame }, { color: 'url(bad)', symbolColor: '#252629' })
     expect(win.setTitleBarOverlay).not.toHaveBeenCalled()
     handler({ sender: webContents, senderFrame: mainFrame }, theme)
-    expect(win.setTitleBarOverlay).toHaveBeenCalledWith({ ...theme, height: 44 })
+    expect(win.setTitleBarOverlay).toHaveBeenCalledWith({ ...theme, height: 36 })
     mainFrame.url = 'https://example.com/'
     handler({ sender: webContents, senderFrame: mainFrame }, theme)
     expect(win.setTitleBarOverlay).toHaveBeenCalledTimes(1)
     win.once.mock.calls[0][1]()
     expect(electron.ipcMain.removeHandler).toHaveBeenCalledWith('openalice:window-chrome:theme')
   })
-  it('does not register Windows IPC on other platforms', () => {
+  it('does not register Windows IPC on other platforms and forwards macOS fullscreen transitions', () => {
     configureWindowChrome({} as BrowserWindow, 'darwin')
     expect(electron.ipcMain.handle).not.toHaveBeenCalled()
+
+    const listeners = new Map<string, () => void>()
+    const send = vi.fn()
+    const macWin = {
+      isDestroyed: () => false,
+      isFullScreen: () => false,
+      on: (event: string, cb: () => void) => { listeners.set(event, cb) },
+      webContents: { send, on: vi.fn() },
+    }
+    configureWindowChrome(macWin as unknown as BrowserWindow, 'darwin')
+    listeners.get('enter-full-screen')?.()
+    expect(send).toHaveBeenLastCalledWith('openalice:window-chrome:fullscreen', true)
+    listeners.get('leave-full-screen')?.()
+    expect(send).toHaveBeenLastCalledWith('openalice:window-chrome:fullscreen', false)
   })
 })

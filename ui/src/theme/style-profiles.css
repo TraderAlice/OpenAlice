@@ -242,6 +242,8 @@
 }
 
 :root:is([data-ui-style="broker-classic"], [data-ui-style="studio"], [data-ui-style="outline"]) :where(
+  [data-shell-frame],
+  .oa-shell-titlebar,
   #activity-bar,
   [data-page-sidebar-panel="navigator"] aside,
   .oa-page-sidebar-dialog aside

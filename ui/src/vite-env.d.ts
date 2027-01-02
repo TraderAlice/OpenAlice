@@ -70,6 +70,7 @@ interface Window {
     readonly windowChrome?: {
       readonly platform: string
       setTheme?(theme: { color: string; symbolColor: string }): Promise<void>
+      onFullScreenChange?(callback: (fullScreen: boolean) => void): () => void
     }
     readonly runtime?: {
       info(): Promise<{

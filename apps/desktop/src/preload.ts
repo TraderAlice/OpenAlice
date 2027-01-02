@@ -184,6 +184,13 @@ const api = {
     platform: process.platform,
     setTheme: (theme: { color: string; symbolColor: string }) =>
       process.platform === 'win32' ? ipcRenderer.invoke('openalice:window-chrome:theme', theme) : Promise.resolve(),
+    onFullScreenChange: (callback: (fullScreen: boolean) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, fullScreen: unknown) => {
+        callback(Boolean(fullScreen))
+      }
+      ipcRenderer.on('openalice:window-chrome:fullscreen', listener)
+      return () => ipcRenderer.removeListener('openalice:window-chrome:fullscreen', listener)
+    },
   },
   runtime: {
     info: () => ipcRenderer.invoke('openalice:runtime:info'),

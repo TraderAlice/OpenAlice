@@ -327,6 +327,8 @@ export const ja: Resources = {
     appearanceMenu: '外観：{{mode}}',
     collapseRail: 'アクティビティバーを折りたたむ',
     expandRail: 'アクティビティバーを展開',
+    goBack: '戻る',
+    goForward: '進む',
   },
   demoBanner: {
     badge: 'デモ',

@@ -783,73 +783,61 @@ dialog::backdrop {
 .oa-topbar-host { container-type: inline-size; }
 /* Windows keeps native caption controls. Only header rows intersecting their
    actual geometry reserve space; nested toolbars keep their normal density. */
+:root {
+  --oa-shell-header-height: 36px;
+  --oa-shell-card-inset: 6px;
+  --oa-shell-card-radius: 10px;
+  --oa-rail-compact-width: 40px;
+}
+
 .oa-windows-chrome-fallback {
   position: fixed;
   z-index: 101;
   -webkit-app-region: drag;
 }
 :root[data-window-chrome="windows"] [data-caption-row] {
-  min-height: max(44px, var(--desktop-caption-height, 44px));
+  min-height: max(36px, var(--desktop-caption-height, 36px));
   height: auto;
   flex-shrink: 0;
-  padding-left: max(12px, calc(var(--caption-left, 0px) + 8px));
-  padding-right: max(12px, calc(var(--caption-right, 0px) + 8px));
+  padding-left: max(8px, calc(var(--caption-left, 0px) + 8px));
+  padding-right: max(8px, calc(var(--caption-right, 0px) + 8px));
   -webkit-app-region: drag;
 }
 :root[data-window-chrome="windows"] [data-caption-stacked] {
-  padding: calc(var(--desktop-caption-height, 44px) + 4px) 12px 4px;
+  padding: calc(var(--desktop-caption-height, 36px) + 4px) 12px 4px;
 }
 :root[data-window-chrome="windows"] [data-caption-row] :is(button, a, input, textarea, select, [role="button"], [role="tab"], [role="tablist"], [role="separator"], [contenteditable="true"]),
-:root[data-window-chrome="windows"] [data-caption-row] :is(.oa-topbar-actions, .oa-topbar-leading) {
+:root[data-window-chrome="windows"] [data-caption-row] :is(.oa-shell-titlebar-controls, .oa-topbar-actions, .oa-topbar-leading) {
   -webkit-app-region: no-drag;
 }
 /* Portaled edge drawers also stay below the native caption controls. */
 :root[data-window-chrome="windows"] [data-slot="sheet-content"]:is([data-side="left"], [data-side="right"], [data-side="top"]) {
-  padding-top: max(16px, var(--desktop-caption-height, 44px));
+  padding-top: max(16px, var(--desktop-caption-height, 36px));
 }
 :root[data-window-chrome="windows"] [data-slot="sheet-content"] [data-slot="sheet-close"] {
-  top: calc(var(--desktop-caption-height, 44px) + 8px);
+  top: calc(var(--desktop-caption-height, 36px) + 8px);
 }
-/* macOS owns the traffic lights; the existing navigation and page headers
-   share their row. Browser windows keep their original geometry. */
+/* macOS owns the traffic lights inside the 36px shell titlebar (or mobile
+   context bar below 768px), keeping the desktop icon rail slim at 40px across
+   every platform. */
 .oa-desktop-mac {
-  --oa-mac-traffic-lights-width: 88px;
-  --oa-rail-compact-width: var(--oa-mac-traffic-lights-width);
+  --oa-mac-traffic-lights-width: 80px;
 }
-.oa-desktop-mac [data-desktop-banner] {
-  min-height: 44px;
-  padding-left: var(--oa-mac-traffic-lights-width, 88px);
-  -webkit-app-region: drag;
-}
-.oa-desktop-mac .oa-topbar,
-.oa-desktop-mac .oa-activity-brand,
+.oa-desktop-mac .oa-shell-titlebar,
 .oa-desktop-mac [data-testid="mobile-context-bar"] {
   -webkit-app-region: drag;
 }
 .oa-desktop-mac :is(button, a, input, textarea, select, [role="button"], [role="tab"], [role="separator"]),
+.oa-desktop-mac .oa-shell-titlebar-controls,
 .oa-desktop-mac .oa-topbar-actions,
 .oa-desktop-mac .oa-topbar-leading {
   -webkit-app-region: no-drag;
 }
 .oa-desktop-mac [data-testid="mobile-context-bar"] {
-  height: 44px;
+  height: 36px;
   flex-shrink: 0;
-  padding-left: var(--oa-mac-traffic-lights-width, 88px);
+  padding-left: var(--oa-mac-traffic-lights-width, 80px);
   background: var(--sidebar);
-}
-@media (min-width: 768px) {
-  .oa-desktop-mac .oa-topbar { min-height: 44px; }
-  .oa-desktop-mac #activity-bar .oa-activity-brand {
-    height: 44px;
-    min-height: 44px;
-    padding-left: var(--oa-mac-traffic-lights-width, 88px);
-    justify-content: flex-end;
-  }
-  .oa-desktop-mac #activity-bar .oa-activity-brand h1 { display: none; }
-  .oa-desktop-mac [data-rail-slot="compact"],
-  .oa-desktop-mac #activity-bar[data-rail-layout="compact"]:not([data-rail-peek="true"]) {
-    width: var(--oa-rail-compact-width, 88px);
-  }
 }
 .oa-topbar {
   display: flex;
